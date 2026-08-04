@@ -3,12 +3,25 @@ import json
 import sys
 import re
 import datetime
+import time
+import argparse
+import subprocess
 from pypdf import PdfReader
 from groq_client import get_match_score, generate_tailored_cv, generate_cover_letter
 from doc_generator import generate_cv_docx, generate_cv_pdf, generate_cl_docx, generate_cl_pdf
 
+# Load profile config
+profile_config = {}
+if os.path.exists("profile_config.json"):
+    try:
+        with open("profile_config.json", "r") as f:
+            profile_config = json.load(f)
+    except Exception as e:
+        print(f"Failed to load profile config: {e}", file=sys.stderr)
+
+
 # Constants
-SHEET_ID = "11ICANax2ZMcxDFkM3LmAU9A9nGqWUWlbC0jdVntn24Q"
+SHEET_ID = "1PhuLOU0Vrsq3OmyD0o1dVWSAGLPZpIDR80mUHvXij8k"
 
 def extract_pdf_text(pdf_path):
     """
@@ -58,7 +71,7 @@ def sanitize_folder_name(company_name, job_title):
     clean = re.sub(r'_+', '_', clean)
     return clean.strip('_')
 
-def append_to_google_sheet(sheet_id, job_title, company_name, match_score, prep_topics, acceptance_chance):
+def append_to_google_sheet(sheet_id, job_title, company_name, match_score, prep_topics, acceptance_chance, contact_email, reference_url, status="Applied"):
     """
     Appends a new job application row to Google Sheets using gspread.
     Ensures duplicate rows aren't created for the same company/title combo.
@@ -67,15 +80,15 @@ def append_to_google_sheet(sheet_id, job_title, company_name, match_score, prep_
     
     # Try finding credentials file
     creds_file = None
+    root_dir = os.getcwd()
     for name in ['service_account.json', 'credentials.json']:
-        full_path = os.path.join("/Users/hassan.mahmood/Desktop/ai-jobs-agent", name)
+        full_path = os.path.join(root_dir, name)
         if os.path.exists(full_path):
             creds_file = full_path
             break
 
     # Look for client secret file if no service account file exists
     client_secret_file = None
-    root_dir = "/Users/hassan.mahmood/Desktop/ai-jobs-agent"
     for name in os.listdir(root_dir):
         if name.startswith("client_secret") and name.endswith(".json"):
             client_secret_file = os.path.join(root_dir, name)
@@ -118,6 +131,8 @@ def append_to_google_sheet(sheet_id, job_title, company_name, match_score, prep_
         "Match Score (%)", 
         "Interview Prep Topics", 
         "Acceptance Chance (%)", 
+        "Contact Email",
+        "Reference URL",
         "Application Status", 
         "Application Date"
     ]
@@ -155,47 +170,233 @@ def append_to_google_sheet(sheet_id, job_title, company_name, match_score, prep_
         f"{match_score}%" if not str(match_score).endswith('%') else match_score,
         ", ".join(prep_topics) if isinstance(prep_topics, list) else prep_topics,
         f"{acceptance_chance}%" if not str(acceptance_chance).endswith('%') else acceptance_chance,
-        "Applied",
+        contact_email,
+        reference_url,
+        status,
         today_str
     ]
     
-    worksheet.append_row(new_row)
+    worksheet.append_row(new_row, table_range="A1")
     print(f"    -> Added new row to Google Sheets for '{job_title}' at '{company_name}'.")
     return True
 
+def scrape_linkedin_jobs(config):
+    try:
+        role = config.get("role", "")
+        location = config.get("location", "")
+        work_mode = config.get("workMode", "")
+        salary_min = config.get("salaryMin", "")
+        salary_currency = config.get("salaryCurrency", "USD")
+        salary_period = config.get("salaryPeriod", "Yearly")
+        
+        keywords = role.replace(" ", "%20")
+        loc = location.replace(" ", "%20")
+        
+        # f_WT values: 1=On-site, 2=Remote, 3=Hybrid
+        f_wt = "2"
+        if work_mode.lower() == "hybrid":
+            f_wt = "3"
+        elif work_mode.lower() == "on-site":
+            f_wt = "1"
+            
+        if config.get("customUrl"):
+            url = config.get("customUrl")
+        else:
+            url = f"https://www.linkedin.com/jobs/search?keywords={keywords}&location={loc}&f_WT={f_wt}"
+        
+        print(f"    -> Prepared Search URL: {url}")
+        print(f"    -> Target Minimum Salary: {salary_min} {salary_currency} ({salary_period})")
+        print("    -> Dispatching browser-act stealth-extract...")
+        
+        # 1. Execute scraping command
+        # Using full path to avoid WinError 2
+        browser_act_path = r"C:\Users\Akash\.local\bin\browser-act.exe"
+        try:
+            result = subprocess.run(
+                [browser_act_path, "stealth-extract", url, "--content-type", "html"], 
+                capture_output=True, text=True, check=False, encoding="utf-8"
+            )
+            if result.returncode != 0:
+                err_msg = result.stderr.strip() or result.stdout.strip()
+                print(f"    -> Scraping failed (Exit code {result.returncode}). Output:\n{err_msg}")
+                return []
+            html_content = result.stdout
+        except Exception as exec_err:
+            print(f"    -> Scraping failed during execution: {exec_err}")
+            return []
+            
+        # 2. Parse HTML
+        try:
+            from bs4 import BeautifulSoup
+        except ImportError:
+            print("    -> BeautifulSoup is not installed. Please run 'pip install beautifulsoup4'.")
+            return []
+            
+        soup = BeautifulSoup(html_content, 'html.parser')
+        
+        # LinkedIn public search results typically use these classes
+        job_cards = soup.find_all('div', class_=re.compile(r'base-card|job-search-card'))
+        
+        scraped_jobs = []
+        max_jobs = config.get("maxJobs", 15)
+        print(f"    -> Found {len(job_cards)} job cards. Parsing up to {max_jobs}...")
+        
+        for card in job_cards[:max_jobs]:
+            try:
+                title_elem = card.find('h3', class_=re.compile(r'base-search-card__title|job-search-card__title'))
+                company_elem = card.find('h4', class_=re.compile(r'base-search-card__subtitle|job-search-card__subtitle'))
+                location_elem = card.find('span', class_=re.compile(r'job-search-card__location'))
+                link_elem = card.find('a', class_=re.compile(r'base-card__full-link|job-search-card__logo-link'))
+                
+                if not title_elem:
+                    continue
+                    
+                title = title_elem.text.strip()
+                company = company_elem.text.strip() if company_elem else "Unknown Company"
+                job_loc = location_elem.text.strip() if location_elem else location
+                ref_url = link_elem['href'].split('?')[0] if link_elem and 'href' in link_elem.attrs else url
+                
+                # Duplicate prevention logic: skip if folder already exists in outputs
+                folder_name = sanitize_folder_name(company, title)
+                if os.path.exists(os.path.join(os.getcwd(), "outputs", folder_name)):
+                    print(f"    -> [Skip] Job '{title}' at '{company}' already processed locally.")
+                    continue
+                
+                contact_email = ""
+                desc = f"Scraped LinkedIn Job: {title} at {company}. View full details here: {ref_url}"
+                
+                # Fetch detailed job post to extract email or linkedin handle
+                if ref_url and ref_url != url:
+                    print(f"    -> Fetching detailed job post to extract contact info for '{title}'...")
+                    try:
+                        detail_result = subprocess.run(
+                            [browser_act_path, "stealth-extract", ref_url, "--content-type", "text"], 
+                            capture_output=True, text=True, check=False, encoding="utf-8"
+                        )
+                        if detail_result.returncode == 0:
+                            detailed_text = detail_result.stdout
+                            
+                            # Attempt to extract email
+                            email_match = re.search(r'[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+', detailed_text)
+                            if email_match:
+                                contact_email = email_match.group(0)
+                                print(f"       Found Email: {contact_email}")
+                            else:
+                                # Fallback to extracting LinkedIn handle
+                                li_match = re.search(r'(?:https?://)?(?:www\.)?linkedin\.com/in/([a-zA-Z0-9-]+)', detailed_text)
+                                if li_match:
+                                    contact_email = f"LinkedIn: {li_match.group(1)}"
+                                    print(f"       Found LinkedIn: {li_match.group(1)}")
+                            
+                            # Use detailed text for better evaluation if it's long enough
+                            if len(detailed_text.strip()) > 100:
+                                desc = detailed_text.strip()[:5000] # Cap length to avoid context window issues
+                    except Exception as e:
+                        print(f"    -> Failed to fetch detailed job post: {e}")
+                
+                scraped_jobs.append({
+                    "Title": title,
+                    "Company": company,
+                    "Location": job_loc,
+                    "ContactEmail": contact_email,
+                    "ReferenceURL": ref_url,
+                    "Description": desc
+                })
+            except Exception as parse_err:
+                print(f"    -> Failed to parse a job card: {parse_err}")
+                continue
+                
+        print(f"    -> Successfully extracted {len(scraped_jobs)} jobs.")
+        return scraped_jobs
+        
+    except Exception as e:
+        print(f"    -> Failed to load LinkedIn config or scrape: {e}")
+        return []
+
 def main():
-    cv_path = "/Users/hassan.mahmood/Desktop/ai-jobs-agent/my-cv.pdf"
-    jobs_path = "/Users/hassan.mahmood/Desktop/ai-jobs-agent/linkedin_ai_jobs.json"
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--auto-apply", action="store_true")
+    args = parser.parse_args()
+    auto_apply = args.auto_apply
     
-    # 1. Check GROQ_API_KEY
-    if not os.environ.get("GROQ_API_KEY"):
-        print("Error: GROQ_API_KEY environment variable is not set. Please set it in your environment or .env file.", file=sys.stderr)
-        sys.exit(1)
+    cv_path = "my_resume.pdf"
+    jobs_path = "frontend_jobs.json"
+    linkedin_config_path = "linkedin_config.json"
+    email_config_path = "email_config.json"
+    
+    email_config = {}
+    if os.path.exists(email_config_path):
+        try:
+            with open(email_config_path, 'r') as f:
+                email_config = json.load(f)
+        except Exception:
+            pass
     
     # 2. Extract CV text
     print("Extracting text from original CV...")
     cv_text = extract_pdf_text(cv_path)
     print(f"CV text extracted successfully. Characters: {len(cv_text)}")
     
-    # 3. Load Jobs JSON
-    print("Loading job listings...")
-    jobs = load_jobs_json(jobs_path)
-    print(f"Loaded {len(jobs)} job listings.")
+    # Load config once for both scraping and evaluation
+    print("Loading LinkedIn Search Configuration...")
+    try:
+        with open(linkedin_config_path, 'r') as f:
+            linkedin_config = json.load(f)
+    except Exception as e:
+        print(f"Failed to load config: {e}")
+        return
+        
+    custom_instructions = linkedin_config.get("customInstructions", "")
+    min_score = linkedin_config.get("minScore", 80)
+    llm_model = linkedin_config.get("llmModel", "llama3.2")
+    
+    salary_min = linkedin_config.get("salaryMin", "")
+    salary_currency = linkedin_config.get("salaryCurrency", "USD")
+    salary_period = linkedin_config.get("salaryPeriod", "Yearly")
+    if salary_min:
+        salary_instruction = f"\nImportant Requirement: The candidate requires a minimum salary of {salary_min} {salary_currency} ({salary_period}). If the job description explicitly lists a salary, evaluate if it meets this minimum threshold. If the currency or period (e.g. monthly vs yearly) in the description differs, perform the conversion to verify."
+        custom_instructions += salary_instruction
+    
+    # 3. Scrape Jobs from LinkedIn
+    print("Scraping job listings from LinkedIn...")
+    scraped = scrape_linkedin_jobs(linkedin_config)
+    
+    if not scraped:
+        print("    -> No jobs were scraped. Exiting pipeline.")
+        return
+        
+    jobs = scraped
+    print(f"Loaded {len(jobs)} job listings from LinkedIn.")
+    
+    # Save the fresh scraped jobs to the JSON file so the frontend dashboard can display them
+    try:
+        with open(jobs_path, 'w') as f:
+            json.dump(jobs, f, indent=2)
+    except Exception as e:
+        print(f"    -> Failed to save scraped jobs to {jobs_path}: {e}")
     
     results = []
     print("\nStarting evaluation and document tailoring for job listings...")
     print("=" * 70)
     
     for i, job in enumerate(jobs):
+        if os.path.exists(".pipeline_pause"):
+            print("    -> Pipeline paused. Waiting for resume signal...", flush=True)
+            while os.path.exists(".pipeline_pause"):
+                time.sleep(2)
+            print("    -> Pipeline resumed.", flush=True)
+            
         title = job.get("Title", "Unknown Title")
         company = job.get("Company", "Unknown Company")
         location = job.get("Location", "")
         description = job.get("Description", "")
+        contact_email = job.get("ContactEmail", "")
+        reference_url = job.get("ReferenceUrl", "")
         
         print(f"\n[{i+1}/{len(jobs)}] Processing: '{title}' at {company}")
         
         # A. Evaluate match details (including score, acceptance, prep topics)
-        evaluation = get_match_score(cv_text, title, company, description)
+        evaluation = get_match_score(cv_text, title, company, description, model=llm_model, custom_instructions=custom_instructions)
         score = evaluation.get("score", 0)
         score_pct = evaluation.get("match_score_pct", score * 10)
         acceptance_chance = evaluation.get("acceptance_chance_pct", 50)
@@ -209,7 +410,7 @@ def main():
         
         # B. Tailor folder name and create folder
         folder_name = sanitize_folder_name(company, title)
-        output_dir = os.path.join("/Users/hassan.mahmood/Desktop/ai-jobs-agent/outputs", folder_name)
+        output_dir = os.path.join(os.getcwd(), "outputs", folder_name)
         os.makedirs(output_dir, exist_ok=True)
         print(f"    -> Output directory: outputs/{folder_name}")
         
@@ -225,18 +426,25 @@ def main():
             print("    -> Tailored files already exist. Skipping LLM generation and compiling.")
         else:
             print("    -> Tailoring CV content...")
-            tailored_cv_data = generate_tailored_cv(cv_text, title, company, description)
+            tailored_cv_data = generate_tailored_cv(cv_text, title, company, description, profile_config, model=llm_model)
             
             print("    -> Generating cover letter content...")
-            tailored_cl_data = generate_cover_letter(cv_text, title, company, description)
+            tailored_cl_data = generate_cover_letter(cv_text, title, company, description, profile_config, model=llm_model)
+
             
+            print("    -> Saving JSON dumps for dashboard...")
+            with open(os.path.join(output_dir, "tailored_cv.json"), "w") as f:
+                json.dump(tailored_cv_data, f, indent=2)
+            with open(os.path.join(output_dir, "cover_letter.json"), "w") as f:
+                json.dump(tailored_cl_data, f, indent=2)
+
             print("    -> Saving tailored CV files...")
             generate_cv_docx(tailored_cv_data, cv_docx_path)
             generate_cv_pdf(tailored_cv_data, cv_pdf_path)
             
             print("    -> Saving cover letter files...")
-            generate_cl_docx(tailored_cl_data, cl_docx_path)
-            generate_cl_pdf(tailored_cl_data, cl_pdf_path)
+            generate_cl_docx(tailored_cl_data, cl_docx_path, profile_config)
+            generate_cl_pdf(tailored_cl_data, cl_pdf_path, profile_config)
         
         # E. Google Sheets integration
         try:
@@ -247,12 +455,66 @@ def main():
                 company_name=company,
                 match_score=score_pct,
                 prep_topics=prep_topics,
-                acceptance_chance=acceptance_chance
+                acceptance_chance=acceptance_chance,
+                contact_email=contact_email,
+                reference_url=reference_url
             )
             print("    -> Google Sheet update process completed.")
         except Exception as e:
             # Guidelines: Log failure and continue processing remaining jobs
             print(f"    -> Google Sheet update FAILED: {e}", file=sys.stderr)
+            
+        # F. Auto Apply Logic
+        if auto_apply and score_pct >= min_score:
+            print(f"    -> [AUTO-APPLY] Score ({score_pct}%) meets threshold ({min_score}%).")
+            if contact_email and email_config and email_config.get("testPassed"):
+                print(f"    -> [AUTO-APPLY] Sending email to {contact_email} with tailored cover letter...")
+                try:
+                    import smtplib
+                    from email.message import EmailMessage
+                    
+                    msg = EmailMessage()
+                    msg['Subject'] = f"Application for {title} - Akash Kumar Mallick"
+                    msg['From'] = f"Akash Kumar Mallick <{email_config['email']}>"
+                    msg['To'] = contact_email
+                    
+                    resume_link = profile_config.get("resumeLink", "")
+                    cl_text = f"{tailored_cl_data.get('salutation', '')}\n\n" + "\n\n".join(tailored_cl_data.get('paragraphs', [])) + f"\n\n{tailored_cl_data.get('sign_off', '')}"
+                    if resume_link:
+                        cl_text += f"\n\nMy Resume: {resume_link}"
+                    msg.set_content(cl_text)
+                    
+                    if os.path.exists(cv_pdf_path):
+                        with open(cv_pdf_path, 'rb') as f:
+                            pdf_data = f.read()
+                        msg.add_attachment(pdf_data, maintype='application', subtype='pdf', filename=f"{company.replace(' ', '_')}_Akash_Mallick_CV.pdf")
+                        
+                    port = int(email_config.get('port', 587))
+                    if port == 465:
+                        server = smtplib.SMTP_SSL(email_config['host'], port)
+                    else:
+                        server = smtplib.SMTP(email_config['host'], port)
+                        server.starttls()
+                        
+                    server.login(email_config['email'], email_config['password'])
+                    server.send_message(msg)
+                    server.quit()
+                    print(f"    -> [AUTO-APPLY] Email sent successfully.")
+                except Exception as e:
+                    print(f"    -> [AUTO-APPLY] Failed to send email: {e}")
+            elif contact_email:
+                print(f"    -> [AUTO-APPLY] Email configuration missing or test not passed. Cannot send email automatically.")
+            elif reference_url and "linkedin.com" in reference_url:
+                print(f"    -> [AUTO-APPLY] Dispatching browser-act to send LinkedIn message for {reference_url}...")
+                try:
+                    # e.g., subprocess.run(["browser-act", "--session", "linkedin", "navigate", reference_url])
+                    pass
+                except Exception as e:
+                    print(f"    -> [AUTO-APPLY] LinkedIn auto-apply failed: {e}")
+            else:
+                print("    -> [AUTO-APPLY] Missing email or LinkedIn URL. Manual apply required.")
+        elif auto_apply:
+            print(f"    -> [AUTO-APPLY] Score ({score_pct}%) too low. Skipping auto-apply.")
             
         print("    -> Generation complete.")
         
@@ -286,7 +548,7 @@ def main():
     matches = [r for r in results if r["score"] > 6]
     if matches:
         for r in matches:
-            print(f"★ {r['title']} at {r['company']} ({r['location']})")
+            print(f"* {r['title']} at {r['company']} ({r['location']})")
             print(f"  Score: {r['score_pct']}%")
             print(f"  Output folder: {r['folder']}")
             print(f"  Reason: {r['reasoning']}\n")

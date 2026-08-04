@@ -484,7 +484,16 @@ def generate_cv_pdf(cv_data, filepath):
     doc.build(story)
 
 # --- DOCX Cover Letter Generation ---
-def generate_cl_docx(cl_data, filepath):
+def generate_cl_docx(cl_data, filepath, profile_config=None):
+    if not profile_config:
+        profile_config = {}
+    p_name = profile_config.get("name", "Akash Kumar Mallick")
+    p_email = profile_config.get("email", "akashkumarmallick@outlook.com")
+    p_phone = profile_config.get("phone", "+91 7978961978")
+    p_location = profile_config.get("location", "Chandigarh, India")
+    p_linkedin = profile_config.get("linkedin", "linkedin.com/in/akash-mallick")
+    p_github = profile_config.get("github", "github.com/akashkumarmallick")
+
     doc = docx.Document()
     
     # Standard margins
@@ -496,7 +505,7 @@ def generate_cl_docx(cl_data, filepath):
         
     # Header
     name_p = doc.add_paragraph()
-    name_run = name_p.add_run("Jane Doe")
+    name_run = name_p.add_run(p_name)
     name_run.font.name = 'Calibri'
     name_run.font.size = Pt(18)
     name_run.font.bold = True
@@ -505,8 +514,8 @@ def generate_cl_docx(cl_data, filepath):
     contact_p = doc.add_paragraph()
     contact_p.paragraph_format.space_after = Pt(18)
     contact_run = contact_p.add_run(
-        "jane.doe@email.com | +44 7700 900077 | London, UK\n"
-        "linkedin.com/in/janedoe | github.com/janedoe"
+        f"{p_email} | {p_phone} | {p_location}\n"
+        f"{p_linkedin} | {p_github}"
     )
     contact_run.font.name = 'Calibri'
     contact_run.font.size = Pt(9.5)
@@ -562,7 +571,7 @@ def generate_cl_docx(cl_data, filepath):
     # Sign-off
     so_p = doc.add_paragraph()
     so_p.paragraph_format.space_before = Pt(12)
-    so_run = so_p.add_run(cl_data.get("sign_off", "Sincerely,\n\nJane Doe"))
+    so_run = so_p.add_run(cl_data.get("sign_off", f"Sincerely,\n\n{p_name}"))
     so_run.font.name = 'Calibri'
     so_run.font.size = Pt(10.5)
     so_run.font.color.rgb = RGB_TEXT
@@ -570,7 +579,16 @@ def generate_cl_docx(cl_data, filepath):
     doc.save(filepath)
 
 # --- PDF Cover Letter Generation ---
-def generate_cl_pdf(cl_data, filepath):
+def generate_cl_pdf(cl_data, filepath, profile_config=None):
+    if not profile_config:
+        profile_config = {}
+    p_name = profile_config.get("name", "Akash Kumar Mallick")
+    p_email = profile_config.get("email", "akashkumarmallick@outlook.com")
+    p_phone = profile_config.get("phone", "+91 7978961978")
+    p_location = profile_config.get("location", "Chandigarh, India")
+    p_linkedin = profile_config.get("linkedin", "linkedin.com/in/akash-mallick")
+    p_github = profile_config.get("github", "github.com/akashkumarmallick")
+
     doc = SimpleDocTemplate(
         filepath,
         pagesize=letter,
@@ -656,8 +674,8 @@ def generate_cl_pdf(cl_data, filepath):
     story = []
     
     # 1. Header
-    story.append(Paragraph("Jane Doe", style_name))
-    contact_html = "jane.doe@email.com &nbsp;|&nbsp; +44 7700 900077 &nbsp;|&nbsp; London, UK<br/>linkedin.com/in/janedoe &nbsp;|&nbsp; github.com/janedoe"
+    story.append(Paragraph(p_name, style_name))
+    contact_html = f"{p_email} &nbsp;|&nbsp; {p_phone} &nbsp;|&nbsp; {p_location}<br/>{p_linkedin} &nbsp;|&nbsp; {p_github}"
     story.append(Paragraph(contact_html, style_contact))
     
     # 2. Date
@@ -678,7 +696,7 @@ def generate_cl_pdf(cl_data, filepath):
         story.append(Paragraph(para, style_body))
         
     # 7. Sign-off
-    so_html = cl_data.get("sign_off", "Sincerely,<br/><br/>Jane Doe").replace("\n", "<br/>")
+    so_html = cl_data.get("sign_off", f"Sincerely,<br/><br/>{p_name}").replace("\n", "<br/>")
     story.append(Paragraph(so_html, style_signoff))
     
     doc.build(story)

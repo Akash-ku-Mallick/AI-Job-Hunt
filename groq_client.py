@@ -1,16 +1,13 @@
 import os
 import json
-from groq import Groq
-from dotenv import load_dotenv
+import requests
 
-# Load environment variables from .env file if present
-load_dotenv()
+DEFAULT_MODEL = "llama3.2"
+OLLAMA_URL = "http://localhost:11434/api/chat"
 
-DEFAULT_MODEL = "llama-3.3-70b-versatile"
-
-def get_match_score(cv_text, job_title, job_company, job_description, model="llama-3.1-8b-instant"):
+def get_match_score(cv_text, job_title, job_company, job_description, model=DEFAULT_MODEL, custom_instructions=""):
     """
-    Calls the Groq API to evaluate the match quality between the CV and the job description.
+    Calls the Ollama API to evaluate the match quality between the CV and the job description.
     Returns a dict with:
     - 'score': int (0-10)
     - 'match_score_pct': int (0-100)
@@ -18,12 +15,6 @@ def get_match_score(cv_text, job_title, job_company, job_description, model="lla
     - 'interview_prep_topics': list of strings (concise prep topics)
     - 'reasoning': str
     """
-    api_key = os.environ.get("GROQ_API_KEY")
-    if not api_key:
-        raise ValueError("GROQ_API_KEY environment variable is not set. Please add it to your environment or a .env file.")
-
-    client = Groq(api_key=api_key)
-
     system_prompt = (
         "You are an expert technical recruiter analyzing job fits. "
         "Your task is to compare the candidate's CV with the job details and evaluate if they are a good match.\n\n"
@@ -35,6 +26,9 @@ def get_match_score(cv_text, job_title, job_company, job_description, model="lla
         "- \"reasoning\": a brief (maximum two sentences) explanation of your scoring decision.\n"
         "Do not include any extra text, markdown formatting blocks (like ```json), or explanations outside of the JSON."
     )
+    
+    if custom_instructions:
+        system_prompt += f"\n\nCRITICAL CUSTOM EVALUATION RULES (These take precedence):\n{custom_instructions}"
 
     user_message = (
         f"Candidate CV:\n---\n{cv_text}\n---\n\n"
@@ -45,38 +39,47 @@ def get_match_score(cv_text, job_title, job_company, job_description, model="lla
     )
 
     try:
-        response = client.chat.completions.create(
-            messages=[
+        payload = {
+            "model": model,
+            "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_message}
             ],
-            model=model,
-            temperature=0.0,
-            response_format={"type": "json_object"}
-        )
-        content = response.choices[0].message.content.strip()
+            "format": "json",
+            "stream": False,
+            "options": {
+                "temperature": 0.0
+            }
+        }
+        response = requests.post(OLLAMA_URL, json=payload)
+        response.raise_for_status()
+        content = response.json().get("message", {}).get("content", "").strip()
         return json.loads(content)
     except Exception as e:
-        print(f"Error calling Groq API for '{job_title}' match score: {e}")
+        print(f"Error calling Ollama API for '{job_title}' match score: {e}")
         # Fallback values
         return {
             "score": 0,
             "match_score_pct": 0,
             "acceptance_chance_pct": 0,
-            "interview_prep_topics": ["General Machine Learning", "Python Programming", "Behavioral Interview Prep"],
+            "interview_prep_topics": ["React.js", "System Design", "Behavioral Interview Prep"],
             "reasoning": f"Error during evaluation: {str(e)}"
         }
 
-def generate_tailored_cv(cv_text, job_title, job_company, job_description, model=DEFAULT_MODEL):
+def generate_tailored_cv(cv_text, job_title, job_company, job_description, profile_config=None, model=DEFAULT_MODEL):
     """
-    Calls the Groq API to generate tailored CV content in JSON format.
+    Calls the Ollama API to generate tailored CV content in JSON format.
     Ensures complete factual accuracy without inventing any new details.
     """
-    api_key = os.environ.get("GROQ_API_KEY")
-    if not api_key:
-        raise ValueError("GROQ_API_KEY environment variable is not set.")
-
-    client = Groq(api_key=api_key)
+    if not profile_config:
+        profile_config = {}
+    
+    p_name = profile_config.get("name", "Akash Kumar Mallick")
+    p_email = profile_config.get("email", "akashkumarmallick@outlook.com")
+    p_phone = profile_config.get("phone", "+91 7978961978")
+    p_location = profile_config.get("location", "Chandigarh, India")
+    p_linkedin = profile_config.get("linkedin", "linkedin.com/in/akash-mallick")
+    p_github = profile_config.get("github", "github.com/akashkumarmallick")
 
     system_prompt = (
         "You are an expert CV editor and recruiter specializing in ATS optimization.\n"
@@ -89,56 +92,42 @@ def generate_tailored_cv(cv_text, job_title, job_company, job_description, model
         "5. JSON FORMAT: You must output ONLY a valid JSON object matching the exact structure below, with no markdown formatting blocks (like ```json), no leading/trailing text, and no explanations.\n\n"
         "JSON Schema:\n"
         "{\n"
-        "  \"name\": \"Jane Doe\",\n"
-        "  \"title\": \"Candidate's professional title, tailored for the target role (e.g. AI Engineer or ML Engineer)\",\n"
+        f"  \"name\": \"{p_name}\",\n"
+        "  \"title\": \"Candidate's professional title, tailored for the target role (e.g. Lead Frontend Engineer or Full Stack Developer)\",\n"
         "  \"contact\": {\n"
-        "    \"email\": \"jane.doe@email.com\",\n"
-        "    \"phone\": \"+44 7700 900077\",\n"
-        "    \"location\": \"London, UK\",\n"
-        "    \"linkedin\": \"linkedin.com/in/janedoe\",\n"
-        "    \"github\": \"github.com/janedoe\"\n"
+        f"    \"email\": \"{p_email}\",\n"
+        f"    \"phone\": \"{p_phone}\",\n"
+        f"    \"location\": \"{p_location}\",\n"
+        f"    \"linkedin\": \"{p_linkedin}\",\n"
+        f"    \"github\": \"{p_github}\"\n"
         "  },\n"
         "  \"summary\": \"A short professional summary (2-3 sentences) tailored to the target role, highlighting relevant skills and experience from the CV.\",\n"
         "  \"skills\": {\n"
-        "    \"Programming\": [\"Python\", \"Java\", \"SQL\"], (Include only items from this list that are in the original CV and relevant)\n"
-        "    \"Machine Learning\": [\"Scikit-learn\", \"TensorFlow\", \"PyTorch\"], (Include only items from this list that are in the original CV and relevant)\n"
-        "    \"Generative AI\": [\"LLMs\", \"RAG\", \"Prompt Engineering\", \"Vector Databases\"], (Include only items from this list that are in the original CV and relevant)\n"
-        "    \"Cloud & MLOps\": [\"AWS\", \"Docker\", \"Kubernetes\", \"CI/CD\", \"MLflow\"], (Include only items from this list that are in the original CV and relevant)\n"
-        "    \"Data\": [\"Pandas\", \"NumPy\", \"Spark\"] (Include only items from this list that are in the original CV and relevant)\n"
+        "    \"Frontend\": [\"React.js\", \"Next.js\", \"TypeScript\"], (Include only items from this list that are in the original CV and relevant)\n"
+        "    \"Backend\": [\"Node.js\", \"NestJS\", \"Express\"], (Include only items from this list that are in the original CV and relevant)\n"
+        "    \"Databases & Tools\": [\"MongoDB\", \"PostgreSQL\", \"Redis\"], (Include only items from this list that are in the original CV and relevant)\n"
+        "    \"DevOps & Cloud\": [\"AWS\", \"Docker\", \"GitHub Actions\"], (Include only items from this list that are in the original CV and relevant)\n"
+        "    \"AI & Others\": [\"OpenAI\", \"RAG\", \"OCR\"] (Include only items from this list that are in the original CV and relevant)\n"
         "  },\n"
         "  \"experience\": [\n"
         "    {\n"
-        "      \"role\": \"AI Engineer\",\n"
-        "      \"company\": \"InnovateAI Solutions\",\n"
+        "      \"role\": \"Lead Frontend Developer\",\n"
+        "      \"company\": \"5Bix IT Solutions Inc.\",\n"
         "      \"duration\": \"Jul 2024 – Present\",\n"
-        "      \"bullets\": [4 tailored bullet points based ONLY on original CV bullets, rephrased to emphasize keywords and skills relevant to the target job]\n"
-        "    },\n"
-        "    {\n"
-        "      \"role\": \"Machine Learning Engineer\",\n"
-        "      \"company\": \"DataVision Technologies\",\n"
-        "      \"duration\": \"Jul 2023 – Jun 2024\",\n"
         "      \"bullets\": [4 tailored bullet points based ONLY on original CV bullets, rephrased to emphasize keywords and skills relevant to the target job]\n"
         "    }\n"
         "  ],\n"
         "  \"education\": [\n"
         "    {\n"
-        "      \"degree\": \"Bachelor of Science (B.Sc.) in Software Engineering\",\n"
-        "      \"institution\": \"Tech Valley University\",\n"
-        "      \"duration\": \"Graduated: 2023\"\n"
+        "      \"degree\": \"Bachelor's Degree\",\n"
+        "      \"institution\": \"Chandigarh University\",\n"
+        "      \"duration\": \"Graduated: 2024\"\n"
         "    }\n"
         "  ],\n"
         "  \"projects\": [\n"
         "    {\n"
-        "      \"name\": \"Enterprise Knowledge Assistant using Retrieval-Augmented Generation (RAG)\",\n"
+        "      \"name\": \"Fractional Investment Platform\",\n"
         "      \"description\": \"A description of the project (1-2 sentences) based strictly on original CV facts but optimized for keywords.\"\n"
-        "    },\n"
-        "    {\n"
-        "      \"name\": \"Customer Churn Prediction Platform serving business analytics teams.\",\n"
-        "      \"description\": \"Description based strictly on original CV facts but optimized for keywords.\"\n"
-        "    },\n"
-        "    {\n"
-        "      \"name\": \"Automated Document Processing pipeline using NLP and OCR technologies.\",\n"
-        "      \"description\": \"Description based strictly on original CV facts but optimized for keywords.\"\n"
         "    }\n"
         "  ]\n"
         "}"
@@ -153,118 +142,91 @@ def generate_tailored_cv(cv_text, job_title, job_company, job_description, model
     )
 
     try:
-        response = client.chat.completions.create(
-            messages=[
+        payload = {
+            "model": model,
+            "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_message}
             ],
-            model=model,
-            temperature=0.0,
-            response_format={"type": "json_object"}
-        )
-        content = response.choices[0].message.content.strip()
+            "format": "json",
+            "stream": False,
+            "options": {
+                "temperature": 0.0
+            }
+        }
+        response = requests.post(OLLAMA_URL, json=payload)
+        response.raise_for_status()
+        content = response.json().get("message", {}).get("content", "").strip()
         return json.loads(content)
     except Exception as e:
-        print(f"Error calling Groq API for '{job_title}' CV generation: {e}")
+        print(f"Error calling Ollama API for '{job_title}' CV generation: {e}")
         # Return a fallback using the original content structures
         return {
-            "name": "Jane Doe",
-            "title": "AI Engineer",
+            "name": p_name,
+            "title": "Lead Frontend Developer",
             "contact": {
-                "email": "jane.doe@email.com",
-                "phone": "+44 7700 900077",
-                "location": "London, UK",
-                "linkedin": "linkedin.com/in/janedoe",
-                "github": "github.com/janedoe"
+                "email": p_email,
+                "phone": p_phone,
+                "location": p_location,
+                "linkedin": p_linkedin,
+                "github": p_github
             },
-            "summary": "AI Engineer with 3 years of experience designing, developing, and deploying machine learning and generative AI solutions. Experienced in Python, deep learning, NLP, MLOps, cloud platforms, and production-grade AI systems. Strong software engineering background with a Bachelor's degree in Software Engineering.",
+            "summary": "Lead Frontend Developer with 2+ years of experience in MERN stack, Next.js, and React.js. Experienced in building scalable web apps.",
             "skills": {
-                "Programming": ["Python", "Java", "SQL"],
-                "Machine Learning": ["Scikit-learn", "TensorFlow", "PyTorch"],
-                "Generative AI": ["LLMs", "RAG", "Prompt Engineering", "Vector Databases"],
-                "Cloud & MLOps": ["AWS", "Docker", "Kubernetes", "CI/CD", "MLflow"],
-                "Data": ["Pandas", "NumPy", "Spark"]
+                "Frontend": ["React.js", "Next.js", "TypeScript"],
+                "Backend": ["Node.js", "Express", "NestJS"],
+                "Tools": ["AWS", "Docker", "Git"]
             },
             "experience": [
                 {
-                    "role": "AI Engineer",
-                    "company": "InnovateAI Solutions",
+                    "role": "Lead Frontend Developer",
+                    "company": "5Bix IT Solutions Inc.",
                     "duration": "Jul 2024 – Present",
                     "bullets": [
-                        "Developed and deployed LLM-powered applications for enterprise clients.",
-                        "Built RAG pipelines using vector databases and embedding models.",
-                        "Improved model inference performance by 30% through optimization techniques.",
-                        "Collaborated with product and engineering teams to integrate AI services into production systems."
-                    ]
-                },
-                {
-                    "role": "Machine Learning Engineer",
-                    "company": "DataVision Technologies",
-                    "duration": "Jul 2023 – Jun 2024",
-                    "bullets": [
-                        "Designed predictive analytics models for customer behavior forecasting.",
-                        "Implemented end-to-end ML pipelines using Python and cloud infrastructure.",
-                        "Automated model monitoring and retraining workflows.",
-                        "Reduced model deployment time by 40% through CI/CD improvements."
+                        "Architected robust frontend systems.",
+                        "Led a team of developers.",
+                        "Integrated REST APIs."
                     ]
                 }
             ],
             "education": [
                 {
-                    "degree": "Bachelor of Science (B.Sc.) in Software Engineering",
-                    "institution": "Tech Valley University",
-                    "duration": "Graduated: 2023"
+                    "degree": "Bachelor's",
+                    "institution": "University",
+                    "duration": "2024"
                 }
             ],
-            "projects": [
-                {
-                    "name": "Enterprise Knowledge Assistant using Retrieval-Augmented Generation (RAG).",
-                    "description": "Enterprise Knowledge Assistant using Retrieval-Augmented Generation (RAG)."
-                },
-                {
-                    "name": "Customer Churn Prediction Platform serving business analytics teams.",
-                    "description": "Customer Churn Prediction Platform serving business analytics teams."
-                },
-                {
-                    "name": "Automated Document Processing pipeline using NLP and OCR technologies.",
-                    "description": "Automated Document Processing pipeline using NLP and OCR technologies."
-                }
-            ]
+            "projects": []
         }
 
-def generate_cover_letter(cv_text, job_title, job_company, job_description, model=DEFAULT_MODEL):
+def generate_cover_letter(cv_text, job_title, job_company, job_description, profile_config=None, model=DEFAULT_MODEL):
     """
-    Calls the Groq API to generate a tailored cover letter in JSON format.
-    Ensures complete factual accuracy without inventing any new details.
+    Calls the Ollama API to generate a highly tailored cover letter.
     """
-    api_key = os.environ.get("GROQ_API_KEY")
-    if not api_key:
-        raise ValueError("GROQ_API_KEY environment variable is not set.")
-
-    client = Groq(api_key=api_key)
+    if not profile_config:
+        profile_config = {}
+    
+    p_name = profile_config.get("name", "Akash Kumar Mallick")
 
     system_prompt = (
-        "You are an expert professional cover letter writer.\n"
-        "Your task is to write a tailored cover letter for a candidate applying to a specific job.\n\n"
+        "You are an expert career coach and copywriter specializing in highly effective cover letters.\n"
+        "Your task is to write a compelling, concise cover letter based ONLY on the candidate's CV and the job description.\n\n"
         "STRICT RULES:\n"
-        "1. NO INVENTING: Do not invent any experience, skills, projects, certifications, or achievements. Rely ONLY on the candidate's CV. If the job description asks for something not in the CV, do not claim the candidate has it.\n"
-        "2. ALIGNMENT: Connect the candidate's actual accomplishments (e.g. building RAG pipelines, improving model inference by 30%, customer churn prediction, automating document processing NLP/OCR) to the specific requirements of the job description.\n"
-        "3. TONE & STRUCTURE: Write a highly professional, engaging, and polite cover letter consisting of 3-4 paragraphs. State the target role, express interest, align candidate's experience/projects with the core responsibilities, and conclude with a professional call to action.\n"
-        "4. JSON FORMAT: You must output ONLY a valid JSON object matching the exact structure below, with no markdown formatting blocks (like ```json), no leading/trailing text, and no explanations.\n\n"
+        "1. NO INVENTING: Do not invent experiences, skills, metrics, or technologies not present in the CV.\n"
+        "2. CONCISE: Write 3-4 impactful paragraphs. Do not write a novel.\n"
+        "3. TAILORED: Explicitly connect the candidate's past projects/achievements to the core needs of the target company and role.\n"
+        "4. TONE: Confident, professional, enthusiastic, and direct.\n"
+        "5. JSON FORMAT: You must output ONLY a valid JSON object matching the exact structure below, with no markdown formatting blocks (like ```json), no leading/trailing text, and no explanations.\n\n"
         "JSON Schema:\n"
         "{\n"
-        "  \"date\": \"June 4, 2026\",\n"
-        "  \"recipient\": \"Hiring Team\",\n"
-        "  \"company\": \"Target Company Name\",\n"
-        "  \"subject\": \"Application for <Job Title> at <Company>\",\n"
-        "  \"salutation\": \"Dear Hiring Team at <Company>,\",\n"
+        "  \"salutation\": \"Dear Hiring Manager,\",\n"
         "  \"paragraphs\": [\n"
-        "     \"Paragraph 1: Introduction. State the position being applied for, express enthusiasm for the company/role, and provide a brief overview of qualifications.\",\n"
-        "     \"Paragraph 2: Experience alignment. Talk about the candidate's experience at InnovateAI Solutions and DataVision Technologies, mapping achievements to the job's core needs.\",\n"
-        "     \"Paragraph 3: Key projects/skills. Mention the candidate's technical skills and projects (like RAG pipeline, document processing NLP/OCR, predictive analytics models) that fit the job.\",\n"
-        "     \"Paragraph 4: Conclusion. Reiterate interest, state availability, and thank the reader.\"\n"
+        f"    \"First paragraph: Hook them with {p_name}'s most relevant achievement and express excitement about {job_company}.\",\n"
+        "    \"Second paragraph: Detail specific technical achievements from the CV that map directly to the job requirements.\",\n"
+        "    \"Third paragraph: Highlight soft skills, leadership, or another major relevant project.\",\n"
+        "    \"Fourth paragraph: Call to action, brief thank you.\"\n"
         "  ],\n"
-        "  \"sign_off\": \"Sincerely,\\n\\nJane Doe\"\n"
+        f"  \"sign_off\": \"Sincerely,\\n\\n{p_name}\"\n"
         "}"
     )
 
@@ -277,31 +239,31 @@ def generate_cover_letter(cv_text, job_title, job_company, job_description, mode
     )
 
     try:
-        response = client.chat.completions.create(
-            messages=[
+        payload = {
+            "model": model,
+            "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_message}
             ],
-            model=model,
-            temperature=0.0,
-            response_format={"type": "json_object"}
-        )
-        content = response.choices[0].message.content.strip()
+            "format": "json",
+            "stream": False,
+            "options": {
+                "temperature": 0.0
+            }
+        }
+        response = requests.post(OLLAMA_URL, json=payload)
+        response.raise_for_status()
+        content = response.json().get("message", {}).get("content", "").strip()
         return json.loads(content)
     except Exception as e:
-        print(f"Error calling Groq API for '{job_title}' Cover Letter generation: {e}")
-        # Return a fallback using generic structures
+        print(f"Error calling Ollama API for '{job_title}' Cover Letter generation: {e}")
+        # Fallback
         return {
-            "date": "June 4, 2026",
-            "recipient": "Hiring Team",
-            "company": job_company,
-            "subject": f"Application for {job_title} at {job_company}",
-            "salutation": f"Dear Hiring Team at {job_company},",
+            "salutation": "Dear Hiring Manager,",
             "paragraphs": [
-                f"I am writing to express my strong interest in the {job_title} position at {job_company}. With three years of professional experience as an AI and Machine Learning Engineer, I am excited about the opportunity to contribute to your engineering efforts.",
-                "In my current role at InnovateAI Solutions, I develop and deploy LLM-powered applications, build robust RAG pipelines, and optimize model inference performance by 30%. Prior to this, at DataVision Technologies, I designed predictive models and improved model deployment workflows by 40% using CI/CD and cloud platforms. My experience aligns closely with the core technical requirements of this role.",
-                "I bring a solid educational foundation with a B.Sc. in Software Engineering, and technical proficiency across Python, PyTorch, Docker, AWS, and modern generative AI frameworks. I am eager to apply these skills to solve real-world problems and deliver high-impact solutions for your team.",
-                "Thank you for your time and consideration. I welcome the opportunity to discuss how my background and technical expertise align with your goals."
+                "I am writing to express my strong interest in the position.",
+                "My technical background and experience make me a strong candidate.",
+                "Thank you for considering my application."
             ],
-            "sign_off": "Sincerely,\n\nJane Doe"
+            "sign_off": f"Sincerely,\n\n{p_name}"
         }

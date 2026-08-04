@@ -1,0 +1,86 @@
+import { NextResponse } from 'next/server';
+import { spawn } from 'child_process';
+import fs from 'fs';
+import path from 'path';
+
+const projectRoot = path.join(process.cwd(), '..');
+const logFile = path.join(projectRoot, '.pipeline.log');
+const statusFile = path.join(projectRoot, '.pipeline_status.json');
+
+export async function POST(request: Request) {
+  try {
+    // Check if already running
+    if (fs.existsSync(statusFile)) {
+      const statusData = JSON.parse(fs.readFileSync(statusFile, 'utf8'));
+      if (statusData.status === 'Running') {
+        try {
+          process.kill(statusData.pid, 0); // Check if process exists
+          return NextResponse.json({ error: "Pipeline is already running." }, { status: 400 });
+        } catch (e) {
+          // Process does not exist, safe to start a new one
+        }
+      }
+    }
+
+    // Read autoApply and clearData from request body
+    let autoApply = false;
+    let clearData = false;
+    try {
+      const body = await request.json();
+      autoApply = body.autoApply === true;
+      clearData = body.clearData === true;
+    } catch (e) {
+      // ignore
+    }
+
+    if (clearData) {
+      const jobsFile = path.join(projectRoot, 'frontend_jobs.json');
+      if (fs.existsSync(jobsFile)) {
+        fs.writeFileSync(jobsFile, '[]');
+      }
+      const outputsDir = path.join(projectRoot, 'outputs');
+      if (fs.existsSync(outputsDir)) {
+        fs.rmSync(outputsDir, { recursive: true, force: true });
+        fs.mkdirSync(outputsDir);
+      }
+    }
+
+    // Reset log file and remove any existing pause lock
+    fs.writeFileSync(logFile, '');
+    const pauseFile = path.join(projectRoot, '.pipeline_pause');
+    if (fs.existsSync(pauseFile)) {
+      fs.unlinkSync(pauseFile);
+    }
+
+    // Spawn the python process
+    const args = ['-u', 'main.py'];
+    if (autoApply) {
+      args.push('--auto-apply');
+    }
+
+    const pythonProcess = spawn('python', args, {
+      cwd: projectRoot,
+      env: { ...process.env, PYTHONIOENCODING: 'utf8' },
+    });
+
+    const pid = pythonProcess.pid;
+    const initialStatus = { status: 'Running', pid, exitCode: null };
+    fs.writeFileSync(statusFile, JSON.stringify(initialStatus));
+
+    // Create streams to log file
+    const logStream = fs.createWriteStream(logFile, { flags: 'a' });
+    
+    pythonProcess.stdout.pipe(logStream);
+    pythonProcess.stderr.pipe(logStream);
+
+    pythonProcess.on('close', (code) => {
+      const finalStatus = { status: code === 0 ? 'Success' : 'Failed', pid, exitCode: code };
+      fs.writeFileSync(statusFile, JSON.stringify(finalStatus));
+    });
+
+    return NextResponse.json({ success: true, pid });
+  } catch (error) {
+    console.error("Error starting pipeline:", error);
+    return NextResponse.json({ error: "Failed to start pipeline" }, { status: 500 });
+  }
+}

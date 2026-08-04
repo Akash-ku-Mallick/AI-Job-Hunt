@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+env/
+.env
+
+# Application Specific / Output
+outputs/
+.pipeline.log
+.pipeline_status.json
+frontend_jobs.json
+
+# Credentials / Private Configs
+email_config.json
+service_account.json
+credentials.json
+client_secret*.json
+authorized_user.json
+my_resume.pdf
+
+# Node / Next.js (Dashboard is inside /dashboard, but global ignores help)
+node_modules/
+.next/
+*.tsbuildinfo
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Agent artifacts
+.agents/
