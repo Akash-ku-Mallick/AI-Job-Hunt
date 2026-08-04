@@ -313,15 +313,140 @@ def scrape_linkedin_jobs(config):
         print(f"    -> Failed to load LinkedIn config or scrape: {e}")
         return []
 
+def scrape_indeed_jobs(config):
+    import urllib.parse
+    try:
+        role = config.get("role", "")
+        location = config.get("location", "")
+        
+        keywords = urllib.parse.quote(role)
+        loc = urllib.parse.quote(location)
+        
+        url = f"https://in.indeed.com/jobs?q={keywords}&l={loc}"
+        
+        print(f"    -> Prepared Indeed Search URL: {url}")
+        print("    -> Dispatching browser-act stealth-extract for Indeed...")
+        
+        browser_act_path = r"C:\Users\Akash\.local\bin\browser-act.exe"
+        try:
+            result = subprocess.run(
+                [browser_act_path, "stealth-extract", url, "--content-type", "html"], 
+                capture_output=True, text=True, check=False, encoding="utf-8"
+            )
+            html_content = result.stdout
+            
+            # Simple CAPTCHA/Anti-bot detection
+            html_lower = html_content.lower()
+            if not html_content.strip() or "hcaptcha" in html_lower or "cloudflare" in html_lower or "verify you are human" in html_lower or "just a moment..." in html_lower:
+                print("    -> [ACTION REQUIRED] Anti-bot/CAPTCHA detected on Indeed.")
+                print(f"    -> To resolve manually, please open a new terminal and run:")
+                print(f"    -> {browser_act_path} browser open")
+                print("    -> Navigate to Indeed and solve the CAPTCHA, then click 'Resume Pipeline' on the dashboard.")
+                open(".pipeline_pause", "w").close()
+                while os.path.exists(".pipeline_pause"):
+                    time.sleep(2)
+                
+                print("    -> Retrying extraction...")
+                result = subprocess.run(
+                    [browser_act_path, "stealth-extract", url, "--content-type", "html"], 
+                    capture_output=True, text=True, check=False, encoding="utf-8"
+                )
+                html_content = result.stdout
+                
+        except Exception as exec_err:
+            print(f"    -> Indeed Scraping failed: {exec_err}")
+            return []
+            
+        try:
+            from bs4 import BeautifulSoup
+        except ImportError:
+            return []
+            
+        soup = BeautifulSoup(html_content, 'html.parser')
+        # Indeed frequently changes classes, but these are common
+        job_cards = soup.find_all('div', class_=re.compile(r'job_seen_beacon|tapItem'))
+        if not job_cards:
+            job_cards = soup.find_all('td', class_=re.compile(r'resultContent'))
+            
+        scraped_jobs = []
+        max_jobs = config.get("maxJobs", 15)
+        print(f"    -> Found {len(job_cards)} Indeed job cards. Parsing up to {max_jobs}...")
+        
+        for card in job_cards[:max_jobs]:
+            try:
+                title_elem = card.find(['h2', 'span'], class_=re.compile(r'jobTitle'))
+                if not title_elem:
+                    # fallback
+                    title_elem = card.find('a', class_=re.compile(r'jcs-JobTitle'))
+                
+                company_elem = card.find('span', class_=re.compile(r'companyName'))
+                if not company_elem:
+                    company_elem = card.find('span', {'data-testid': 'company-name'})
+                    
+                location_elem = card.find('div', class_=re.compile(r'companyLocation'))
+                if not location_elem:
+                    location_elem = card.find('div', {'data-testid': 'text-location'})
+                    
+                link_elem = card.find('a') if card else None
+                if title_elem and title_elem.name == 'a':
+                    link_elem = title_elem
+                elif title_elem:
+                    a_tag = title_elem.find('a')
+                    if a_tag:
+                        link_elem = a_tag
+                
+                if not title_elem:
+                    continue
+                    
+                title = title_elem.text.strip()
+                company = company_elem.text.strip() if company_elem else "Unknown Company"
+                job_loc = location_elem.text.strip() if location_elem else location
+                
+                ref_url = url
+                if link_elem and 'href' in link_elem.attrs:
+                    href = link_elem['href']
+                    if href.startswith('/'):
+                        ref_url = "https://in.indeed.com" + href
+                    else:
+                        ref_url = href
+                        
+                desc = f"Scraped Indeed Job: {title} at {company}. View full details here: {ref_url}"
+                
+                folder_name = sanitize_folder_name(company, title)
+                if os.path.exists(os.path.join(os.getcwd(), "outputs", folder_name)):
+                    print(f"    -> [Skip] Job '{title}' at '{company}' already processed locally.")
+                    continue
+                
+                scraped_jobs.append({
+                    "Title": title,
+                    "Company": company,
+                    "Location": job_loc,
+                    "ContactEmail": "",
+                    "ReferenceURL": ref_url,
+                    "Description": desc
+                })
+            except Exception as e:
+                continue
+                
+        print(f"    -> Successfully extracted {len(scraped_jobs)} jobs from Indeed.")
+        return scraped_jobs
+        
+    except Exception as e:
+        print(f"    -> Failed Indeed scrape: {e}")
+        return []
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--auto-apply", action="store_true")
+    parser.add_argument("--sources", nargs="+", default=["linkedin"])
     args = parser.parse_args()
     auto_apply = args.auto_apply
+    sources = args.sources
     
     cv_path = "my_resume.pdf"
     jobs_path = "frontend_jobs.json"
     linkedin_config_path = "linkedin_config.json"
+    indeed_config_path = "indeed_config.json"
     email_config_path = "email_config.json"
     
     email_config = {}
@@ -337,36 +462,58 @@ def main():
     cv_text = extract_pdf_text(cv_path)
     print(f"CV text extracted successfully. Characters: {len(cv_text)}")
     
-    # Load config once for both scraping and evaluation
-    print("Loading LinkedIn Search Configuration...")
-    try:
-        with open(linkedin_config_path, 'r') as f:
-            linkedin_config = json.load(f)
-    except Exception as e:
-        print(f"Failed to load config: {e}")
-        return
-        
-    custom_instructions = linkedin_config.get("customInstructions", "")
-    min_score = linkedin_config.get("minScore", 80)
-    llm_model = linkedin_config.get("llmModel", "llama3.2")
+    # Load LinkedIn Config
+    linkedin_config = {}
+    if os.path.exists(linkedin_config_path):
+        try:
+            with open(linkedin_config_path, 'r') as f:
+                linkedin_config = json.load(f)
+        except Exception as e:
+            print(f"Failed to load LinkedIn config: {e}")
+            
+    # Load Indeed Config
+    indeed_config = {}
+    if os.path.exists(indeed_config_path):
+        try:
+            with open(indeed_config_path, 'r') as f:
+                indeed_config = json.load(f)
+        except Exception as e:
+            print(f"Failed to load Indeed config: {e}")
+            
+    # Use LinkedIn config for the profile/LLM defaults if available, otherwise indeed config
+    profile_config = linkedin_config if linkedin_config else indeed_config
+            
+    custom_instructions = profile_config.get("customInstructions", "")
+    min_score = profile_config.get("minScore", 80)
+    llm_model = profile_config.get("llmModel", "llama3.2")
     
-    salary_min = linkedin_config.get("salaryMin", "")
-    salary_currency = linkedin_config.get("salaryCurrency", "USD")
-    salary_period = linkedin_config.get("salaryPeriod", "Yearly")
+    salary_min = profile_config.get("salaryMin", "")
+    salary_currency = profile_config.get("salaryCurrency", "USD")
+    salary_period = profile_config.get("salaryPeriod", "Yearly")
     if salary_min:
         salary_instruction = f"\nImportant Requirement: The candidate requires a minimum salary of {salary_min} {salary_currency} ({salary_period}). If the job description explicitly lists a salary, evaluate if it meets this minimum threshold. If the currency or period (e.g. monthly vs yearly) in the description differs, perform the conversion to verify."
         custom_instructions += salary_instruction
     
-    # 3. Scrape Jobs from LinkedIn
-    print("Scraping job listings from LinkedIn...")
-    scraped = scrape_linkedin_jobs(linkedin_config)
+    # 3. Scrape Jobs
+    jobs = []
     
-    if not scraped:
-        print("    -> No jobs were scraped. Exiting pipeline.")
+    if "linkedin" in sources:
+        print("Scraping job listings from LinkedIn...")
+        scraped_li = scrape_linkedin_jobs(linkedin_config)
+        if scraped_li:
+            jobs.extend(scraped_li)
+            
+    if "indeed" in sources:
+        print("Scraping job listings from Indeed...")
+        scraped_in = scrape_indeed_jobs(indeed_config)
+        if scraped_in:
+            jobs.extend(scraped_in)
+    
+    if not jobs:
+        print("    -> No jobs were scraped from any source. Exiting pipeline.")
         return
         
-    jobs = scraped
-    print(f"Loaded {len(jobs)} job listings from LinkedIn.")
+    print(f"Loaded a total of {len(jobs)} job listings.")
     
     # Save the fresh scraped jobs to the JSON file so the frontend dashboard can display them
     try:

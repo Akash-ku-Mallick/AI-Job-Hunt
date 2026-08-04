@@ -1,0 +1,12 @@
+{
+  "role": "Full Stack Developer",
+  "location": "Noida",
+  "salaryMin": "1200000",
+  "salaryCurrency": "INR",
+  "salaryPeriod": "Yearly",
+  "workMode": "Remote",
+  "customInstructions": "Ignore 4 year or above required experience, use only React, Next Js, MERN, and if Postgress needed, Check if AI related work is needed make them high priority if included with other filers as well\n\n",
+  "minScore": 80,
+  "llmModel": "llama3.2",
+  "resumeLink": "https://collection.cloudinary.com/ddcwkfmxq/ca498b940120d359388d949e70307c69"
+}

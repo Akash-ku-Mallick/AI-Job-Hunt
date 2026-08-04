@@ -9,6 +9,7 @@ export default function PipelineRunner() {
   const [logs, setLogs] = useState<string>("");
   const [isLoading, setIsLoading] = useState(false);
   const [autoApply, setAutoApply] = useState(false);
+  const [sources, setSources] = useState({ linkedin: true, indeed: false });
   const [isEmailConfigured, setIsEmailConfigured] = useState(false);
   const logContainerRef = useRef<HTMLDivElement>(null);
   const fetchStatus = async () => {
@@ -47,10 +48,17 @@ export default function PipelineRunner() {
   const handleStart = async (clearData: boolean = false) => {
     setIsLoading(true);
     try {
+      const activeSources = Object.keys(sources).filter(s => sources[s as keyof typeof sources]);
+      if (activeSources.length === 0) {
+        toast.error("Please select at least one source (LinkedIn or Indeed).");
+        setIsLoading(false);
+        return;
+      }
+
       await fetch("/api/pipeline/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ autoApply, clearData })
+        body: JSON.stringify({ autoApply, clearData, sources: activeSources })
       });
       setStatus("Running");
       setLogs(""); // Clear previous logs immediately
@@ -118,6 +126,30 @@ export default function PipelineRunner() {
             >
               <div className={`w-5 h-5 bg-white rounded-full shadow-sm absolute transition-transform ${autoApply ? 'translate-x-6' : 'translate-x-1'}`} />
             </button>
+          </div>
+          
+          {/* Sources Checkboxes */}
+          <div className="flex items-center gap-4 mr-4">
+            <label className="flex items-center gap-2 cursor-pointer text-sm font-medium text-gray-700">
+              <input 
+                type="checkbox" 
+                checked={sources.linkedin} 
+                onChange={(e) => setSources(prev => ({ ...prev, linkedin: e.target.checked }))}
+                className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
+                disabled={isLoading}
+              />
+              LinkedIn
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer text-sm font-medium text-gray-700">
+              <input 
+                type="checkbox" 
+                checked={sources.indeed} 
+                onChange={(e) => setSources(prev => ({ ...prev, indeed: e.target.checked }))}
+                className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
+                disabled={isLoading}
+              />
+              Indeed
+            </label>
           </div>
           {status === "Running" ? (
             <button

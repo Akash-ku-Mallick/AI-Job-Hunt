@@ -2,8 +2,9 @@ import fs from 'fs';
 import path from 'path';
 import JobClient, { Job } from './JobClient';
 import PipelineRunner from './components/PipelineRunner';
-import LinkedInConfigurator from './components/LinkedInConfigurator';
 import CustomSearchBar from './components/CustomSearchBar';
+import Link from 'next/link';
+import { Settings2 } from 'lucide-react';
 export default async function Home() {
   // Read jobs from the root frontend_jobs.json
   const jobsPath = path.join(process.cwd(), '..', 'frontend_jobs.json');
@@ -19,7 +20,7 @@ export default async function Home() {
 
   // Also read the outputs directory to see what's generated
   const outputsPath = path.join(process.cwd(), '..', 'outputs');
-  
+
   // We'll pass the raw jobs down to a Client component where state lives
   const jobList: Job[] = jobs.map((job: any) => {
     // Sanitize folder name exactly like Python logic
@@ -27,7 +28,7 @@ export default async function Home() {
     folderName = folderName.replace(/[^a-zA-Z0-9\s_-]/g, '');
     folderName = folderName.replace(/[\s-]+/g, '_');
     folderName = folderName.replace(/_+/g, '_').replace(/^_|_$/g, '');
-    
+
     // Check if cover letter exists
     let coverLetterText = '';
     try {
@@ -36,10 +37,10 @@ export default async function Home() {
         const clData = JSON.parse(fs.readFileSync(clPath, 'utf-8'));
         // Join paragraphs
         if (clData.paragraphs && Array.isArray(clData.paragraphs)) {
-            coverLetterText = `${clData.salutation}\n\n${clData.paragraphs.join('\n\n')}\n\n${clData.sign_off}`;
+          coverLetterText = `${clData.salutation}\n\n${clData.paragraphs.join('\n\n')}\n\n${clData.sign_off}`;
         }
       }
-    } catch(e) {}
+    } catch (e) { }
 
     return {
       title: job.Title,
@@ -62,11 +63,10 @@ export default async function Home() {
             <p className="text-gray-500 mt-2">Manage your AI-tailored applications and dispatch them instantly.</p>
           </div>
         </header>
-        
+
         <CustomSearchBar />
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-          <LinkedInConfigurator />
+        <div className="grid grid-cols-1 lg:grid-cols-1 gap-8">
           <PipelineRunner />
         </div>
 

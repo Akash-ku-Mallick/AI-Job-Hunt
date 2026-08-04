@@ -22,13 +22,17 @@ export async function POST(request: Request) {
       }
     }
 
-    // Read autoApply and clearData from request body
+    // Read autoApply, clearData, and sources from request body
     let autoApply = false;
     let clearData = false;
+    let sources: string[] = ['linkedin']; // default
     try {
       const body = await request.json();
       autoApply = body.autoApply === true;
       clearData = body.clearData === true;
+      if (Array.isArray(body.sources) && body.sources.length > 0) {
+        sources = body.sources;
+      }
     } catch (e) {
       // ignore
     }
@@ -57,6 +61,7 @@ export async function POST(request: Request) {
     if (autoApply) {
       args.push('--auto-apply');
     }
+    args.push('--sources', ...sources);
 
     const pythonProcess = spawn('python', args, {
       cwd: projectRoot,
