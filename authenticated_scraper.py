@@ -1,0 +1,192 @@
+import os
+import json
+import time
+import subprocess
+import random
+from bs4 import BeautifulSoup
+import re
+
+BROWSER_ACT_PATH = r"C:\Users\Akash\.local\bin\browser-act.exe"
+
+def run_browser_cmd(args):
+    cmd = [BROWSER_ACT_PATH] + args
+    print(f"Running: {' '.join(cmd)}")
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+    if result.returncode != 0:
+        print(f"Warning: Command returned exit code {result.returncode}")
+        if result.stderr:
+            print(f"Stderr: {result.stderr.strip()}")
+    return result
+
+def safe_delay(min_sec=3, max_sec=8):
+    delay = random.uniform(min_sec, max_sec)
+    print(f"Waiting for {delay:.2f} seconds...")
+    time.sleep(delay)
+
+def get_or_create_browser():
+    res = run_browser_cmd(["browser", "list"])
+    if "No browsers found" not in res.stdout:
+        match = re.search(r'id=([a-zA-Z0-9_]+)', res.stdout)
+        if match:
+            return match.group(1)
+            
+    print("No browser profile found. Creating a local chrome-direct profile...")
+    res = run_browser_cmd(["browser", "create", "--type", "chrome-direct", "--name", "linkedin-scraper", "--desc", "Auto-generated for AI Job Hunt", "--objective", "Job Scraping"])
+    match = re.search(r'id=([a-zA-Z0-9_]+)', res.stdout)
+    if match:
+        return match.group(1)
+        
+    return None
+
+def main():
+    # Force unbuffered output for real-time logs
+    import sys
+    sys.stdout.reconfigure(line_buffering=True)
+    
+    print("Starting Authenticated Scraper Module...")
+    config_path = "linkedin_config.json"
+    
+    if not os.path.exists(config_path):
+        print("Config file not found. Exiting.")
+        return
+        
+    with open(config_path, 'r') as f:
+        config = json.load(f)
+        
+    role = config.get("role", "")
+    location = config.get("location", "")
+    work_mode = config.get("workMode", "")
+    
+    keywords = role.replace(" ", "%20")
+    loc = location.replace(" ", "%20")
+    
+    f_wt = "2"
+    if work_mode.lower() == "hybrid":
+        f_wt = "3"
+    elif work_mode.lower() == "on-site":
+        f_wt = "1"
+        
+    if config.get("customUrl"):
+        url = config.get("customUrl")
+        print("Using Custom Search URL from configuration.")
+    else:
+        url = f"https://www.linkedin.com/jobs/search/?keywords={keywords}&location={loc}&f_WT={f_wt}"
+    print(f"Target URL: {url}")
+    
+    session_id = "linkedin-session"
+    
+    browser_id = get_or_create_browser()
+    if not browser_id:
+        print("Failed to acquire a browser ID. Ensure browser-act is correctly installed.")
+        return
+        
+    # 1. Open browser session and Navigate
+    print(f"\n[Step 1 & 2] Initializing persistent browser session (ID: {browser_id}) and navigating to {url}")
+    run_browser_cmd(["browser", "open", browser_id, url, "--session", session_id, "--headed"])
+    
+    # Wait for page load and humanize behavior
+    print("Allowing page to fully render and bypass simple bot checks...")
+    safe_delay(8, 12)
+    
+    all_scraped_jobs = []
+    page = 1
+    max_pages = 10 # Safety limit
+    
+    while page <= max_pages:
+        print(f"\n--- Scraping Page {page} ---")
+        
+        # 3. Scroll to load dynamic content
+        print("\n[Step 3] Emulating human scrolling...")
+        for i in range(3):
+            print(f"Scroll {i+1}/3")
+            run_browser_cmd(["--session", session_id, "scroll", "down", "--amount", "1000"])
+            safe_delay(2, 4)
+            
+        # 4. Get HTML
+        print("\n[Step 4] Extracting page HTML...")
+        res = run_browser_cmd(["--session", session_id, "get", "html"])
+        html_content = res.stdout
+        
+        if not html_content or len(html_content) < 1000:
+            print("Failed to extract meaningful HTML on this page.")
+            break
+            
+        # 5. Parse jobs
+        print("\n[Step 5] Parsing authenticated job feed...")
+        soup = BeautifulSoup(html_content, 'html.parser')
+        
+        job_cards = soup.find_all('div', class_=re.compile(r'job-card-container|jobs-search-results__list-item'))
+        
+        if not job_cards:
+            print("Warning: Could not find authenticated job classes, attempting fallback to public classes...")
+            job_cards = soup.find_all('div', class_=re.compile(r'base-card|job-search-card'))
+            
+        print(f"Found {len(job_cards)} job cards on page {page}.")
+        
+        page_scraped_jobs = []
+        for card in job_cards:
+            title_elem = card.find(class_=re.compile(r'job-card-list__title|base-search-card__title|job-card-container__title|artdeco-entity-lockup__title'))
+            company_elem = card.find(class_=re.compile(r'job-card-container__primary-description|base-search-card__subtitle|artdeco-entity-lockup__subtitle'))
+            
+            if not title_elem:
+                continue
+                
+            title = title_elem.text.strip()
+            company = company_elem.text.strip() if company_elem else "Unknown Company"
+            
+            link_elem = card.find('a', href=True)
+            ref_url = link_elem['href'].split('?')[0] if link_elem else url
+            if ref_url.startswith('/'):
+                ref_url = f"https://www.linkedin.com{ref_url}"
+                
+            # Avoid duplicates if jobs appear across pages
+            if not any(j["ReferenceURL"] == ref_url for j in all_scraped_jobs):
+                page_scraped_jobs.append({
+                    "Title": title,
+                    "Company": company,
+                    "Location": location, 
+                    "ContactEmail": "",
+                    "ReferenceURL": ref_url,
+                    "Description": f"Scraped LinkedIn Job: {title} at {company}. View full details here: {ref_url}"
+                })
+                
+        all_scraped_jobs.extend(page_scraped_jobs)
+        print(f"Successfully extracted {len(page_scraped_jobs)} new jobs from page {page}.")
+        
+        # Stop pagination if we found 0 job cards on this page (likely reached the end or blocked)
+        if len(job_cards) == 0:
+            print("No job cards found on this page. Stopping pagination to prevent infinite loops.")
+            break
+            
+        # Check for Next Button
+        next_btn = soup.find('button', attrs={'data-testid': 'pagination-controls-next-button-visible'})
+        if not next_btn:
+            # Fallback for alternative classes/aria-labels if needed
+            next_btn = soup.find('button', attrs={'aria-label': re.compile(r'Next|next', re.I)})
+            
+        # Button is considered disabled if it has 'disabled' attribute or 'aria-disabled="true"'
+        is_disabled = next_btn and (next_btn.has_attr('disabled') or next_btn.get('aria-disabled') == 'true')
+        
+        if next_btn and not is_disabled:
+            print(f"\n[Step 6] Navigating to next page...")
+            # We must use the browser-act click command with the selector
+            run_browser_cmd(["--session", session_id, "click", "--selector", "button[data-testid='pagination-controls-next-button-visible'], button[aria-label='Next'], button[aria-label='next']"])
+            safe_delay(6, 10)
+            page += 1
+        else:
+            print("\nNo 'Next' button found or it is disabled. Reached the end of pagination.")
+            break
+            
+    print(f"\nFinished scraping. Total jobs extracted across all pages: {len(all_scraped_jobs)}")
+    
+    if all_scraped_jobs:
+        jobs_path = "frontend_jobs.json"
+        with open(jobs_path, 'w') as f:
+            json.dump(all_scraped_jobs, f, indent=2)
+        print(f"Saved to {jobs_path}")
+        print("Ready for evaluation pipeline!")
+    else:
+        print("No jobs were extracted. Consider adjusting your search parameters.")
+
+if __name__ == "__main__":
+    main()

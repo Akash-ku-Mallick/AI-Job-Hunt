@@ -180,139 +180,6 @@ def append_to_google_sheet(sheet_id, job_title, company_name, match_score, prep_
     print(f"    -> Added new row to Google Sheets for '{job_title}' at '{company_name}'.")
     return True
 
-def scrape_linkedin_jobs(config):
-    try:
-        role = config.get("role", "")
-        location = config.get("location", "")
-        work_mode = config.get("workMode", "")
-        salary_min = config.get("salaryMin", "")
-        salary_currency = config.get("salaryCurrency", "USD")
-        salary_period = config.get("salaryPeriod", "Yearly")
-        
-        keywords = role.replace(" ", "%20")
-        loc = location.replace(" ", "%20")
-        
-        # f_WT values: 1=On-site, 2=Remote, 3=Hybrid
-        f_wt = "2"
-        if work_mode.lower() == "hybrid":
-            f_wt = "3"
-        elif work_mode.lower() == "on-site":
-            f_wt = "1"
-            
-        if config.get("customUrl"):
-            url = config.get("customUrl")
-        else:
-            url = f"https://www.linkedin.com/jobs/search?keywords={keywords}&location={loc}&f_WT={f_wt}"
-        
-        print(f"    -> Prepared Search URL: {url}")
-        print(f"    -> Target Minimum Salary: {salary_min} {salary_currency} ({salary_period})")
-        print("    -> Dispatching browser-act stealth-extract...")
-        
-        # 1. Execute scraping command
-        # Using full path to avoid WinError 2
-        browser_act_path = r"C:\Users\Akash\.local\bin\browser-act.exe"
-        try:
-            result = subprocess.run(
-                [browser_act_path, "stealth-extract", url, "--content-type", "html"], 
-                capture_output=True, text=True, check=False, encoding="utf-8"
-            )
-            if result.returncode != 0:
-                err_msg = result.stderr.strip() or result.stdout.strip()
-                print(f"    -> Scraping failed (Exit code {result.returncode}). Output:\n{err_msg}")
-                return []
-            html_content = result.stdout
-        except Exception as exec_err:
-            print(f"    -> Scraping failed during execution: {exec_err}")
-            return []
-            
-        # 2. Parse HTML
-        try:
-            from bs4 import BeautifulSoup
-        except ImportError:
-            print("    -> BeautifulSoup is not installed. Please run 'pip install beautifulsoup4'.")
-            return []
-            
-        soup = BeautifulSoup(html_content, 'html.parser')
-        
-        # LinkedIn public search results typically use these classes
-        job_cards = soup.find_all('div', class_=re.compile(r'base-card|job-search-card'))
-        
-        scraped_jobs = []
-        max_jobs = config.get("maxJobs", 15)
-        print(f"    -> Found {len(job_cards)} job cards. Parsing up to {max_jobs}...")
-        
-        for card in job_cards[:max_jobs]:
-            try:
-                title_elem = card.find('h3', class_=re.compile(r'base-search-card__title|job-search-card__title'))
-                company_elem = card.find('h4', class_=re.compile(r'base-search-card__subtitle|job-search-card__subtitle'))
-                location_elem = card.find('span', class_=re.compile(r'job-search-card__location'))
-                link_elem = card.find('a', class_=re.compile(r'base-card__full-link|job-search-card__logo-link'))
-                
-                if not title_elem:
-                    continue
-                    
-                title = title_elem.text.strip()
-                company = company_elem.text.strip() if company_elem else "Unknown Company"
-                job_loc = location_elem.text.strip() if location_elem else location
-                ref_url = link_elem['href'].split('?')[0] if link_elem and 'href' in link_elem.attrs else url
-                
-                # Duplicate prevention logic: skip if folder already exists in outputs
-                folder_name = sanitize_folder_name(company, title)
-                if os.path.exists(os.path.join(os.getcwd(), "outputs", folder_name)):
-                    print(f"    -> [Skip] Job '{title}' at '{company}' already processed locally.")
-                    continue
-                
-                contact_email = ""
-                desc = f"Scraped LinkedIn Job: {title} at {company}. View full details here: {ref_url}"
-                
-                # Fetch detailed job post to extract email or linkedin handle
-                if ref_url and ref_url != url:
-                    print(f"    -> Fetching detailed job post to extract contact info for '{title}'...")
-                    try:
-                        detail_result = subprocess.run(
-                            [browser_act_path, "stealth-extract", ref_url, "--content-type", "text"], 
-                            capture_output=True, text=True, check=False, encoding="utf-8"
-                        )
-                        if detail_result.returncode == 0:
-                            detailed_text = detail_result.stdout
-                            
-                            # Attempt to extract email
-                            email_match = re.search(r'[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+', detailed_text)
-                            if email_match:
-                                contact_email = email_match.group(0)
-                                print(f"       Found Email: {contact_email}")
-                            else:
-                                # Fallback to extracting LinkedIn handle
-                                li_match = re.search(r'(?:https?://)?(?:www\.)?linkedin\.com/in/([a-zA-Z0-9-]+)', detailed_text)
-                                if li_match:
-                                    contact_email = f"LinkedIn: {li_match.group(1)}"
-                                    print(f"       Found LinkedIn: {li_match.group(1)}")
-                            
-                            # Use detailed text for better evaluation if it's long enough
-                            if len(detailed_text.strip()) > 100:
-                                desc = detailed_text.strip()[:5000] # Cap length to avoid context window issues
-                    except Exception as e:
-                        print(f"    -> Failed to fetch detailed job post: {e}")
-                
-                scraped_jobs.append({
-                    "Title": title,
-                    "Company": company,
-                    "Location": job_loc,
-                    "ContactEmail": contact_email,
-                    "ReferenceURL": ref_url,
-                    "Description": desc
-                })
-            except Exception as parse_err:
-                print(f"    -> Failed to parse a job card: {parse_err}")
-                continue
-                
-        print(f"    -> Successfully extracted {len(scraped_jobs)} jobs.")
-        return scraped_jobs
-        
-    except Exception as e:
-        print(f"    -> Failed to load LinkedIn config or scrape: {e}")
-        return []
-
 def scrape_indeed_jobs(config):
     import urllib.parse
     try:
@@ -494,33 +361,21 @@ def main():
         salary_instruction = f"\nImportant Requirement: The candidate requires a minimum salary of {salary_min} {salary_currency} ({salary_period}). If the job description explicitly lists a salary, evaluate if it meets this minimum threshold. If the currency or period (e.g. monthly vs yearly) in the description differs, perform the conversion to verify."
         custom_instructions += salary_instruction
     
-    # 3. Scrape Jobs
-    jobs = []
+    # 3. Load Jobs from JSON (Scraping is now handled by authenticated_scraper.py)
+    print("Loading job listings from frontend_jobs.json...")
     
-    if "linkedin" in sources:
-        print("Scraping job listings from LinkedIn...")
-        scraped_li = scrape_linkedin_jobs(linkedin_config)
-        if scraped_li:
-            jobs.extend(scraped_li)
-            
-    if "indeed" in sources:
-        print("Scraping job listings from Indeed...")
-        scraped_in = scrape_indeed_jobs(indeed_config)
-        if scraped_in:
-            jobs.extend(scraped_in)
-    
-    if not jobs:
-        print("    -> No jobs were scraped from any source. Exiting pipeline.")
+    if not os.path.exists(jobs_path):
+        print(f"    -> No jobs found. Please run the Authenticated Scraper first.")
         return
         
-    print(f"Loaded a total of {len(jobs)} job listings.")
-    
-    # Save the fresh scraped jobs to the JSON file so the frontend dashboard can display them
-    try:
-        with open(jobs_path, 'w') as f:
-            json.dump(jobs, f, indent=2)
-    except Exception as e:
-        print(f"    -> Failed to save scraped jobs to {jobs_path}: {e}")
+    with open(jobs_path, 'r') as f:
+        jobs = json.load(f)
+        
+    if not jobs:
+        print("    -> No jobs were loaded. Exiting pipeline.")
+        return
+        
+    print(f"Loaded {len(jobs)} job listings for evaluation.")
     
     results = []
     print("\nStarting evaluation and document tailoring for job listings...")

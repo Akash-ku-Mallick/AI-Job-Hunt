@@ -33,3 +33,7 @@ Thumbs.db
 
 # Agent artifacts
 .agents/
+
+
+# logs
+*.log

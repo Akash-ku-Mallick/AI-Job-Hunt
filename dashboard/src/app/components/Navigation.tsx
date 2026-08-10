@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Briefcase, Settings2, User } from "lucide-react";
+import { Briefcase, Settings2, User, SearchCode } from "lucide-react";
 
 export default function Navigation() {
   const pathname = usePathname();
@@ -35,6 +35,13 @@ export default function Navigation() {
         }`}>
         <Settings2 size={18} />
         Configs
+      </Link>
+      <Link href="/scraper" className={`inline-flex items-center gap-2 px-1 pt-1 border-b-2 text-sm font-medium ${pathname === "/scraper"
+        ? "border-blue-500 text-gray-900"
+        : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+        }`}>
+        <SearchCode size={18} />
+        Scraper
       </Link>
     </nav>
   );
