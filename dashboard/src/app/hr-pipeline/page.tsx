@@ -37,6 +37,7 @@ export default function HRPipelinePage() {
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [modalContact, setModalContact] = useState<any>(null);
   const [modalJob, setModalJob] = useState<any>(null);
+  const [modalRecipientEmail, setModalRecipientEmail] = useState("");
   const [modalSubject, setModalSubject] = useState("");
   const [modalBody, setModalBody] = useState("");
   const [sendingEmail, setSendingEmail] = useState(false);
@@ -141,13 +142,45 @@ export default function HRPipelinePage() {
     document.body.removeChild(link);
   };
 
+function sanitizeCompanyName(name: string): string {
+  if (!name) return '';
+  let clean = name.trim();
+  // Strip off noise phrases starting with keywords like "with experience", "specializing in", etc.
+  clean = clean.split(/\s+(?:with|specializing|specialist|experienced|hiring|focusing|having|expert|talent|operations)\s+/i)[0];
+  clean = clean.split(/\s*[\-\|\:\;]\s*/)[0];
+  clean = clean.replace(/\b(Hiring|Recruitment|Gurugram|Delhi|India|Haryana|Noida|Bengaluru|Bangalore|Mumbai)\b.*/gi, '').trim();
+  clean = clean.replace(/[\.\s\:\,\-]+$/, '').trim();
+  if (clean.length > 50) {
+    clean = clean.substring(0, 50).trim();
+  }
+  return clean;
+}
+
+function sanitizeJobTitle(title: string): string {
+  if (!title) return 'Full Stack Web Developer';
+  let clean = title.trim();
+  clean = clean.replace(/^\d+\+?\s*years?\s*(?:of)?\s*(?:experience\s*)?(?:in|with)?\s*/i, '');
+  clean = clean.split(/\s+(?:with|specializing|at|for|in)\s+/i)[0];
+  clean = clean.split(/\s*[\-\|\:\;]\s*/)[0];
+  clean = clean.replace(/[\.\s\:\,\-]+$/, '').trim();
+  if (!clean || clean.length > 50) {
+    clean = clean.substring(0, 50).trim();
+  }
+  return clean || 'Full Stack Web Developer';
+}
+
   const openEmailModal = (contact: any, job?: any) => {
     setModalContact(contact);
     setModalJob(job || null);
     
+    const initialEmails = [contact.proEmail, contact.linkedinEmail].filter(Boolean).join(", ");
+    setModalRecipientEmail(initialEmails);
+
     const firstName = contact.firstName ? contact.firstName.trim() : "there";
-    const company = contact.company_name || job?.Company || "your organization";
-    const title = job?.Title || contact.job_title || "Full Stack Web Developer";
+    const rawCompany = job?.Company || contact.company_name || "";
+    const company = sanitizeCompanyName(rawCompany) || "your organization";
+    const rawTitle = job?.Title || contact.job_title || "Full Stack Web Developer";
+    const title = sanitizeJobTitle(rawTitle);
 
     const initialSubject = `Application & Outreach for ${title} - Akash Kumar Mallick`;
     const initialBody = `Hi ${firstName},
@@ -174,7 +207,7 @@ Email: akashkumarmallick.webdev@gmail.com`;
   };
 
   const handleSendEmail = async () => {
-    const targetEmail = modalContact?.proEmail || modalContact?.linkedinEmail;
+    const targetEmail = modalRecipientEmail.trim() || modalContact?.proEmail || modalContact?.linkedinEmail;
     if (!targetEmail) return;
 
     setSendingEmail(true);
@@ -633,11 +666,21 @@ Email: akashkumarmallick.webdev@gmail.com`;
             {/* Modal Form Fields */}
             <div className="space-y-4 text-sm">
               {/* Recipient */}
-              <div className="flex items-center gap-3 bg-slate-800/60 p-3 rounded-xl border border-slate-700/60">
-                <span className="text-xs font-semibold text-slate-400 w-16">To:</span>
-                <span className="font-mono text-emerald-400 text-xs font-semibold">
-                  {modalContact.proEmail || modalContact.linkedinEmail}
-                </span>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-400">To (Recipient Email(s)):</label>
+                  <span className="text-[10px] text-slate-500">Editable (comma-separated for multiple)</span>
+                </div>
+                <div className="flex items-center gap-2 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 focus-within:border-indigo-500 transition-colors">
+                  <span className="font-mono text-emerald-400 text-xs font-bold shrink-0">To:</span>
+                  <input 
+                    type="text"
+                    value={modalRecipientEmail}
+                    onChange={(e) => setModalRecipientEmail(e.target.value)}
+                    placeholder="Enter recipient email(s)..."
+                    className="w-full bg-transparent text-emerald-400 font-mono text-xs font-semibold focus:outline-none placeholder:text-slate-600"
+                  />
+                </div>
               </div>
 
               {/* Subject */}

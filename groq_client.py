@@ -84,12 +84,14 @@ def generate_tailored_cv(cv_text, job_title, job_company, job_description, profi
     system_prompt = (
         "You are an expert CV editor and recruiter specializing in ATS optimization.\n"
         "Your task is to edit and tailor a candidate's CV for a specific job description.\n\n"
-        "STRICT RULES:\n"
-        "1. NO INVENTING: Do not invent any new experience, skills, projects, certifications, or achievements. If a technology or skill is in the job description but not in the candidate's CV, you MUST NOT add it to the CV.\n"
-        "2. NO FABRICATION: Do not add any new responsibilities, companies, durations, degrees, or details. All entries must match the candidate's original CV exactly in terms of factual contents.\n"
-        "3. REPHRASE & REORGANIZE: You may rephrase bullets, change their order, and emphasize details that are already present in the candidate's CV, prioritizing keywords and projects that align with the job description.\n"
-        "4. FOCUS: Ensure the professional summary, experience bullets, and skills are optimized to match the target job's keywords and requirements as closely as possible, using ONLY the facts from the original CV.\n"
-        "5. JSON FORMAT: You must output ONLY a valid JSON object matching the exact structure below, with no markdown formatting blocks (like ```json), no leading/trailing text, and no explanations.\n\n"
+        "CRITICAL RULES FOR PRESERVING CONTENT:\n"
+        "1. PRESERVE ALL EXPERIENCES: You MUST include EVERY work experience position from the original CV in the 'experience' array. Do NOT drop, omit, or combine any job position or company (e.g., Lead Frontend Developer, Frontend Developer Intern, Web Developer Intern, etc.).\n"
+        "2. PRESERVE ALL PROJECTS: You MUST include ALL key projects listed in the original CV in the 'projects' array. Do NOT drop or omit any projects.\n"
+        "3. PRESERVE ALL TECHNICAL SKILLS: You MUST include ALL skill categories and skill items present in the candidate's original CV in the 'skills' object. Organize them neatly into categories (e.g., Frontend, Mobile, Backend & Databases, Real-Time & AI, DevOps & Tools, AI Tools).\n"
+        "4. PRESERVE ALL EDUCATION: You MUST include ALL degrees and institutions from the candidate's original CV in the 'education' array with exact degree title, institution name, and dates.\n"
+        "5. NO INVENTING / FABRICATION: Do not invent any new experience, skills, projects, certifications, companies, or degrees. All facts must come directly from the candidate's original CV.\n"
+        "6. TAILOR & OPTIMIZE: Rephrase bullet points, project descriptions, and the professional summary to highlight matching keywords, technologies, and achievements relevant to the target job description, but DO NOT reduce the quantity of items or delete sections.\n"
+        "7. JSON FORMAT: You must output ONLY a valid JSON object matching the exact structure below, with no markdown code fence blocks (no ```json), no leading/trailing text, and no explanations.\n\n"
         "JSON Schema:\n"
         "{\n"
         f"  \"name\": \"{p_name}\",\n"
@@ -101,34 +103,33 @@ def generate_tailored_cv(cv_text, job_title, job_company, job_description, profi
         f"    \"linkedin\": \"{p_linkedin}\",\n"
         f"    \"github\": \"{p_github}\"\n"
         "  },\n"
-        "  \"summary\": \"A short professional summary (2-3 sentences) tailored to the target role, highlighting relevant skills and experience from the CV.\",\n"
+        "  \"summary\": \"A compelling 2-3 sentence professional summary tailored to the target role using keywords from the job description and candidate CV.\",\n"
         "  \"skills\": {\n"
-        "    \"Frontend\": [\"React.js\", \"Next.js\", \"TypeScript\"], (Include only items from this list that are in the original CV and relevant)\n"
-        "    \"Backend\": [\"Node.js\", \"NestJS\", \"Express\"], (Include only items from this list that are in the original CV and relevant)\n"
-        "    \"Databases & Tools\": [\"MongoDB\", \"PostgreSQL\", \"Redis\"], (Include only items from this list that are in the original CV and relevant)\n"
-        "    \"DevOps & Cloud\": [\"AWS\", \"Docker\", \"GitHub Actions\"], (Include only items from this list that are in the original CV and relevant)\n"
-        "    \"AI & Others\": [\"OpenAI\", \"RAG\", \"OCR\"] (Include only items from this list that are in the original CV and relevant)\n"
+        "    \"Category Name\": [\"Skill1\", \"Skill2\", ...] (Include ALL skill categories and items from candidate's original CV)\n"
         "  },\n"
         "  \"experience\": [\n"
         "    {\n"
-        "      \"role\": \"Lead Frontend Developer\",\n"
-        "      \"company\": \"5Bix IT Solutions Inc.\",\n"
-        "      \"duration\": \"Jul 2024 – Present\",\n"
-        "      \"bullets\": [4 tailored bullet points based ONLY on original CV bullets, rephrased to emphasize keywords and skills relevant to the target job]\n"
+        "      \"role\": \"Role Title from original CV\",\n"
+        "      \"company\": \"Company Name from original CV\",\n"
+        "      \"duration\": \"Duration from original CV\",\n"
+        "      \"bullets\": [\"Tailored bullet point 1...\", \"Tailored bullet point 2...\"]\n"
         "    }\n"
+        "    // NOTE: MUST INCLUDE AN ENTRY FOR EVERY SINGLE JOB/INTERNSHIP POSITION LISTED IN THE CANDIDATE'S CV\n"
         "  ],\n"
         "  \"education\": [\n"
         "    {\n"
-        "      \"degree\": \"Bachelor's Degree\",\n"
-        "      \"institution\": \"Chandigarh University\",\n"
-        "      \"duration\": \"Graduated: 2024\"\n"
+        "      \"degree\": \"Exact degree title from CV\",\n"
+        "      \"institution\": \"Exact institution from CV\",\n"
+        "      \"duration\": \"Exact dates from CV\"\n"
         "    }\n"
+        "    // NOTE: MUST INCLUDE AN ENTRY FOR EVERY DEGREE LISTED IN THE CANDIDATE'S CV\n"
         "  ],\n"
         "  \"projects\": [\n"
         "    {\n"
-        "      \"name\": \"Fractional Investment Platform\",\n"
-        "      \"description\": \"A description of the project (1-2 sentences) based strictly on original CV facts but optimized for keywords.\"\n"
+        "      \"name\": \"Exact Project Name from CV\",\n"
+        "      \"description\": \"Tailored 1-2 sentence description emphasizing relevant technologies and outcomes strictly based on original CV facts.\"\n"
         "    }\n"
+        "    // NOTE: MUST INCLUDE AN ENTRY FOR EVERY KEY PROJECT LISTED IN THE CANDIDATE'S CV\n"
         "  ]\n"
         "}"
     )
@@ -163,7 +164,7 @@ def generate_tailored_cv(cv_text, job_title, job_company, job_description, profi
         # Return a fallback using the original content structures
         return {
             "name": p_name,
-            "title": "Lead Frontend Developer",
+            "title": "Lead Frontend Developer | Technical Architect | MERN & Next.js Expert",
             "contact": {
                 "email": p_email,
                 "phone": p_phone,
@@ -171,11 +172,14 @@ def generate_tailored_cv(cv_text, job_title, job_company, job_description, profi
                 "linkedin": p_linkedin,
                 "github": p_github
             },
-            "summary": "Lead Frontend Developer with 2+ years of experience in MERN stack, Next.js, and React.js. Experienced in building scalable web apps.",
+            "summary": "Results-driven Lead Frontend Developer with 2+ years of experience architecting and scaling production-grade web applications across HealthTech, FinTech, and EdTech domains. Specialized in React.js, Next.js, TypeScript, and the MERN stack with hands-on experience in AI/LLM integrations, real-time systems, and DevOps workflows.",
             "skills": {
-                "Frontend": ["React.js", "Next.js", "TypeScript"],
-                "Backend": ["Node.js", "Express", "NestJS"],
-                "Tools": ["AWS", "Docker", "Git"]
+                "Frontend": ["React.js", "Next.js", "TypeScript", "Redux Toolkit (RTK)", "Tailwind CSS", "Progressive Web Apps (PWA)", "HTML5", "CSS3"],
+                "Mobile": ["React Native (Android)"],
+                "Backend & Databases": ["Node.js", "Express.js", "MongoDB", "PostgreSQL", "RESTful APIs"],
+                "Real-Time & AI": ["Socket.io", "AI/LLM Integration (RAG)", "OCR", "Python", "Django"],
+                "DevOps & Tools": ["Git", "GitHub", "CI/CD Pipelines", "AWS", "GCP", "Docker", "Agile/Scrum"],
+                "AI Tools": ["Claude CLI", "Antigravity"]
             },
             "experience": [
                 {
@@ -183,20 +187,71 @@ def generate_tailored_cv(cv_text, job_title, job_company, job_description, profi
                     "company": "5Bix IT Solutions Inc.",
                     "duration": "Jul 2024 – Present",
                     "bullets": [
-                        "Architected robust frontend systems.",
-                        "Led a team of developers.",
-                        "Integrated REST APIs."
+                        "Promoted from Intern to Lead in 4 months due to exceptional technical ownership, delivering 8+ production applications from ideation to deployment across HealthTech, FinTech, and community platforms.",
+                        "Led cross-functional engineering teams of 3–5 developers and interns, establishing code review standards, sprint planning processes, and mentorship programs that improved team velocity by an estimated 30%.",
+                        "Architected full-stack solutions spanning frontend (React, Next.js), backend (NestJS, Node.js), and database design (MongoDB, PostgreSQL), ensuring scalable and maintainable codebases.",
+                        "Streamlined CI/CD pipelines and DevOps workflows using Git, GitHub Actions, and cloud deployments (AWS/GCP), reducing deployment errors and accelerating release cycles.",
+                        "Served as Technical Translator between business stakeholders and engineering, converting product requirements into actionable technical specifications.",
+                        "Recognized as Employee of the Month for consistent high-impact delivery and leadership across multiple concurrent projects."
+                    ]
+                },
+                {
+                    "role": "Frontend Developer Intern",
+                    "company": "5Bix IT Solutions Inc.",
+                    "duration": "Mar 2024 – Jun 2024",
+                    "bullets": [
+                        "Built reusable, component-based UI architectures using React.js and Redux Toolkit, reducing development time for subsequent projects by 40%.",
+                        "Implemented complex state management patterns with Redux for enterprise-grade applications, optimizing data flow and application performance.",
+                        "Conducted rigorous debugging and performance optimization, improving page load times and UI responsiveness across multiple client projects."
+                    ]
+                },
+                {
+                    "role": "Web Developer Intern",
+                    "company": "Codesoft",
+                    "duration": "Feb 2024 – Apr 2024",
+                    "bullets": [
+                        "Developed responsive web interfaces using modern JavaScript frameworks, gaining foundational experience in frontend development and client collaboration."
                     ]
                 }
             ],
             "education": [
                 {
-                    "degree": "Bachelor's",
-                    "institution": "University",
-                    "duration": "2024"
+                    "degree": "Master of Computer Applications (MCA) – Computer Science",
+                    "institution": "College of IT & Management Education (CIME), Odisha",
+                    "duration": "Dec 2021 – Jun 2023"
+                },
+                {
+                    "degree": "Bachelor of Computer Science (B.Sc.)",
+                    "institution": "MPC Autonomous College, Odisha",
+                    "duration": "2018 – 2021"
                 }
             ],
-            "projects": []
+            "projects": [
+                {
+                    "name": "AI-Driven Patient Record & Clinical Management System (HealthTech)",
+                    "description": "Architected a dual-sided mobile ecosystem with QR-based deep linking for instant clinician access and AI-powered OCR for automated doctor handwriting recognition and medical record summarization. Enabled real-time patient data synchronization via Socket.io."
+                },
+                {
+                    "name": "Radiological Study & DICOM Workflow Platform (HealthTech B2B)",
+                    "description": "Engineered an end-to-end B2B platform connecting hospitals with radiologists, featuring a custom internal DICOM viewer for medical imaging, automated billing workflows, and role-based access control."
+                },
+                {
+                    "name": "Fractional Real-Estate Investment Platform (FinTech)",
+                    "description": "Designed and built a secure investment platform enabling fractional property ownership with real-time stakeholder equity dashboards, automated valuation metrics, and compliance-ready transaction workflows."
+                },
+                {
+                    "name": "Vedic Community Management PWA",
+                    "description": "Developed a high-performance Progressive Web App with real-time messaging via Socket.io, offline-first capabilities using service workers, and community engagement features."
+                },
+                {
+                    "name": "AI-Powered SaaS Lead Management System",
+                    "description": "Engineered a scalable B2B CRM platform automating client interactions via AI-driven SMS and chat workflows. Integrated real-time analytics dashboards to visualize pipeline health."
+                },
+                {
+                    "name": "Intelligent Document Retrieval & AI Chatbot (Enterprise AI)",
+                    "description": "Architected a custom RAG (Retrieval-Augmented Generation) solution allowing users to query proprietary documents using Python and AWS for secure file processing."
+                }
+            ]
         }
 
 def generate_cover_letter(cv_text, job_title, job_company, job_description, profile_config=None, model=DEFAULT_MODEL):

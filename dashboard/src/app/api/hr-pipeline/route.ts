@@ -12,7 +12,6 @@ export async function POST(request: Request) {
     const rootDir = path.join(process.cwd(), '..');
     const inputCsvPath = path.join(rootDir, 'Gurugram.csv');
     const tempUploadPath = path.join(rootDir, 'outputs', 'uploaded_hr.csv');
-    const outputCsvPath = path.join(rootDir, 'outputs', 'Reformed_Gurugram.csv');
 
     // Create outputs directory if missing
     const outputsDir = path.join(rootDir, 'outputs');
@@ -21,16 +20,20 @@ export async function POST(request: Request) {
     }
 
     let targetInputPath = inputCsvPath;
+    let outputCsvPath = path.join(rootDir, 'outputs', 'Reformed_Gurugram.csv');
+
     if (file) {
       const buffer = Buffer.from(await file.arrayBuffer());
       fs.writeFileSync(tempUploadPath, buffer);
       targetInputPath = tempUploadPath;
+      const originalName = file.name ? file.name.replace(/\.[^/.]+$/, '') : 'uploaded_hr';
+      outputCsvPath = path.join(rootDir, 'outputs', `Reformed_${originalName}.csv`);
     }
 
-    // Execute Python hr_pipeline.py
+    // Execute Python hr_pipeline.py with target input CSV path and output CSV path
     const venvPython = path.join(rootDir, 'venv', 'Scripts', 'python.exe');
     const scriptPath = path.join(rootDir, 'hr_pipeline.py');
-    const cmd = `"${venvPython}" "${scriptPath}"`;
+    const cmd = `"${venvPython}" "${scriptPath}" "${targetInputPath}" "${outputCsvPath}"`;
 
     await new Promise((resolve, reject) => {
       exec(cmd, { cwd: rootDir }, (error, stdout, stderr) => {

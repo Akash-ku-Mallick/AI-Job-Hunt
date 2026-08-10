@@ -374,6 +374,13 @@ def main():
     if not jobs:
         print("    -> No jobs were loaded. Exiting pipeline.")
         return
+
+    try:
+        from mongo_client import sync_jobs_from_json
+        synced = sync_jobs_from_json(jobs_path)
+        print(f"    -> Synced {synced} jobs into MongoDB collection 'jobs'.")
+    except Exception as err:
+        pass
         
     print(f"Loaded {len(jobs)} job listings for evaluation.")
     

@@ -184,6 +184,12 @@ def main():
         with open(jobs_path, 'w') as f:
             json.dump(all_scraped_jobs, f, indent=2)
         print(f"Saved to {jobs_path}")
+        try:
+            from mongo_client import sync_jobs_from_json
+            synced_count = sync_jobs_from_json(jobs_path)
+            print(f"Synced {synced_count} scraped jobs to MongoDB 'jobs' collection.")
+        except Exception as err:
+            print(f"Warning: Could not sync scraped jobs to MongoDB: {err}")
         print("Ready for evaluation pipeline!")
     else:
         print("No jobs were extracted. Consider adjusting your search parameters.")

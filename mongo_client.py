@@ -84,7 +84,7 @@ def sync_jobs_from_json(json_file_path="frontend_jobs.json"):
         return 0
 
 def upsert_hr_contacts(contacts_list):
-    """Upserts HR contacts into hr_contacts collection."""
+    """Upserts HR contacts into hr_contacts collection without dropping any valid record."""
     db = get_db()
     if db is None or not contacts_list:
         return 0
@@ -92,21 +92,32 @@ def upsert_hr_contacts(contacts_list):
     contacts_coll = db["hr_contacts"]
     count = 0
     for contact in contacts_list:
-        linkedin_url = contact.get("linkedinUrl", "")
-        email = contact.get("linkedinEmail") or contact.get("proEmail") or ""
-        first_name = contact.get("firstName", "")
-        last_name = contact.get("lastName", "")
-        company = contact.get("company_name", "")
+        linkedin_url = (contact.get("linkedinUrl") or "").strip()
+        pro_email = (contact.get("proEmail") or "").strip()
+        linkedin_email = (contact.get("linkedinEmail") or "").strip()
+        first_name = (contact.get("firstName") or "").strip()
+        last_name = (contact.get("lastName") or "").strip()
+        company = (contact.get("company_name") or "").strip()
+        job_title = (contact.get("job_title") or contact.get("occupation") or "").strip()
         norm_company = normalize_company_name(company)
         
-        # Key query: by linkedinUrl or by (firstName, lastName, company)
+        # Build query priority to find existing contact or insert new record
         query = {}
         if linkedin_url:
             query = {"linkedinUrl": linkedin_url}
-        elif first_name and last_name:
-            query = {"firstName": first_name, "lastName": last_name, "company_name": company}
+        elif pro_email:
+            query = {"proEmail": pro_email}
+        elif linkedin_email:
+            query = {"linkedinEmail": linkedin_email}
+        elif first_name and company:
+            query = {"firstName": first_name, "company_name": company}
+        elif company and job_title:
+            query = {"company_name": company, "job_title": job_title}
+        elif first_name or last_name:
+            query = {"firstName": first_name, "lastName": last_name}
         else:
-            continue
+            # Fallback query so 100% of records are preserved in MongoDB
+            query = {"company_name": company, "firstName": first_name, "proEmail": pro_email}
             
         contact["normalized_company"] = norm_company
         contact["updated_at"] = datetime.utcnow()

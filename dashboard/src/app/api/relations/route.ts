@@ -14,24 +14,62 @@ export async function GET() {
   try {
     const db = await getDb();
 
-    let jobs: any[] = [];
-    let contacts: any[] = [];
-
-    if (db) {
-      jobs = await db.collection('jobs').find({}).toArray();
-      contacts = await db.collection('hr_contacts').find({}).toArray();
-    } else {
-      // Fallback from frontend_jobs.json
-      const jobsPath = path.join(process.cwd(), '..', 'frontend_jobs.json');
-      if (fs.existsSync(jobsPath)) {
-        jobs = JSON.parse(fs.readFileSync(jobsPath, 'utf8'));
+    // 1. Read frontend_jobs.json
+    let fileJobs: any[] = [];
+    const jobsPath = path.join(process.cwd(), '..', 'frontend_jobs.json');
+    if (fs.existsSync(jobsPath)) {
+      try {
+        fileJobs = JSON.parse(fs.readFileSync(jobsPath, 'utf8'));
+      } catch (e) {
+        fileJobs = [];
       }
     }
 
-    // Map contacts by normalized company name
+    let mongoJobs: any[] = [];
+    let contacts: any[] = [];
+
+    if (db) {
+      contacts = await db.collection('hr_contacts').find({}).toArray();
+      mongoJobs = await db.collection('jobs').find({}).toArray();
+
+      // If fileJobs exist, sync them to MongoDB
+      if (fileJobs.length > 0) {
+        const jobsColl = db.collection('jobs');
+        for (const j of fileJobs) {
+          const company = j.Company || j.company || 'Unknown';
+          const refUrl = j.ReferenceURL || j.url || j.Title || j.title || '';
+          if (refUrl) {
+            await jobsColl.updateOne(
+              { ReferenceURL: refUrl },
+              {
+                $set: {
+                  Title: j.Title || j.title || '',
+                  Company: company,
+                  normalized_company: normalizeCompany(company),
+                  Location: j.Location || j.location || '',
+                  ContactEmail: j.ContactEmail || j.contactEmail || '',
+                  ReferenceURL: refUrl,
+                  Description: j.Description || j.description || '',
+                  Score: j.Score ?? j.score ?? 0,
+                  Status: j.Status || j.status || 'Pending',
+                  updated_at: new Date()
+                }
+              },
+              { upsert: true }
+            );
+          }
+        }
+        mongoJobs = await db.collection('jobs').find({}).toArray();
+      }
+    }
+
+    // Combine jobs source (prefer mongoJobs if available, else fileJobs)
+    const jobs = mongoJobs.length > 0 ? mongoJobs : fileJobs;
+
+    // Map contacts by normalized company name & company name
     const contactsByCompany: Record<string, any[]> = {};
     for (const c of contacts) {
-      const nc = c.normalized_company || normalizeCompany(c.company_name);
+      const nc = c.normalized_company || normalizeCompany(c.company_name || c.company || '');
       if (nc) {
         if (!contactsByCompany[nc]) {
           contactsByCompany[nc] = [];
@@ -48,10 +86,17 @@ export async function GET() {
       if (nc && contactsByCompany[nc]) {
         matchedHrs = contactsByCompany[nc];
       } else {
-        // Partial token matching
+        // Partial token / substring matching
+        const seenIds = new Set<string>();
         for (const [cNorm, hrList] of Object.entries(contactsByCompany)) {
           if (nc && cNorm && (nc.includes(cNorm) || cNorm.includes(nc)) && nc.length > 3 && cNorm.length > 3) {
-            matchedHrs.push(...hrList);
+            for (const hr of hrList) {
+              const key = hr._id ? hr._id.toString() : hr.linkedinEmail || hr.proEmail || hr.linkedinUrl;
+              if (!seenIds.has(key)) {
+                seenIds.add(key);
+                matchedHrs.push(hr);
+              }
+            }
           }
         }
       }
