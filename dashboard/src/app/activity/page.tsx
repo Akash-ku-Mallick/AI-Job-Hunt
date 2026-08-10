@@ -1,20 +1,23 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { 
-  Calendar as CalendarIcon, 
-  ChevronLeft, 
-  ChevronRight, 
-  Mail, 
-  UserCheck, 
-  Briefcase, 
-  Clock, 
-  X, 
+import {
+  Calendar as CalendarIcon,
+  ChevronLeft,
+  ChevronRight,
+  Mail,
+  UserCheck,
+  Briefcase,
+  Clock,
+  X,
   Sparkles,
   Info,
   Building2,
   ExternalLink,
-  CheckCircle2
+  CheckCircle2,
+  Layers,
+  Activity,
+  Filter
 } from "lucide-react";
 
 export default function ActivityCalendarPage() {
@@ -23,6 +26,7 @@ export default function ActivityCalendarPage() {
   const [selectedDateStr, setSelectedDateStr] = useState<string | null>(null);
   const [selectedDayActivities, setSelectedDayActivities] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [filterType, setFilterType] = useState<string>("ALL");
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth(); // 0-indexed
@@ -80,43 +84,71 @@ export default function ActivityCalendarPage() {
 
   const todayStr = new Date().toISOString().split('T')[0];
 
+  // Calculate Monthly Totals for Material Metric Cards
+  let totalEmailsMonth = 0;
+  let totalEnrichedMonth = 0;
+  let totalJobsMonth = 0;
+  let activeDaysCount = 0;
+
+  Object.entries(activitiesByDate).forEach(([dStr, list]) => {
+    if (list && list.length > 0) {
+      activeDaysCount++;
+      list.forEach(act => {
+        if (act.type === "EMAIL_SENT") totalEmailsMonth++;
+        if (act.type === "HR_ENRICHED") totalEnrichedMonth++;
+        if (act.type === "JOB_SCRAPED") totalJobsMonth++;
+      });
+    }
+  });
+
   return (
-    <div className="min-h-screen bg-slate-900 text-slate-100 p-6">
+    <div className="min-h-screen bg-slate-950 text-slate-100 p-4 sm:p-6 lg:p-8 font-sans antialiased selection:bg-indigo-500 selection:text-white">
       <div className="max-w-7xl mx-auto space-y-6">
-        
-        {/* Header */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-6">
-          <div>
-            <h1 className="text-3xl font-bold tracking-tight text-white flex items-center gap-3">
-              <CalendarIcon className="text-indigo-400 w-8 h-8" />
-              Activity & Outreach Calendar
-            </h1>
-            <p className="text-slate-400 mt-1 text-sm">
-              Track email outreach, job scraping runs, and HR enrichment activities by date. Click any date to expand full details.
-            </p>
+
+        {/* Material 3 App Bar & Header */}
+        <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl backdrop-blur-md flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="space-y-1">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center shadow-inner">
+                <CalendarIcon className="w-6 h-6" />
+              </div>
+              <div>
+                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white flex items-center gap-2">
+                  Activity & Outreach Calendar
+                  {loading && (
+                    <span className="inline-block w-2.5 h-2.5 rounded-full bg-indigo-500 animate-ping" />
+                  )}
+                </h1>
+                <p className="text-slate-400 text-xs sm:text-sm">
+                  Track email outreach, job scraping runs, and HR enrichment activities by date.
+                </p>
+              </div>
+            </div>
           </div>
 
-          {/* Month Controls */}
-          <div className="flex items-center gap-3">
+          {/* Month & Navigation Control Bar */}
+          <div className="flex items-center gap-3 self-end md:self-center">
             <button
               onClick={todayMonth}
-              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition-colors"
+              className="px-4 py-2 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold tracking-wider uppercase shadow-lg shadow-indigo-600/30 active:scale-95 transition-all"
             >
               Today
             </button>
-            <div className="flex items-center bg-slate-800/80 rounded-xl border border-slate-700/80 p-1">
+            <div className="flex items-center bg-slate-800/90 rounded-full border border-slate-700/80 p-1 shadow-inner">
               <button
                 onClick={prevMonth}
-                className="p-1.5 hover:bg-slate-700 rounded-lg text-slate-300 transition-colors"
+                title="Previous Month"
+                className="p-2 rounded-full hover:bg-slate-700 text-slate-300 active:scale-90 transition-all"
               >
                 <ChevronLeft size={18} />
               </button>
-              <span className="px-4 font-bold text-white text-sm">
+              <span className="px-4 font-bold text-white text-sm tracking-wide select-none min-w-[140px] text-center">
                 {monthNames[month]} {year}
               </span>
               <button
                 onClick={nextMonth}
-                className="p-1.5 hover:bg-slate-700 rounded-lg text-slate-300 transition-colors"
+                title="Next Month"
+                className="p-2 rounded-full hover:bg-slate-700 text-slate-300 active:scale-90 transition-all"
               >
                 <ChevronRight size={18} />
               </button>
@@ -124,31 +156,95 @@ export default function ActivityCalendarPage() {
           </div>
         </div>
 
-        {/* Activity Color Legend */}
-        <div className="flex flex-wrap items-center gap-4 bg-slate-800/40 p-4 rounded-xl border border-slate-700/60 text-xs text-slate-300">
-          <span className="font-semibold text-white">Legend:</span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block shadow-sm shadow-emerald-500/50" />
-            Email Sent to HR
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-indigo-500 inline-block shadow-sm shadow-indigo-500/50" />
-            HR CSV Enriched
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block shadow-sm shadow-blue-500/50" />
-            Job Scraped
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block shadow-sm shadow-amber-500/50" />
-            Pending / Follow-up
-          </span>
+        {/* Material 3 Summary Stat Cards */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-emerald-500/40 transition-all group">
+            <div>
+              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Emails Sent</p>
+              <h3 className="text-2xl font-black text-emerald-400 mt-0.5">{totalEmailsMonth}</h3>
+              <p className="text-[10px] text-slate-500 mt-0.5">This month</p>
+            </div>
+            <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center group-hover:scale-110 transition-transform">
+              <Mail size={20} />
+            </div>
+          </div>
+
+          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-indigo-500/40 transition-all group">
+            <div>
+              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">HR Enriched</p>
+              <h3 className="text-2xl font-black text-indigo-400 mt-0.5">{totalEnrichedMonth}</h3>
+              <p className="text-[10px] text-slate-500 mt-0.5">This month</p>
+            </div>
+            <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center group-hover:scale-110 transition-transform">
+              <UserCheck size={20} />
+            </div>
+          </div>
+
+          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-blue-500/40 transition-all group">
+            <div>
+              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Jobs Scraped</p>
+              <h3 className="text-2xl font-black text-blue-400 mt-0.5">{totalJobsMonth}</h3>
+              <p className="text-[10px] text-slate-500 mt-0.5">This month</p>
+            </div>
+            <div className="w-10 h-10 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center group-hover:scale-110 transition-transform">
+              <Briefcase size={20} />
+            </div>
+          </div>
+
+          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-purple-500/40 transition-all group">
+            <div>
+              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Active Days</p>
+              <h3 className="text-2xl font-black text-purple-400 mt-0.5">{activeDaysCount}</h3>
+              <p className="text-[10px] text-slate-500 mt-0.5">With recorded activity</p>
+            </div>
+            <div className="w-10 h-10 rounded-2xl bg-purple-500/10 border border-purple-500/20 text-purple-400 flex items-center justify-center group-hover:scale-110 transition-transform">
+              <Activity size={20} />
+            </div>
+          </div>
         </div>
 
-        {/* Calendar Grid */}
-        <div className="bg-slate-800/40 border border-slate-700/70 rounded-2xl p-6 backdrop-blur-sm shadow-xl">
+        {/* Legend & Filter Bar */}
+        <div className="bg-slate-900/60 border border-slate-800/80 p-4 rounded-2xl flex flex-wrap items-center justify-between gap-4 text-xs text-slate-300 shadow-md">
+          <div className="flex flex-wrap items-center gap-5">
+            <span className="font-semibold text-white tracking-wide uppercase text-[11px]">Legend:</span>
+            <span className="inline-flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-sm shadow-emerald-500/50" />
+              Email Sent to HR
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-indigo-400 shadow-sm shadow-indigo-500/50" />
+              HR CSV Enriched
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-blue-400 shadow-sm shadow-blue-500/50" />
+              Job Scraped
+            </span>
+          </div>
+
+          {/* Filter Pills */}
+          <div className="flex items-center gap-1.5 bg-slate-800/80 p-1 rounded-full border border-slate-700/60">
+            <Filter size={12} className="text-slate-400 ml-2" />
+            {["ALL", "EMAIL_SENT", "HR_ENRICHED", "JOB_SCRAPED"].map((type) => (
+              <button
+                key={type}
+                onClick={() => setFilterType(type)}
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-all ${
+                  filterType === type
+                    ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
+                    : "text-slate-400 hover:text-white hover:bg-slate-700/60"
+                }`}
+              >
+                {type === "ALL" ? "All Types" : type.replace("_", " ")}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Material 3 Calendar Grid Container */}
+        <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 backdrop-blur-md shadow-2xl space-y-4">
+          
           {/* Day Headers */}
-          <div className="grid grid-cols-7 gap-2 mb-3 text-center text-xs font-bold uppercase tracking-wider text-slate-400">
+          <div className="grid grid-cols-7 gap-3 text-center text-xs font-bold uppercase tracking-wider text-slate-400 pb-2 border-b border-slate-800/80">
             <div>Sun</div>
             <div>Mon</div>
             <div>Tue</div>
@@ -158,18 +254,25 @@ export default function ActivityCalendarPage() {
             <div>Sat</div>
           </div>
 
-          {/* Day Cells */}
-          <div className="grid grid-cols-7 gap-2">
-            {/* Empty slots for month start */}
+          {/* Day Grid Cells */}
+          <div className="grid grid-cols-7 gap-3">
+            {/* Empty slots for month offset */}
             {Array.from({ length: firstDayIndex }).map((_, i) => (
-              <div key={`empty-${i}`} className="h-28 rounded-xl bg-slate-900/20 border border-slate-800/40 opacity-30" />
+              <div 
+                key={`empty-${i}`} 
+                className="min-h-[120px] rounded-2xl bg-slate-950/20 border border-slate-900/50 opacity-20 select-none" 
+              />
             ))}
 
-            {/* Month days */}
+            {/* Month Days */}
             {Array.from({ length: daysInMonth }).map((_, i) => {
               const dayNum = i + 1;
               const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
-              const dayActivities = activitiesByDate[dateStr] || [];
+              const rawActivities = activitiesByDate[dateStr] || [];
+              const dayActivities = filterType === "ALL" 
+                ? rawActivities 
+                : rawActivities.filter(a => a.type === filterType);
+                
               const isToday = dateStr === todayStr;
               const isSelected = dateStr === selectedDateStr;
 
@@ -181,52 +284,55 @@ export default function ActivityCalendarPage() {
                 <div
                   key={dayNum}
                   onClick={() => handleDateClick(dateStr)}
-                  className={`h-28 p-2.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between relative overflow-hidden ${
-                    isSelected 
-                      ? "bg-indigo-950/90 border-indigo-500 ring-2 ring-indigo-500/30" 
+                  className={`min-h-[120px] p-3 rounded-2xl border transition-all duration-200 cursor-pointer flex flex-col justify-between relative overflow-hidden group ${
+                    isSelected
+                      ? "bg-indigo-950/90 border-indigo-500 ring-2 ring-indigo-500/40 shadow-2xl scale-[1.02]"
                       : isToday
-                      ? "bg-slate-800/90 border-indigo-500/60"
-                      : "bg-slate-800/40 hover:bg-slate-800/80 border-slate-700/60"
+                      ? "bg-slate-800/90 border-indigo-500/80 shadow-md shadow-indigo-500/10"
+                      : "bg-slate-900/60 hover:bg-slate-800/80 border-slate-800/80 hover:border-slate-700 hover:shadow-xl hover:scale-[1.01]"
                   }`}
                 >
+                  {/* Top Bar inside day card */}
                   <div className="flex items-center justify-between">
-                    <span className={`text-xs font-bold ${
-                      isToday 
-                        ? "bg-indigo-600 text-white w-6 h-6 rounded-full flex items-center justify-center shadow" 
-                        : "text-slate-300"
+                    <span className={`text-xs font-bold font-mono ${
+                      isToday
+                        ? "w-7 h-7 rounded-full bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-indigo-600/40 ring-4 ring-indigo-500/20"
+                        : "text-slate-300 group-hover:text-white"
                     }`}>
                       {dayNum}
                     </span>
+                    
                     {dayActivities.length > 0 && (
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-700/80 text-slate-300 font-semibold">
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 font-semibold shadow-sm">
                         {dayActivities.length} act
                       </span>
                     )}
                   </div>
 
-                  {/* Activity Indicators */}
-                  <div className="space-y-1 my-1">
+                  {/* Activity Chip Pills */}
+                  <div className="space-y-1.5 my-2">
                     {emailsCount > 0 && (
-                      <div className="flex items-center gap-1.5 bg-emerald-950/80 border border-emerald-800/80 text-emerald-300 px-2 py-0.5 rounded text-[10px] font-medium truncate">
+                      <div className="flex items-center gap-1.5 bg-emerald-950/80 border border-emerald-800/80 text-emerald-300 px-2 py-0.5 rounded-lg text-[10px] font-medium truncate group-hover:border-emerald-600 transition-colors">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-                        <span className="truncate">{emailsCount} Email{emailsCount > 1 ? 's' : ''} Sent</span>
+                        <span className="truncate">{emailsCount} Email{emailsCount > 1 ? 's' : ''}</span>
                       </div>
                     )}
                     {enrichedCount > 0 && (
-                      <div className="flex items-center gap-1.5 bg-indigo-950/80 border border-indigo-800/80 text-indigo-300 px-2 py-0.5 rounded text-[10px] font-medium truncate">
+                      <div className="flex items-center gap-1.5 bg-indigo-950/80 border border-indigo-800/80 text-indigo-300 px-2 py-0.5 rounded-lg text-[10px] font-medium truncate group-hover:border-indigo-600 transition-colors">
                         <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
                         <span className="truncate">{enrichedCount} Enriched</span>
                       </div>
                     )}
                     {jobsCount > 0 && (
-                      <div className="flex items-center gap-1.5 bg-blue-950/80 border border-blue-800/80 text-blue-300 px-2 py-0.5 rounded text-[10px] font-medium truncate">
+                      <div className="flex items-center gap-1.5 bg-blue-950/80 border border-blue-800/80 text-blue-300 px-2 py-0.5 rounded-lg text-[10px] font-medium truncate group-hover:border-blue-600 transition-colors">
                         <span className="w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0" />
                         <span className="truncate">{jobsCount} Jobs</span>
                       </div>
                     )}
                   </div>
 
-                  <div className="text-[10px] text-slate-500 font-mono">
+                  {/* Bottom date string hint */}
+                  <div className="text-[9px] text-slate-500 font-mono tracking-tighter">
                     {dateStr}
                   </div>
                 </div>
@@ -237,27 +343,31 @@ export default function ActivityCalendarPage() {
 
       </div>
 
-      {/* Expanded Date Activity Drawer / Modal */}
+      {/* Material 3 Side Sheet / Activity Details Modal */}
       {selectedDateStr && (
-        <div className="fixed inset-0 z-50 flex items-center justify-end bg-slate-950/80 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-slate-900 border-l border-slate-700/80 w-full max-w-lg h-full p-6 shadow-2xl flex flex-col justify-between text-slate-100 overflow-y-auto">
-            
-            <div className="space-y-6">
-              {/* Drawer Header */}
-              <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-                <div>
-                  <h3 className="text-xl font-bold text-white flex items-center gap-2">
-                    <CalendarIcon className="text-indigo-400 w-5 h-5" />
-                    Activity Details
-                  </h3>
-                  <p className="text-xs text-slate-400 font-mono mt-0.5">
-                    Date: {selectedDateStr}
-                  </p>
+        <div className="fixed inset-0 z-50 flex items-center justify-end bg-slate-950/80 backdrop-blur-md animate-fadeIn">
+          <div className="bg-slate-900 border-l border-slate-800 w-full max-w-md sm:max-w-lg h-full p-6 shadow-2xl flex flex-col justify-between text-slate-100 overflow-hidden">
+
+            <div className="space-y-6 flex-1 overflow-y-auto pr-1">
+              
+              {/* Sheet Header */}
+              <div className="flex items-center justify-between border-b border-slate-800 pb-4 sticky top-0 bg-slate-900 z-10">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center">
+                    <CalendarIcon size={20} />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-bold text-white tracking-tight">Activity Breakdown</h3>
+                    <p className="text-xs text-slate-400 font-mono">
+                      Date: <span className="text-indigo-300 font-semibold">{selectedDateStr}</span>
+                    </p>
+                  </div>
                 </div>
 
-                <button 
+                <button
                   onClick={() => setSelectedDateStr(null)}
-                  className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors"
+                  title="Close Side Sheet"
+                  className="p-2 rounded-full hover:bg-slate-800 text-slate-400 hover:text-white transition-all active:scale-90"
                 >
                   <X size={20} />
                 </button>
@@ -267,9 +377,12 @@ export default function ActivityCalendarPage() {
               <div className="space-y-4">
                 {selectedDayActivities.length > 0 ? (
                   selectedDayActivities.map((act, i) => (
-                    <div key={i} className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold ${
+                    <div 
+                      key={i} 
+                      className="bg-slate-800/60 border border-slate-700/60 rounded-2xl p-4 space-y-3 shadow-md hover:border-slate-600 transition-all"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${
                           act.type === "EMAIL_SENT"
                             ? "bg-emerald-950 text-emerald-400 border border-emerald-800"
                             : act.type === "HR_ENRICHED"
@@ -288,23 +401,23 @@ export default function ActivityCalendarPage() {
                         </span>
                       </div>
 
-                      <h4 className="font-bold text-white text-sm">{act.title}</h4>
+                      <h4 className="font-bold text-white text-sm tracking-wide">{act.title}</h4>
                       <p className="text-xs text-slate-300 leading-relaxed">{act.description}</p>
 
-                      {/* Metadata Card */}
+                      {/* Metadata Property Box */}
                       {act.metadata && Object.keys(act.metadata).length > 0 && (
-                        <div className="mt-3 bg-slate-900/80 p-3 rounded-lg border border-slate-800 text-xs space-y-1 font-mono text-slate-300">
+                        <div className="mt-3 bg-slate-950/60 p-3.5 rounded-xl border border-slate-800/80 text-xs space-y-1.5 font-mono text-slate-300">
                           {act.metadata.recipientEmail && (
-                            <p><span className="text-slate-500">Recipient:</span> {act.metadata.recipientEmail}</p>
+                            <p><span className="text-slate-500">Recipient:</span> <span className="text-emerald-400">{act.metadata.recipientEmail}</span></p>
                           )}
                           {act.metadata.company && (
-                            <p><span className="text-slate-500">Company:</span> {act.metadata.company}</p>
+                            <p><span className="text-slate-500">Company:</span> <span className="text-indigo-300">{act.metadata.company}</span></p>
                           )}
                           {act.metadata.jobTitle && (
-                            <p><span className="text-slate-500">Job Role:</span> {act.metadata.jobTitle}</p>
+                            <p><span className="text-slate-500">Job Role:</span> <span className="text-white">{act.metadata.jobTitle}</span></p>
                           )}
                           {act.metadata.subject && (
-                            <p><span className="text-slate-500">Subject:</span> {act.metadata.subject}</p>
+                            <p><span className="text-slate-500">Subject:</span> <span className="text-slate-200">{act.metadata.subject}</span></p>
                           )}
                           {act.metadata.messageId && (
                             <p className="text-[10px] text-slate-500 truncate">ID: {act.metadata.messageId}</p>
@@ -314,20 +427,23 @@ export default function ActivityCalendarPage() {
                     </div>
                   ))
                 ) : (
-                  <div className="text-center py-12 text-slate-400 text-sm space-y-2">
-                    <Info className="w-8 h-8 text-slate-600 mx-auto" />
-                    <p>No activity recorded for this date.</p>
+                  <div className="text-center py-16 text-slate-400 text-sm space-y-3">
+                    <div className="w-12 h-12 rounded-2xl bg-slate-800/60 text-slate-500 flex items-center justify-center mx-auto border border-slate-700/60">
+                      <Info size={24} />
+                    </div>
+                    <p className="font-medium text-slate-300">No activity recorded for this date.</p>
                   </div>
                 )}
               </div>
             </div>
 
-            <div className="border-t border-slate-800 pt-4 mt-6">
+            {/* Material Sheet Footer */}
+            <div className="border-t border-slate-800 pt-4 mt-4 bg-slate-900 sticky bottom-0">
               <button
                 onClick={() => setSelectedDateStr(null)}
-                className="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 py-2.5 rounded-xl text-xs font-semibold transition-colors"
+                className="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-3 rounded-full text-xs font-semibold uppercase tracking-wider shadow-lg shadow-indigo-600/30 active:scale-95 transition-all"
               >
-                Close Drawer
+                Close Side Sheet
               </button>
             </div>
 

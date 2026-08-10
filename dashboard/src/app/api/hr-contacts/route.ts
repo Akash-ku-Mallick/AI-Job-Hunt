@@ -1,18 +1,22 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/app/lib/db';
-import fs from 'fs';
-import path from 'path';
 
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search') || '';
     const company = searchParams.get('company') || '';
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
+    const limit = Math.max(1, Math.min(200, parseInt(searchParams.get('limit') || '20', 10)));
 
     const db = await getDb();
     if (!db) {
-      // Fallback: load from outputs/Reformed_Gurugram.csv if available
-      return NextResponse.json({ contacts: [], dbConnected: false });
+      return NextResponse.json({
+        contacts: [],
+        dbConnected: false,
+        pagination: { page: 1, limit, total: 0, totalPages: 1 },
+        stats: { totalProspects: 0, enrichedCompanies: 0 }
+      });
     }
 
     const query: any = {};
@@ -26,11 +30,40 @@ export async function GET(request: Request) {
         { company_name: { $regex: search, $options: 'i' } },
         { job_title: { $regex: search, $options: 'i' } },
         { occupation: { $regex: search, $options: 'i' } },
+        { proEmail: { $regex: search, $options: 'i' } },
+        { linkedinEmail: { $regex: search, $options: 'i' } }
       ];
     }
 
-    const contacts = await db.collection('hr_contacts').find(query).limit(500).toArray();
-    return NextResponse.json({ contacts, dbConnected: true, total: contacts.length });
+    const collection = db.collection('hr_contacts');
+    const total = await collection.countDocuments(query);
+    const totalAllContacts = await collection.countDocuments({});
+    const distinctCompanies = await collection.distinct('company_name', { company_name: { $exists: true, $ne: '' } });
+    
+    const totalPages = Math.ceil(total / limit) || 1;
+    const skip = (page - 1) * limit;
+
+    const contacts = await collection
+      .find(query)
+      .sort({ updated_at: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit)
+      .toArray();
+
+    return NextResponse.json({
+      contacts,
+      dbConnected: true,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages
+      },
+      stats: {
+        totalProspects: totalAllContacts,
+        enrichedCompanies: distinctCompanies.length
+      }
+    });
   } catch (error: any) {
     console.error("Error fetching HR contacts:", error);
     return NextResponse.json({ error: error.message || "Failed to fetch HR contacts" }, { status: 500 });

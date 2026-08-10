@@ -15,6 +15,11 @@ try:
 except ImportError:
     mongo_client = None
 
+try:
+    import email_verifier
+except ImportError:
+    email_verifier = None
+
 # Import Groq client helper if available
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 
@@ -129,30 +134,37 @@ def enrich_hr_record(record):
         company_linkedinUrl = f"https://www.linkedin.com/company/{slug}/"
         record["company_linkedinUrl"] = company_linkedinUrl
         
-    # 4. Email Permutations & Safety Check against failed attempts
+    # 4. Real-Time SMTP Verification ("SMTP Tickling") & Catch-All AI Engine
     domain = ""
     if company_website:
         domain_match = re.search(r'https?://(?:www\.)?([^/]+)', company_website)
         if domain_match:
-            domain = domain_match.group(1)
-            
-    if not pro_email and domain and first_name:
-        candidates = generate_email_permutations(first_name, last_name, domain)
-        valid_email = ""
-        for cand in candidates:
-            # Check if this email pattern was previously attempted & failed
-            if mongo_client and mongo_client.is_email_attempted_or_failed(cand):
-                print(f"Skipping duplicate failed email candidate: {cand}")
-                continue
-            
-            # Select first candidate as active predicted email and record attempt
-            valid_email = cand
-            if mongo_client:
-                mongo_client.record_email_attempt(cand, status="attempted", reason="Generated permutation")
-            break
-            
-        if valid_email:
-            record["proEmail"] = valid_email
+            domain = domain_match.group(1).strip().rstrip('/')
+
+    if domain and first_name:
+        if email_verifier:
+            v_res = email_verifier.verify_and_rank_hr_emails(first_name, last_name, company_name, domain)
+            if v_res and v_res.get("proEmail"):
+                if not pro_email or v_res.get("emailConfidence", 0) >= 60:
+                    record["proEmail"] = v_res["proEmail"]
+                record["emailConfidence"] = v_res.get("emailConfidence", 75)
+                record["verificationStatus"] = v_res.get("verificationStatus", "deliverable")
+                record["isCatchAll"] = v_res.get("isCatchAll", False)
+                record["smtpStatus"] = v_res.get("smtpStatus", "250 OK")
+                record["mxHost"] = v_res.get("mxHost", "")
+                record["verifiedAt"] = v_res.get("verifiedAt", datetime.utcnow().isoformat())
+        elif not pro_email:
+            candidates = generate_email_permutations(first_name, last_name, domain)
+            valid_email = ""
+            for cand in candidates:
+                if mongo_client and mongo_client.is_email_attempted_or_failed(cand):
+                    continue
+                valid_email = cand
+                break
+            if valid_email:
+                record["proEmail"] = valid_email
+                record["emailConfidence"] = 70
+                record["verificationStatus"] = "catch_all"
             
     record["enriched"] = True
     return record
@@ -172,10 +184,21 @@ def process_csv(csv_filepath, output_filepath=None):
             
     print(f"Loaded {len(records)} records from {csv_filepath}")
     
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
     enriched_records = []
-    for idx, rec in enumerate(records):
-        enriched = enrich_hr_record(rec)
-        enriched_records.append(enriched)
+    max_workers = min(30, max(5, len(records) // 2)) if records else 10
+    print(f"Enriching {len(records)} HR records in parallel using {max_workers} worker threads...")
+    
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        future_to_rec = {executor.submit(enrich_hr_record, rec): rec for rec in records}
+        for future in as_completed(future_to_rec):
+            try:
+                res = future.result()
+                if res:
+                    enriched_records.append(res)
+            except Exception as err:
+                print(f"Error enriching record: {err}")
         
     # Upsert to MongoDB if connected
     if mongo_client and mongo_client.is_connected():

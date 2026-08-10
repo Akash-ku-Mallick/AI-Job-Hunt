@@ -22,6 +22,16 @@ import {
   FileText
 } from "lucide-react";
 
+import {
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell
+} from "@/components/ui/table";
+import { Pagination } from "@/components/Pagination";
+
 export default function HRPipelinePage() {
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
@@ -32,6 +42,13 @@ export default function HRPipelinePage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Pagination States
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [totalContacts, setTotalContacts] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [globalStats, setGlobalStats] = useState({ totalProspects: 0, enrichedCompanies: 0 });
 
   // Email Preview Modal States
   const [emailModalOpen, setEmailModalOpen] = useState(false);
@@ -44,16 +61,30 @@ export default function HRPipelinePage() {
   const [emailResult, setEmailResult] = useState<{ success: boolean; message: string } | null>(null);
 
   useEffect(() => {
-    fetchContacts();
+    fetchContacts(1, pageSize, searchTerm);
     fetchRelations();
   }, []);
 
-  const fetchContacts = async () => {
+  const fetchContacts = async (page = currentPage, limit = pageSize, search = searchTerm) => {
     try {
-      const res = await fetch("/api/hr-contacts");
+      const queryParams = new URLSearchParams({
+        page: page.toString(),
+        limit: limit.toString(),
+        search: search
+      });
+      const res = await fetch(`/api/hr-contacts?${queryParams.toString()}`);
       const data = await res.json();
       if (data.contacts) {
         setContacts(data.contacts);
+      }
+      if (data.pagination) {
+        setCurrentPage(data.pagination.page);
+        setPageSize(data.pagination.limit);
+        setTotalContacts(data.pagination.total);
+        setTotalPages(data.pagination.totalPages);
+      }
+      if (data.stats) {
+        setGlobalStats(data.stats);
       }
       setDbConnected(!!data.dbConnected);
     } catch (err) {
@@ -298,7 +329,7 @@ Email: akashkumarmallick.webdev@gmail.com`;
           <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 flex items-center justify-between">
             <div>
               <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Total HR Prospects</p>
-              <h3 className="text-2xl font-bold text-white mt-1">{contacts.length}</h3>
+              <h3 className="text-2xl font-bold text-white mt-1">{globalStats.totalProspects || totalContacts || contacts.length}</h3>
             </div>
             <div className="w-10 h-10 bg-indigo-500/10 rounded-lg flex items-center justify-center text-indigo-400">
               <UserCheck size={20} />
@@ -308,7 +339,7 @@ Email: akashkumarmallick.webdev@gmail.com`;
           <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 flex items-center justify-between">
             <div>
               <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Enriched Companies</p>
-              <h3 className="text-2xl font-bold text-emerald-400 mt-1">{enrichedCount}</h3>
+              <h3 className="text-2xl font-bold text-emerald-400 mt-1">{globalStats.enrichedCompanies || enrichedCount}</h3>
             </div>
             <div className="w-10 h-10 bg-emerald-500/10 rounded-lg flex items-center justify-center text-emerald-400">
               <Building2 size={20} />
@@ -411,7 +442,7 @@ Email: akashkumarmallick.webdev@gmail.com`;
               }`}
             >
               <UserCheck size={16} />
-              Enriched HR Prospects ({contacts.length})
+              Enriched HR Prospects ({totalContacts || contacts.length})
             </button>
             <button
               onClick={() => setActiveTab("relations")}
@@ -432,7 +463,11 @@ Email: akashkumarmallick.webdev@gmail.com`;
               type="text"
               placeholder="Search by name, company, email..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSearchTerm(val);
+                fetchContacts(1, pageSize, val);
+              }}
               className="w-full bg-slate-800 border border-slate-700/80 rounded-xl pl-9 pr-4 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
             />
           </div>
@@ -440,64 +475,75 @@ Email: akashkumarmallick.webdev@gmail.com`;
 
         {/* Content Views */}
         {activeTab === "contacts" ? (
-          <div className="bg-slate-800/40 border border-slate-700/70 rounded-2xl overflow-hidden shadow-xl">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-slate-300">
-                <thead className="bg-slate-800/90 text-slate-400 uppercase text-xs tracking-wider border-b border-slate-700">
-                  <tr>
-                    <th className="py-3.5 px-4 font-semibold">Name</th>
-                    <th className="py-3.5 px-4 font-semibold">Company Name</th>
-                    <th className="py-3.5 px-4 font-semibold">Company Website</th>
-                    <th className="py-3.5 px-4 font-semibold">Pro / LinkedIn Email</th>
-                    <th className="py-3.5 px-4 font-semibold">Job Title / Occupation</th>
-                    <th className="py-3.5 px-4 font-semibold">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800">
-                  {filteredContacts.slice(0, 100).map((c, i) => (
-                    <tr key={i} className="hover:bg-slate-800/50 transition-colors">
-                      <td className="py-3 px-4 font-medium text-white">
-                        {c.firstName} {c.lastName}
-                      </td>
-                      <td className="py-3 px-4">
-                        {c.company_name ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-950/80 text-indigo-300 border border-indigo-800/80 text-xs font-semibold">
-                            <Building2 size={12} />
-                            {c.company_name}
-                          </span>
-                        ) : (
-                          <span className="text-slate-500 italic">Not set</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4">
-                        {c.company_website ? (
-                          <a 
-                            href={c.company_website.startsWith("http") ? c.company_website : `https://${c.company_website}`} 
-                            target="_blank" 
-                            rel="noreferrer"
-                            className="text-indigo-400 hover:underline inline-flex items-center gap-1 text-xs"
-                          >
-                            {c.company_website.replace(/^https?:\/\//, '')}
-                            <ExternalLink size={12} />
-                          </a>
-                        ) : (
-                          <span className="text-slate-500 italic">None</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4">
-                        {c.proEmail || c.linkedinEmail ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-400 text-xs font-mono">
+          <div className="space-y-4">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-[180px]">Name</TableHead>
+                  <TableHead className="w-[200px]">Company Name</TableHead>
+                  <TableHead className="w-[200px]">Company Website</TableHead>
+                  <TableHead className="w-[240px]">Pro / LinkedIn Email</TableHead>
+                  <TableHead>Job Title / Occupation</TableHead>
+                  <TableHead className="text-right w-[160px]">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {contacts.map((c, i) => (
+                  <TableRow key={c._id || i}>
+                    <TableCell className="font-medium text-white">
+                      {c.firstName} {c.lastName}
+                    </TableCell>
+                    <TableCell>
+                      {c.company_name ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-950/80 text-indigo-300 border border-indigo-800/80 text-xs font-semibold">
+                          <Building2 size={12} />
+                          {c.company_name}
+                        </span>
+                      ) : (
+                        <span className="text-slate-500 italic">Not set</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {c.company_website ? (
+                        <a 
+                          href={c.company_website.startsWith("http") ? c.company_website : `https://${c.company_website}`} 
+                          target="_blank" 
+                          rel="noreferrer"
+                          className="text-indigo-400 hover:underline inline-flex items-center gap-1 text-xs font-mono"
+                        >
+                          {c.company_website.replace(/^https?:\/\//, '')}
+                          <ExternalLink size={12} />
+                        </a>
+                      ) : (
+                        <span className="text-slate-500 italic">None</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {c.proEmail || c.linkedinEmail ? (
+                        <div className="flex flex-col gap-1">
+                          <span className="inline-flex items-center gap-1 text-emerald-400 text-xs font-mono font-semibold">
                             <Mail size={12} />
                             {c.proEmail || c.linkedinEmail}
                           </span>
-                        ) : (
-                          <span className="text-slate-500 italic">None</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 max-w-xs truncate text-slate-300 text-xs" title={c.job_title || c.occupation}>
-                        {c.job_title || c.occupation || "N/A"}
-                      </td>
-                      <td className="py-3 px-4 flex items-center gap-2">
+                          <span className={`text-[10px] w-fit px-1.5 py-0.5 rounded font-mono font-bold border ${
+                            c.verificationStatus === "deliverable"
+                              ? "bg-emerald-950/80 text-emerald-300 border-emerald-800"
+                              : c.isCatchAll || c.verificationStatus === "catch_all"
+                              ? "bg-amber-950/80 text-amber-300 border-amber-800"
+                              : "bg-slate-800 text-slate-300 border-slate-700"
+                          }`}>
+                            {c.verificationStatus === "deliverable" ? "SMTP Verified" : c.isCatchAll || c.verificationStatus === "catch_all" ? "Catch-All" : "Predicted"} ({c.emailConfidence !== undefined ? c.emailConfidence : 75}%)
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-slate-500 italic">None</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="max-w-xs truncate text-slate-300 text-xs" title={c.job_title || c.occupation}>
+                      {c.job_title || c.occupation || "N/A"}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex items-center justify-end gap-2">
                         {c.emailSent === "Yes" ? (
                           <span className="text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800 px-2 py-0.5 rounded-full font-semibold inline-flex items-center gap-1">
                             <CheckCircle2 size={10} />
@@ -526,23 +572,35 @@ Email: akashkumarmallick.webdev@gmail.com`;
                             }`}
                           >
                             <Mail size={12} />
-                            {c.emailSent === "Yes" ? "Resend Email" : "Email HR"}
+                            {c.emailSent === "Yes" ? "Resend" : "Email HR"}
                           </button>
                         )}
-                      </td>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {contacts.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={6} className="h-24 text-center text-slate-400">
+                      No HR contacts found. Drop a CSV file above and click "Run Enrichment & Sync Pipeline".
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
 
-                    </tr>
-                  ))}
-                  {filteredContacts.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-400">
-                        No HR contacts found. Drop a CSV file above and click "Run Enrichment & Sync Pipeline".
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+            {/* Pagination Component */}
+            <Pagination
+              currentPage={currentPage}
+              totalPages={totalPages}
+              totalItems={totalContacts}
+              pageSize={pageSize}
+              onPageChange={(page) => fetchContacts(page, pageSize, searchTerm)}
+              onPageSizeChange={(newSize) => {
+                setPageSize(newSize);
+                fetchContacts(1, newSize, searchTerm);
+              }}
+            />
           </div>
         ) : (
           <div className="space-y-4">
