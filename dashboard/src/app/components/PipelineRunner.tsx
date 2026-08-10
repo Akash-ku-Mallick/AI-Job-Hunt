@@ -12,6 +12,7 @@ export default function PipelineRunner() {
   const [sources, setSources] = useState({ linkedin: true, indeed: false });
   const [isEmailConfigured, setIsEmailConfigured] = useState(false);
   const logContainerRef = useRef<HTMLDivElement>(null);
+
   const fetchStatus = async () => {
     try {
       const res = await fetch("/api/pipeline/status");
@@ -27,19 +28,16 @@ export default function PipelineRunner() {
 
   useEffect(() => {
     fetchStatus();
-    // Fetch email config status once on mount
     fetch("/api/email-config")
       .then(res => res.json())
       .then(data => setIsEmailConfigured(!!data.testPassed))
       .catch(() => setIsEmailConfigured(false));
       
-    // Poll every 2 seconds
     const interval = setInterval(fetchStatus, 2000);
     return () => clearInterval(interval);
   }, []);
 
   useEffect(() => {
-    // Auto-scroll to bottom of logs
     if (logContainerRef.current) {
       logContainerRef.current.scrollTop = logContainerRef.current.scrollHeight;
     }
@@ -61,7 +59,7 @@ export default function PipelineRunner() {
         body: JSON.stringify({ autoApply, clearData, sources: activeSources })
       });
       setStatus("Running");
-      setLogs(""); // Clear previous logs immediately
+      setLogs("");
       fetchStatus();
     } catch (error) {
       toast.error("Failed to start pipeline");
@@ -94,89 +92,95 @@ export default function PipelineRunner() {
     }
   };
 
-  const isRunning = status === "Running";
-
   return (
-    <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex flex-col h-full w-full max-w-full overflow-hidden max-h-[500px]">
-      <div className="flex justify-between items-center mb-4 flex-wrap gap-4">
-        <h2 className="text-xl font-bold flex items-center gap-2">
-          <Terminal className="w-5 h-5 text-gray-700" />
-          Background Process
-        </h2>
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-medium text-gray-500">Status:</span>
-            {status === "Running" && <span className="text-sm font-bold text-blue-500 animate-pulse">Running...</span>}
-            {status === "Paused" && <span className="text-sm font-bold text-amber-500 animate-pulse">Paused</span>}
-            {status === "Success" && <span className="text-sm font-bold text-green-500 flex items-center gap-1"><CheckCircle className="w-4 h-4" /> Success</span>}
-            {status === "Failed" && <span className="text-sm font-bold text-red-500 flex items-center gap-1"><AlertTriangle className="w-4 h-4" /> Failed</span>}
-            {status === "Idle" && <span className="text-sm font-bold text-gray-400">Idle</span>}
+    <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl flex flex-col w-full max-h-[520px]">
+      <div className="flex justify-between items-center mb-4 flex-wrap gap-4 border-b border-slate-800 pb-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center">
+            <Terminal className="w-5 h-5" />
           </div>
-          <div className="flex items-center gap-3 mr-4">
-            <span className="text-sm font-medium text-gray-700">Auto-Apply</span>
+          <div>
+            <h2 className="text-lg font-bold text-white tracking-tight">Background AI Pipeline Process</h2>
+            <div className="flex items-center gap-2 mt-0.5">
+              <span className="text-xs font-mono text-slate-400">Status:</span>
+              {status === "Running" && <span className="text-xs font-mono font-bold text-indigo-400 animate-pulse">Running...</span>}
+              {status === "Paused" && <span className="text-xs font-mono font-bold text-amber-400 animate-pulse">Paused</span>}
+              {status === "Success" && <span className="text-xs font-mono font-bold text-emerald-400 flex items-center gap-1"><CheckCircle className="w-3.5 h-3.5" /> Success</span>}
+              {status === "Failed" && <span className="text-xs font-mono font-bold text-rose-400 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> Failed</span>}
+              {status === "Idle" && <span className="text-xs font-mono font-bold text-slate-500">Idle</span>}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-4">
+          
+          {/* Auto-Apply Toggle */}
+          <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-full border border-slate-800">
+            <span className="text-xs font-medium text-slate-300">Auto-Apply</span>
             <button
               onClick={() => {
                 if (!isEmailConfigured) {
-                  toast.error("You must configure your email and send a successful test email in the Email Configuration card before enabling Auto-Apply.");
+                  toast.error("Configure SMTP Email in Configs before enabling Auto-Apply.");
                   return;
                 }
                 setAutoApply(!autoApply);
               }}
-              className={`w-12 h-6 rounded-full transition-colors relative flex items-center ${autoApply ? 'bg-green-500' : 'bg-gray-300'} ${!isEmailConfigured ? 'opacity-50 cursor-not-allowed' : ''}`}
+              className={`w-10 h-5 rounded-full transition-colors relative flex items-center ${autoApply ? 'bg-emerald-600' : 'bg-slate-700'} ${!isEmailConfigured ? 'opacity-50 cursor-not-allowed' : ''}`}
             >
-              <div className={`w-5 h-5 bg-white rounded-full shadow-sm absolute transition-transform ${autoApply ? 'translate-x-6' : 'translate-x-1'}`} />
+              <div className={`w-4 h-4 bg-white rounded-full shadow-sm absolute transition-transform ${autoApply ? 'translate-x-5' : 'translate-x-0.5'}`} />
             </button>
           </div>
           
           {/* Sources Checkboxes */}
-          <div className="flex items-center gap-4 mr-4">
-            <label className="flex items-center gap-2 cursor-pointer text-sm font-medium text-gray-700">
+          <div className="flex items-center gap-3 bg-slate-950 px-3 py-1.5 rounded-full border border-slate-800 text-xs">
+            <label className="flex items-center gap-1.5 cursor-pointer font-medium text-slate-300">
               <input 
                 type="checkbox" 
                 checked={sources.linkedin} 
                 onChange={(e) => setSources(prev => ({ ...prev, linkedin: e.target.checked }))}
-                className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
+                className="w-3.5 h-3.5 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer bg-slate-900 border-slate-700"
                 disabled={isLoading}
               />
               LinkedIn
             </label>
-            <label className="flex items-center gap-2 cursor-pointer text-sm font-medium text-gray-700">
+            <label className="flex items-center gap-1.5 cursor-pointer font-medium text-slate-300">
               <input 
                 type="checkbox" 
                 checked={sources.indeed} 
                 onChange={(e) => setSources(prev => ({ ...prev, indeed: e.target.checked }))}
-                className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
+                className="w-3.5 h-3.5 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer bg-slate-900 border-slate-700"
                 disabled={isLoading}
               />
               Indeed
             </label>
           </div>
+
           {status === "Running" ? (
             <button
               onClick={handlePause}
               disabled={isLoading}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg font-medium text-sm transition-colors bg-amber-500 text-white hover:bg-amber-600 shadow-sm"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-full font-semibold text-xs transition-all bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-600/30 active:scale-95"
             >
-              <Pause className="w-4 h-4" />
-              Pause Pipeline
+              <Pause className="w-3.5 h-3.5" />
+              Pause
             </button>
           ) : status === "Paused" ? (
             <div className="flex items-center gap-2">
               <button
                 onClick={handleResume}
                 disabled={isLoading}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg font-medium text-sm transition-colors bg-green-600 text-white hover:bg-green-700 shadow-sm"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-full font-semibold text-xs transition-all bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30 active:scale-95"
               >
-                <Play className="w-4 h-4" />
-                Resume Pipeline
+                <Play className="w-3.5 h-3.5" />
+                Resume
               </button>
               <button
                 onClick={() => handleStart(true)}
                 disabled={isLoading}
                 title="Clear Data & Restart Pipeline"
-                className="flex items-center justify-center p-2 rounded-lg transition-colors bg-red-100 text-red-600 hover:bg-red-200 shadow-sm"
+                className="p-2 rounded-full transition-all bg-rose-950/80 text-rose-300 border border-rose-800 hover:bg-rose-900 active:scale-90"
               >
-                <RotateCcw className="w-4 h-4" />
+                <RotateCcw className="w-3.5 h-3.5" />
               </button>
             </div>
           ) : (
@@ -184,41 +188,33 @@ export default function PipelineRunner() {
               <button
                 onClick={() => handleStart(false)}
                 disabled={isLoading}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg font-medium text-sm transition-colors bg-blue-600 text-white hover:bg-blue-700 shadow-sm"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-full font-semibold text-xs transition-all bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/30 active:scale-95"
               >
-                {status === "Failed" || status === "Success" ? <RotateCcw className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                {status === "Failed" || status === "Success" ? <RotateCcw className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                 {status === "Failed" ? "Restart Pipeline" : "Start Pipeline"}
               </button>
-              {(status === "Success" || status === "Failed" || status === "Idle") && (
-                <button
-                  onClick={() => handleStart(true)}
-                  disabled={isLoading}
-                  title="Clear Data & Restart Pipeline"
-                  className="flex items-center justify-center p-2 rounded-lg transition-colors bg-red-100 text-red-600 hover:bg-red-200 shadow-sm"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                </button>
-              )}
             </div>
           )}
+
         </div>
       </div>
 
-      <div ref={logContainerRef} className="flex-1 bg-gray-900 rounded-lg p-4 overflow-x-auto overflow-y-auto font-mono text-sm text-green-400 h-[400px] shadow-inner relative w-full">
+      {/* Terminal Code Console */}
+      <div ref={logContainerRef} className="flex-1 bg-slate-950 rounded-2xl p-4 overflow-x-auto overflow-y-auto font-mono text-xs text-emerald-400 h-[340px] border border-slate-800 shadow-inner relative w-full leading-relaxed">
         {logs ? (
           <pre className="whitespace-pre-wrap break-all">{logs}</pre>
         ) : (
-          <div className="text-gray-500 italic">No logs available. Click 'Start Pipeline' to begin.</div>
+          <div className="text-slate-500 italic py-10 text-center">No logs available. Click 'Start Pipeline' to begin background execution.</div>
         )}
       </div>
 
       {status === "Failed" && (
-        <div className="mt-4 p-4 bg-red-50 border border-red-200 rounded-lg flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-red-500 mt-0.5 shrink-0" />
+        <div className="mt-3 p-3.5 bg-rose-950/80 border border-rose-800/80 rounded-xl flex items-start gap-3">
+          <AlertTriangle className="w-4 h-4 text-rose-400 mt-0.5 shrink-0" />
           <div>
-            <h4 className="font-semibold text-red-800">Pipeline Execution Failed</h4>
-            <p className="text-sm text-red-600 mt-1">
-              Check the terminal logs above for traceback and error details. Fix the issue and restart the pipeline.
+            <h4 className="font-semibold text-rose-200 text-xs">Pipeline Execution Failed</h4>
+            <p className="text-[11px] text-rose-300 mt-0.5">
+              Check the terminal logs above for error traceback.
             </p>
           </div>
         </div>

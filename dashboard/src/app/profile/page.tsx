@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { User, Mail, Phone, MapPin, RefreshCw, Save } from 'lucide-react';
+import { User, Mail, Phone, MapPin, RefreshCw, Save, Sparkles, UserCheck, ShieldCheck } from 'lucide-react';
 import EmailConfigurator from '../components/EmailConfigurator';
 
-const Linkedin = ({ size = 24, className = "" }) => (
+const Linkedin = ({ size = 20, className = "" }) => (
   <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`lucide lucide-linkedin ${className}`}>
     <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z" />
     <rect width="4" height="12" x="2" y="9" />
@@ -12,7 +12,7 @@ const Linkedin = ({ size = 24, className = "" }) => (
   </svg>
 );
 
-const Github = ({ size = 24, className = "" }) => (
+const Github = ({ size = 20, className = "" }) => (
   <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`lucide lucide-github ${className}`}>
     <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.2c3-.3 6-1.5 6-6.5 0-1.4-.5-2.5-1.3-3.2.1-.3.2-1.5-.1-3.2 0 0-1-.3-3.3 1.2a11.5 11.5 0 0 0-6 0C7.3 1.5 6.3 1.8 6.3 1.8c-.3 1.7-.2 2.9-.1 3.2-.8.7-1.3 1.8-1.3 3.2 0 5 3 6.2 6 6.5a4.8 4.8 0 0 0-1 3.2v4" />
   </svg>
@@ -50,7 +50,7 @@ export default function ProfilePage() {
 
   const handleExtract = async () => {
     setIsLoading(true);
-    setMessage({ text: 'Extracting profile from my_resume.pdf (this may take a few seconds)...', type: 'info' });
+    setMessage({ text: 'Extracting candidate details from my_resume.pdf (this may take a few seconds)...', type: 'info' });
     try {
       const res = await fetch('/api/profile/extract', { method: 'POST' });
       const data = await res.json();
@@ -94,135 +94,151 @@ export default function ProfilePage() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 p-6 sm:p-8">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-gray-900">Candidate Profile</h1>
-          <p className="text-gray-500 mt-1">Manage your personal details used in tailored CVs and cover letters.</p>
-        </div>
-        
-        <button
-          onClick={handleExtract}
-          disabled={isLoading}
-          className="inline-flex items-center gap-2 bg-white text-gray-700 border border-gray-300 hover:bg-gray-50 px-4 py-2 rounded-lg font-medium transition-colors shadow-sm disabled:opacity-50"
-        >
-          <RefreshCw size={18} className={isLoading ? "animate-spin" : ""} />
-          {isLoading ? 'Extracting...' : 'Extract from CV'}
-        </button>
-      </div>
+    <div className="min-h-screen bg-slate-950 text-slate-100 p-4 sm:p-6 lg:p-8 font-sans antialiased">
+      <div className="max-w-4xl mx-auto space-y-6">
 
-      {message.text && (
-        <div className={`p-4 rounded-lg border ${
-          message.type === 'error' ? 'bg-red-50 border-red-200 text-red-700' :
-          message.type === 'success' ? 'bg-green-50 border-green-200 text-green-700' :
-          'bg-blue-50 border-blue-200 text-blue-700'
-        }`}>
-          {message.text}
-        </div>
-      )}
+        {/* Material 3 App Header (Cyan Accent Theme) */}
+        <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl backdrop-blur-md flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="space-y-1">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 flex items-center justify-center shadow-inner">
+                <User className="w-6 h-6" />
+              </div>
+              <div>
+                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white flex items-center gap-2">
+                  Candidate Profile Hub
+                  <Sparkles className="w-5 h-5 text-cyan-400" />
+                </h1>
+                <p className="text-slate-400 text-xs sm:text-sm">
+                  Manage candidate metadata used by Groq AI RAG engine to tailor cover letters and resume applications.
+                </p>
+              </div>
+            </div>
+          </div>
 
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-        <div className="p-6">
+          <button
+            onClick={handleExtract}
+            disabled={isLoading}
+            className="px-4 py-2 rounded-full bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold uppercase tracking-wider shadow-lg shadow-cyan-600/30 flex items-center gap-2 transition-all active:scale-95 self-end md:self-center disabled:opacity-50"
+          >
+            <RefreshCw size={14} className={isLoading ? "animate-spin" : ""} />
+            {isLoading ? 'Extracting...' : 'Extract from CV PDF'}
+          </button>
+        </div>
+
+        {message.text && (
+          <div className={`p-4 rounded-2xl border text-xs font-medium flex items-center gap-2 ${
+            message.type === 'error' ? 'bg-rose-950/80 border-rose-800 text-rose-300' :
+            message.type === 'success' ? 'bg-emerald-950/80 border-emerald-800 text-emerald-300' :
+            'bg-cyan-950/80 border-cyan-800 text-cyan-300'
+          }`}>
+            <ShieldCheck size={16} />
+            {message.text}
+          </div>
+        )}
+
+        {/* Material Surface Container Card */}
+        <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-6">
           <form onSubmit={handleSave} className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               
-              <div className="space-y-2">
-                <label className="block text-sm font-medium text-gray-700">Full Name</label>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">Full Name</label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <User className="h-5 w-5 text-gray-400" />
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
+                    <User size={16} />
                   </div>
                   <input
                     type="text"
                     name="name"
                     value={profile.name}
                     onChange={handleChange}
-                    className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                    className="block w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-xs sm:text-sm shadow-inner"
                     placeholder="Jane Doe"
                   />
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="block text-sm font-medium text-gray-700">Email Address</label>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">Email Address</label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <Mail className="h-5 w-5 text-gray-400" />
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
+                    <Mail size={16} />
                   </div>
                   <input
                     type="email"
                     name="email"
                     value={profile.email}
                     onChange={handleChange}
-                    className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                    className="block w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-xs sm:text-sm shadow-inner"
                     placeholder="jane.doe@example.com"
                   />
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="block text-sm font-medium text-gray-700">Phone Number</label>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">Phone Number</label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <Phone className="h-5 w-5 text-gray-400" />
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
+                    <Phone size={16} />
                   </div>
                   <input
                     type="text"
                     name="phone"
                     value={profile.phone}
                     onChange={handleChange}
-                    className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                    className="block w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-xs sm:text-sm shadow-inner"
                     placeholder="+1 234 567 8900"
                   />
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="block text-sm font-medium text-gray-700">Location</label>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">Location</label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <MapPin className="h-5 w-5 text-gray-400" />
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
+                    <MapPin size={16} />
                   </div>
                   <input
                     type="text"
                     name="location"
                     value={profile.location}
                     onChange={handleChange}
-                    className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                    className="block w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-xs sm:text-sm shadow-inner"
                     placeholder="New York, NY"
                   />
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="block text-sm font-medium text-gray-700">LinkedIn URL</label>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">LinkedIn URL</label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <Linkedin className="h-5 w-5 text-gray-400" />
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
+                    <Linkedin size={16} />
                   </div>
                   <input
                     type="text"
                     name="linkedin"
                     value={profile.linkedin}
                     onChange={handleChange}
-                    className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                    className="block w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-xs sm:text-sm shadow-inner"
                     placeholder="linkedin.com/in/janedoe"
                   />
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="block text-sm font-medium text-gray-700">GitHub URL</label>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">GitHub URL</label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <Github className="h-5 w-5 text-gray-400" />
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
+                    <Github size={16} />
                   </div>
                   <input
                     type="text"
                     name="github"
                     value={profile.github}
                     onChange={handleChange}
-                    className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                    className="block w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-xs sm:text-sm shadow-inner"
                     placeholder="github.com/janedoe"
                   />
                 </div>
@@ -230,21 +246,23 @@ export default function ProfilePage() {
 
             </div>
 
-            <div className="pt-4 border-t border-gray-200">
+            <div className="pt-4 border-t border-slate-800 flex justify-end">
               <button
                 type="submit"
                 disabled={isSaving}
-                className="w-full sm:w-auto inline-flex justify-center items-center gap-2 bg-blue-600 text-white hover:bg-blue-700 px-6 py-2.5 rounded-lg font-medium transition-colors shadow-sm disabled:opacity-50"
+                className="px-6 py-2.5 rounded-full bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs uppercase tracking-wider shadow-lg shadow-cyan-600/30 flex items-center gap-2 transition-all active:scale-95 disabled:opacity-50"
               >
-                <Save size={18} />
+                <Save size={16} />
                 {isSaving ? 'Saving...' : 'Save Profile'}
               </button>
             </div>
           </form>
         </div>
-      </div>
 
-      <EmailConfigurator />
+        {/* Email Transporter Configurator */}
+        <EmailConfigurator />
+
+      </div>
     </div>
   );
 }

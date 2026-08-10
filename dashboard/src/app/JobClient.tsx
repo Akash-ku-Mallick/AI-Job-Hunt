@@ -2,8 +2,9 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Send, FileText, CheckCircle, RefreshCw } from "lucide-react";
+import { Send, FileText, CheckCircle, RefreshCw, Building2, Tag, ExternalLink, Sparkles } from "lucide-react";
 import toast from "react-hot-toast";
+import { Pagination } from "@/components/Pagination";
 
 export interface Job {
   title: string;
@@ -22,16 +23,25 @@ interface JobClientProps {
 
 export default function JobClient({ initialJobs }: JobClientProps) {
   const [jobs, setJobs] = useState<Job[]>(initialJobs);
+  const [selectedJob, setSelectedJob] = useState<Job | null>(null);
+  const [emailBody, setEmailBody] = useState("");
+  const [recipientEmail, setRecipientEmail] = useState("");
+  const [isSending, setIsSending] = useState(false);
+  
+  // Pagination State (Default 20 items per page as requested)
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+
+  const router = useRouter();
 
   useEffect(() => {
     setJobs(initialJobs);
   }, [initialJobs]);
 
-  const [selectedJob, setSelectedJob] = useState<Job | null>(null);
-  const [emailBody, setEmailBody] = useState("");
-  const [recipientEmail, setRecipientEmail] = useState("");
-  const [isSending, setIsSending] = useState(false);
-  const router = useRouter();
+  const totalJobs = jobs.length;
+  const totalPages = Math.ceil(totalJobs / pageSize) || 1;
+  const startIndex = (currentPage - 1) * pageSize;
+  const paginatedJobs = jobs.slice(startIndex, startIndex + pageSize);
 
   const handleSelectJob = (job: Job) => {
     setSelectedJob(job);
@@ -57,7 +67,7 @@ export default function JobClient({ initialJobs }: JobClientProps) {
 
       if (!response.ok) throw new Error("Failed to send email");
 
-      // Assume success, now update Google Sheet
+      // Update Google Sheet
       await fetch("/api/sheet", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -77,86 +87,171 @@ export default function JobClient({ initialJobs }: JobClientProps) {
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-      {/* Left: Job List */}
-      <div className="col-span-1 bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-bold flex items-center gap-2">
-            <FileText className="w-5 h-5 text-blue-500" />
-            Saved Jobs
+    <div className="space-y-6">
+      
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-xl font-bold text-white flex items-center gap-2">
+            <FileText className="w-5 h-5 text-indigo-400" />
+            Generated Applications ({totalJobs})
           </h2>
-          <button onClick={() => router.refresh()} className="text-gray-500 hover:text-blue-600 transition-colors p-1" title="Refresh List">
-            <RefreshCw className="w-4 h-4" />
-          </button>
+          <p className="text-xs text-slate-400 mt-0.5">Select any job posting to review AI-generated cover letters & dispatch emails.</p>
         </div>
-        <div className="space-y-3 max-h-[600px] overflow-y-auto pr-2">
-          {jobs.map((job, idx) => (
-            <div
-              key={idx}
-              onClick={() => handleSelectJob(job)}
-              className={`p-4 rounded-xl cursor-pointer transition-all border ${selectedJob?.title === job.title && selectedJob?.company === job.company ? 'bg-blue-50 border-blue-200 shadow-sm' : 'hover:bg-gray-50 border-gray-100'}`}
-            >
-              <h3 className="font-semibold text-gray-900">{job.title}</h3>
-              <p className="text-sm text-gray-500">{job.company}</p>
-              {job.contactEmail && <p className="text-xs text-green-600 mt-2 flex items-center gap-1"><CheckCircle className="w-3 h-3" /> {job.contactEmail}</p>}
-            </div>
-          ))}
-        </div>
+        <button 
+          onClick={() => router.refresh()} 
+          className="px-3 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition-colors" 
+          title="Refresh List"
+        >
+          <RefreshCw className="w-3.5 h-3.5 text-indigo-400" />
+          Refresh List
+        </button>
       </div>
 
-      {/* Right: Template Editor */}
-      <div className="col-span-2 bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
-        {selectedJob ? (
-          <div className="flex flex-col h-full">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-2xl font-bold">Apply to {selectedJob.company}</h2>
-              <a href={selectedJob.ReferenceURL} target="_blank" rel="noopener noreferrer"
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm">
-                View Job
-              </a>
-            </div>
-            <p className="text-sm text-gray-500 mb-6">Review and tweak your AI-generated cover letter before sending.</p>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        
+        {/* Left: Job List (Paginated) */}
+        <div className="col-span-1 bg-slate-900/80 border border-slate-800/80 rounded-3xl p-5 shadow-xl flex flex-col justify-between">
+          <div className="space-y-3 max-h-[650px] overflow-y-auto pr-1">
+            {paginatedJobs.map((job, idx) => {
+              const isSelected = selectedJob?.title === job.title && selectedJob?.company === job.company;
+              const hasCoverLetter = !!job.coverLetterText;
+              const hasEmail = !!job.contactEmail;
 
-            <div className="flex-1 flex flex-col gap-4">
-              <label className="font-semibold text-gray-700">Email Template</label>
-              <textarea
-                className="flex-1 w-full p-4 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none min-h-[400px]"
-                value={emailBody}
-                onChange={(e) => setEmailBody(e.target.value)}
-              />
+              return (
+                <div
+                  key={idx}
+                  onClick={() => handleSelectJob(job)}
+                  className={`p-4 rounded-2xl cursor-pointer transition-all border relative overflow-hidden group ${
+                    isSelected 
+                      ? "bg-indigo-950/90 border-indigo-500 ring-2 ring-indigo-500/30 shadow-xl" 
+                      : "bg-slate-950/60 hover:bg-slate-800/80 border-slate-800/80 hover:border-slate-700"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="font-bold text-white text-sm leading-snug group-hover:text-indigo-300 transition-colors">
+                      {job.title}
+                    </h3>
+                  </div>
 
-              <div className="mt-2">
-                <label className="font-semibold text-gray-700 block mb-1">Recipient Email</label>
-                <input
-                  type="email"
-                  value={recipientEmail}
-                  onChange={(e) => setRecipientEmail(e.target.value)}
-                  placeholder="e.g. recruiter@company.com"
-                  className="w-full p-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                />
-                {!recipientEmail && (
-                  <p className="text-amber-600 text-sm mt-1">Please provide a recruiter email to send the application.</p>
+                  <p className="text-xs text-slate-400 flex items-center gap-1.5 mt-1">
+                    <Building2 size={12} className="text-slate-500" />
+                    {job.company}
+                  </p>
+
+                  {/* Job Tags */}
+                  <div className="flex flex-wrap gap-1.5 mt-2.5">
+                    {hasCoverLetter ? (
+                      <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-emerald-950 text-emerald-300 border border-emerald-800 inline-flex items-center gap-1">
+                        <Tag size={8} />
+                        CV_READY
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-amber-950 text-amber-300 border border-amber-800 inline-flex items-center gap-1">
+                        <Tag size={8} />
+                        PENDING_AI
+                      </span>
+                    )}
+
+                    {hasEmail && (
+                      <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-indigo-950 text-indigo-300 border border-indigo-800 inline-flex items-center gap-1 truncate">
+                        <CheckCircle size={8} />
+                        {job.contactEmail}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Pagination Controls */}
+          <div className="mt-4 pt-3 border-t border-slate-800">
+            <Pagination
+              currentPage={currentPage}
+              totalPages={totalPages}
+              totalItems={totalJobs}
+              pageSize={pageSize}
+              onPageChange={(p) => setCurrentPage(p)}
+              onPageSizeChange={(sz) => {
+                setPageSize(sz);
+                setCurrentPage(1);
+              }}
+            />
+          </div>
+        </div>
+
+        {/* Right: Material Template Editor */}
+        <div className="col-span-2 bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl flex flex-col justify-between">
+          {selectedJob ? (
+            <div className="flex flex-col h-full space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+                <div>
+                  <h3 className="text-xl font-bold text-white flex items-center gap-2">
+                    Apply to {selectedJob.company}
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">Role: <span className="text-indigo-300 font-semibold">{selectedJob.title}</span></p>
+                </div>
+
+                {selectedJob.ReferenceURL && (
+                  <a 
+                    href={selectedJob.ReferenceURL} 
+                    target="_blank" 
+                    rel="noopener noreferrer"
+                    className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-full text-xs font-semibold inline-flex items-center gap-1.5 shadow-md shadow-indigo-600/30 transition-all active:scale-95"
+                  >
+                    View Job Posting
+                    <ExternalLink size={12} />
+                  </a>
                 )}
               </div>
 
-              <div className="flex justify-end mt-4">
-                <button
-                  onClick={handleSendEmail}
-                  disabled={isSending || !recipientEmail}
-                  className="bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-semibold py-3 px-8 rounded-xl flex items-center gap-2 transition-colors"
-                >
-                  <Send className="w-5 h-5" />
-                  {isSending ? "Sending..." : "Send Application"}
-                </button>
+              <div className="flex-1 flex flex-col gap-4">
+                <label className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                  <Sparkles size={14} className="text-indigo-400" />
+                  AI Generated Cover Letter & Outreach
+                </label>
+                <textarea
+                  className="flex-1 w-full p-4 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-sm font-sans leading-relaxed focus:ring-2 focus:ring-indigo-500 focus:outline-none min-h-[350px] shadow-inner"
+                  value={emailBody}
+                  onChange={(e) => setEmailBody(e.target.value)}
+                />
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-400">Recipient HR Recruiter Email</label>
+                  <input
+                    type="email"
+                    value={recipientEmail}
+                    onChange={(e) => setRecipientEmail(e.target.value)}
+                    placeholder="e.g. hr@company.com or recruiter@company.com"
+                    className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-slate-100 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none shadow-inner"
+                  />
+                  {!recipientEmail && (
+                    <p className="text-amber-400 text-xs mt-1">Provide a verified HR email to send the outreach email.</p>
+                  )}
+                </div>
+
+                <div className="flex justify-end pt-2">
+                  <button
+                    onClick={handleSendEmail}
+                    disabled={isSending || !recipientEmail}
+                    className="bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold py-3 px-8 rounded-full text-xs uppercase tracking-wider flex items-center gap-2 shadow-lg shadow-indigo-600/30 active:scale-95 transition-all"
+                  >
+                    <Send className="w-4 h-4" />
+                    {isSending ? "Dispatching Email..." : "Send Application Email"}
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        ) : (
-          <div className="h-full flex flex-col items-center justify-center text-gray-400">
-            <Send className="w-16 h-16 mb-4 text-gray-200" />
-            <p>Select a job from the left to manage the application.</p>
-          </div>
-        )}
+          ) : (
+            <div className="h-full flex flex-col items-center justify-center text-slate-500 py-20 space-y-3">
+              <div className="w-16 h-16 rounded-3xl bg-slate-950 border border-slate-800 text-slate-600 flex items-center justify-center shadow-inner">
+                <Send size={28} />
+              </div>
+              <p className="text-sm font-medium text-slate-400">Select a job posting from the left to manage cover letter & outreach.</p>
+            </div>
+          )}
+        </div>
+
       </div>
     </div>
   );
