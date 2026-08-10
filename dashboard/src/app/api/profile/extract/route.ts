@@ -5,7 +5,7 @@ import path from 'path';
 const projectRoot = path.join(process.cwd(), '..');
 
 export async function POST() {
-  return new Promise((resolve) => {
+  return new Promise<NextResponse>((resolve) => {
     try {
       const args = ['-u', 'extract_profile.py'];
       const pythonProcess = spawn('python', args, {

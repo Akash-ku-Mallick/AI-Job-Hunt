@@ -15,7 +15,11 @@ import {
   CheckCircle2, 
   AlertCircle,
   RefreshCw,
-  Sparkles
+  Sparkles,
+  Send,
+  X,
+  Paperclip,
+  FileText
 } from "lucide-react";
 
 export default function HRPipelinePage() {
@@ -28,6 +32,15 @@ export default function HRPipelinePage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Email Preview Modal States
+  const [emailModalOpen, setEmailModalOpen] = useState(false);
+  const [modalContact, setModalContact] = useState<any>(null);
+  const [modalJob, setModalJob] = useState<any>(null);
+  const [modalSubject, setModalSubject] = useState("");
+  const [modalBody, setModalBody] = useState("");
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [emailResult, setEmailResult] = useState<{ success: boolean; message: string } | null>(null);
 
   useEffect(() => {
     fetchContacts();
@@ -126,6 +139,83 @@ export default function HRPipelinePage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  };
+
+  const openEmailModal = (contact: any, job?: any) => {
+    setModalContact(contact);
+    setModalJob(job || null);
+    
+    const firstName = contact.firstName ? contact.firstName.trim() : "there";
+    const company = contact.company_name || job?.Company || "your organization";
+    const title = job?.Title || contact.job_title || "Full Stack Web Developer";
+
+    const initialSubject = `Application & Outreach for ${title} - Akash Kumar Mallick`;
+    const initialBody = `Hi ${firstName},
+
+I hope this message finds you well.
+
+I am reaching out regarding career opportunities at ${company}${job?.Title ? `, specifically regarding the ${job.Title} role` : ""}.
+
+With strong experience in Full Stack Web Development (React, Next.js, Node.js, Python, & AI-assisted applications), I specialize in building robust, performant web platforms.
+
+I have attached my resume for your review. I would welcome the opportunity to briefly connect and share how my technical background aligns with your hiring goals at ${company}.
+
+Looking forward to speaking with you!
+
+Best regards,
+Akash Kumar Mallick
+Full Stack Developer & AI Engineer
+Email: akashkumarmallick.webdev@gmail.com`;
+
+    setModalSubject(initialSubject);
+    setModalBody(initialBody);
+    setEmailResult(null);
+    setEmailModalOpen(true);
+  };
+
+  const handleSendEmail = async () => {
+    const targetEmail = modalContact?.proEmail || modalContact?.linkedinEmail;
+    if (!targetEmail) return;
+
+    setSendingEmail(true);
+    setEmailResult(null);
+
+    const folderName = modalJob?.Company ? `${modalJob.Company.replace(/[^a-zA-Z0-9]/g, '_')}_${(modalJob.Title || '').replace(/[^a-zA-Z0-9]/g, '_')}` : "";
+
+    try {
+      const res = await fetch("/api/email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contactEmail: targetEmail,
+          subject: modalSubject,
+          emailBody: modalBody,
+          jobTitle: modalJob?.Title || modalContact.job_title || "Developer",
+          company: modalContact.company_name || modalJob?.Company || "Company",
+          folderName
+        })
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setEmailResult({
+          success: true,
+          message: `Email successfully sent to ${targetEmail}! (Message ID: ${data.messageId || 'OK'})`
+        });
+      } else {
+        setEmailResult({
+          success: false,
+          message: data.error || "Failed to send email. Please check Email Configuration in dashboard settings."
+        });
+      }
+    } catch (err: any) {
+      setEmailResult({
+        success: false,
+        message: err.message || "Network error while sending email."
+      });
+    } finally {
+      setSendingEmail(false);
+    }
   };
 
   const filteredContacts = contacts.filter((c) => {
@@ -327,7 +417,7 @@ export default function HRPipelinePage() {
                     <th className="py-3.5 px-4 font-semibold">Company Website</th>
                     <th className="py-3.5 px-4 font-semibold">Pro / LinkedIn Email</th>
                     <th className="py-3.5 px-4 font-semibold">Job Title / Occupation</th>
-                    <th className="py-3.5 px-4 font-semibold">LinkedIn Profile</th>
+                    <th className="py-3.5 px-4 font-semibold">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800">
@@ -374,21 +464,40 @@ export default function HRPipelinePage() {
                       <td className="py-3 px-4 max-w-xs truncate text-slate-300 text-xs" title={c.job_title || c.occupation}>
                         {c.job_title || c.occupation || "N/A"}
                       </td>
-                      <td className="py-3 px-4">
-                        {c.linkedinUrl ? (
-                          <a 
-                            href={c.linkedinUrl} 
-                            target="_blank" 
-                            rel="noreferrer"
-                            className="text-blue-400 hover:underline inline-flex items-center gap-1 text-xs"
-                          >
-                            LinkedIn
-                            <ExternalLink size={12} />
-                          </a>
+                      <td className="py-3 px-4 flex items-center gap-2">
+                        {c.emailSent === "Yes" ? (
+                          <span className="text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800 px-2 py-0.5 rounded-full font-semibold inline-flex items-center gap-1">
+                            <CheckCircle2 size={10} />
+                            Sent {c.lastEmailSentDate ? `(${c.lastEmailSentDate})` : ''}
+                          </span>
                         ) : (
-                          <span className="text-slate-500 italic">None</span>
+                          c.linkedinUrl && (
+                            <a 
+                              href={c.linkedinUrl} 
+                              target="_blank" 
+                              rel="noreferrer"
+                              className="text-blue-400 hover:underline inline-flex items-center gap-1 text-xs"
+                            >
+                              LinkedIn
+                              <ExternalLink size={10} />
+                            </a>
+                          )
+                        )}
+                        {(c.proEmail || c.linkedinEmail) && (
+                          <button
+                            onClick={() => openEmailModal(c)}
+                            className={`text-xs px-2.5 py-1 rounded-lg font-medium inline-flex items-center gap-1 shadow-sm transition-all ${
+                              c.emailSent === "Yes"
+                                ? "bg-slate-700 hover:bg-slate-600 text-slate-200"
+                                : "bg-emerald-600 hover:bg-emerald-500 text-white"
+                            }`}
+                          >
+                            <Mail size={12} />
+                            {c.emailSent === "Yes" ? "Resend Email" : "Email HR"}
+                          </button>
                         )}
                       </td>
+
                     </tr>
                   ))}
                   {filteredContacts.length === 0 && (
@@ -448,10 +557,10 @@ export default function HRPipelinePage() {
                         <div>
                           <h4 className="font-semibold text-white text-sm">{hr.firstName} {hr.lastName}</h4>
                           <p className="text-xs text-slate-400 mt-0.5 line-clamp-1">{hr.job_title || hr.occupation || "HR Recruiter"}</p>
-                          {hr.proEmail && (
+                          {(hr.proEmail || hr.linkedinEmail) && (
                             <p className="text-xs text-emerald-400 font-mono mt-1 flex items-center gap-1">
                               <Mail size={12} />
-                              {hr.proEmail}
+                              {hr.proEmail || hr.linkedinEmail}
                             </p>
                           )}
                         </div>
@@ -469,13 +578,14 @@ export default function HRPipelinePage() {
                             </a>
                           ) : <span />}
                           
-                          {hr.proEmail && (
-                            <a 
-                              href={`mailto:${hr.proEmail}`} 
-                              className="text-xs bg-emerald-600 hover:bg-emerald-500 text-white px-2 py-1 rounded font-medium"
+                          {(hr.proEmail || hr.linkedinEmail) && (
+                            <button 
+                              onClick={() => openEmailModal(hr, rel.job)}
+                              className="text-xs bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-1 rounded-md font-medium flex items-center gap-1 shadow-sm transition-all"
                             >
+                              <Send size={11} />
                               Email HR
-                            </a>
+                            </button>
                           )}
                         </div>
                       </div>
@@ -492,6 +602,119 @@ export default function HRPipelinePage() {
         )}
 
       </div>
+
+      {/* Email Preview & Send Modal */}
+      {emailModalOpen && modalContact && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn">
+          <div className="bg-slate-900 border border-slate-700/80 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-5 relative text-slate-100">
+            
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center border border-emerald-500/20">
+                  <Mail size={20} />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-white">Outreach Email Preview</h3>
+                  <p className="text-xs text-slate-400">
+                    Target: <span className="text-indigo-300 font-semibold">{modalContact.firstName} {modalContact.lastName}</span> ({modalContact.company_name || modalJob?.Company || 'Company'})
+                  </p>
+                </div>
+              </div>
+
+              <button 
+                onClick={() => setEmailModalOpen(false)}
+                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Modal Form Fields */}
+            <div className="space-y-4 text-sm">
+              {/* Recipient */}
+              <div className="flex items-center gap-3 bg-slate-800/60 p-3 rounded-xl border border-slate-700/60">
+                <span className="text-xs font-semibold text-slate-400 w-16">To:</span>
+                <span className="font-mono text-emerald-400 text-xs font-semibold">
+                  {modalContact.proEmail || modalContact.linkedinEmail}
+                </span>
+              </div>
+
+              {/* Subject */}
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-400">Subject Line:</label>
+                <input 
+                  type="text"
+                  value={modalSubject}
+                  onChange={(e) => setModalSubject(e.target.value)}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              {/* Attachment Preview Badge */}
+              <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-700/60 flex items-center justify-between">
+                <div className="flex items-center gap-2 text-xs text-slate-300">
+                  <Paperclip size={14} className="text-indigo-400" />
+                  <span className="font-semibold text-white">Attachment:</span>
+                  <span className="font-mono text-indigo-300">
+                    {modalJob?.Company ? `${modalJob.Company.replace(/\s+/g, '_')}_Akash_Mallick_CV.pdf` : "Akash_Kumar_Mallick_Resume.pdf"}
+                  </span>
+                </div>
+                <span className="text-[10px] bg-indigo-950 text-indigo-300 border border-indigo-800 px-2 py-0.5 rounded-md font-semibold">
+                  Auto-Attached PDF
+                </span>
+              </div>
+
+              {/* Message Body */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-400">Personalized Message Body:</label>
+                  <span className="text-[10px] text-slate-500">{modalBody.length} chars</span>
+                </div>
+                <textarea 
+                  rows={8}
+                  value={modalBody}
+                  onChange={(e) => setModalBody(e.target.value)}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-xs text-slate-200 font-sans focus:outline-none focus:border-indigo-500 leading-relaxed"
+                />
+              </div>
+
+              {/* Result Banner */}
+              {emailResult && (
+                <div className={`p-3 rounded-xl text-xs font-medium flex items-center gap-2 ${
+                  emailResult.success 
+                    ? "bg-emerald-950/80 text-emerald-300 border border-emerald-800" 
+                    : "bg-red-950/80 text-red-300 border border-red-800"
+                }`}>
+                  {emailResult.success ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+                  {emailResult.message}
+                </div>
+              )}
+            </div>
+
+            {/* Modal Actions */}
+            <div className="flex items-center justify-end gap-3 border-t border-slate-800 pt-4">
+              <button
+                onClick={() => setEmailModalOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 transition-colors"
+              >
+                Cancel
+              </button>
+
+              <button
+                onClick={handleSendEmail}
+                disabled={sendingEmail}
+                className="flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white px-5 py-2.5 rounded-xl text-xs font-semibold shadow-lg shadow-emerald-600/20 transition-all disabled:opacity-50"
+              >
+                {sendingEmail ? <RefreshCw className="animate-spin w-4 h-4" /> : <Send size={14} />}
+                {sendingEmail ? "Sending Email..." : "Send Email Now"}
+              </button>
+            </div>
+
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

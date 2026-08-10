@@ -193,6 +193,87 @@ def get_job_hr_relations():
         
     return relations
 
+def log_activity(activity_type, title, description, metadata=None, color="emerald"):
+    """Logs an activity event to activity_logs collection."""
+    db = get_db()
+    if db is None:
+        return None
+    
+    now = datetime.utcnow()
+    date_str = now.strftime("%Y-%m-%d")
+    
+    doc = {
+        "type": activity_type,
+        "title": title,
+        "description": description,
+        "metadata": metadata or {},
+        "color": color,
+        "timestamp": now,
+        "date_str": date_str
+    }
+    
+    res = db["activity_logs"].insert_one(doc)
+    return str(res.inserted_id)
+
+def record_email_sent_for_contact(email, job_title, company, subject, message_id=""):
+    """Updates hr_contacts record and logs activity when an email is sent."""
+    db = get_db()
+    if not email:
+        return
+        
+    email_clean = email.strip().lower()
+    now = datetime.utcnow()
+    now_str = now.strftime("%Y-%m-%d %H:%M:%S")
+    date_str = now.strftime("%Y-%m-%d")
+    
+    sent_entry = {
+        "jobTitle": job_title,
+        "company": company,
+        "subject": subject,
+        "messageId": message_id,
+        "sentAt": now_str,
+        "date": date_str
+    }
+    
+    if db is not None:
+        # 1. Update hr_contacts
+        db["hr_contacts"].update_many(
+            {"$or": [{"proEmail": email_clean}, {"linkedinEmail": email_clean}]},
+            {
+                "$set": {
+                    "emailSent": "Yes",
+                    "lastEmailSentDate": date_str,
+                    "lastEmailSentTimestamp": now_str
+                },
+                "$push": {
+                    "sentEmailsHistory": sent_entry
+                }
+            }
+        )
+        
+        # 2. Update jobs if company matches
+        norm_company = normalize_company_name(company)
+        if norm_company:
+            db["jobs"].update_many(
+                {"normalized_company": norm_company},
+                {"$set": {"lastOutreachDate": date_str, "status": "Outreach Sent"}}
+            )
+            
+        # 3. Log Activity
+        log_activity(
+            activity_type="EMAIL_SENT",
+            title=f"Email sent to {email}",
+            description=f"Sent outreach email for '{job_title}' at {company}. Subject: {subject}",
+            metadata={
+                "recipientEmail": email,
+                "company": company,
+                "jobTitle": job_title,
+                "subject": subject,
+                "messageId": message_id
+            },
+            color="emerald"
+        )
+
 if __name__ == "__main__":
     print(f"MongoDB Connected: {is_connected()}")
     if is_connected():

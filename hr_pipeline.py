@@ -154,6 +154,13 @@ def process_csv(csv_filepath, output_filepath=None):
     if mongo_client and mongo_client.is_connected():
         synced_count = mongo_client.upsert_hr_contacts(enriched_records)
         print(f"Upserted {synced_count} HR contacts into MongoDB.")
+        mongo_client.log_activity(
+            activity_type="HR_ENRICHED",
+            title=f"Enriched {len(enriched_records)} HR Contacts",
+            description=f"Processed and enriched HR contacts from {os.path.basename(csv_filepath)}. Updated company names, websites & email permutations.",
+            metadata={"recordsCount": len(enriched_records), "syncedCount": synced_count, "source": csv_filepath},
+            color="indigo"
+        )
         
     # Save reformed CSV if output path specified
     if output_filepath and fieldnames:
