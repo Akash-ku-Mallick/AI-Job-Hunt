@@ -1,0 +1,200 @@
+import os
+import json
+import re
+from datetime import datetime
+from pymongo import MongoClient, errors
+from dotenv import load_dotenv
+
+load_dotenv()
+
+MONGO_URI = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
+DB_NAME = os.getenv("MONGODB_DB_NAME", "job_hunt_db")
+
+_client = None
+
+def get_mongo_client():
+    global _client
+    if _client is None:
+        try:
+            _client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=2000)
+            # Test connection
+            _client.admin.command('ping')
+        except errors.ConnectionFailure:
+            _client = None
+    return _client
+
+def is_connected():
+    client = get_mongo_client()
+    return client is not None
+
+def get_db():
+    client = get_mongo_client()
+    if client is not None:
+        return client[DB_NAME]
+    return None
+
+def normalize_company_name(name):
+    if not name:
+        return ""
+    clean = re.sub(r'[\(\)\,\.\-\_]', ' ', str(name))
+    clean = re.sub(r'\b(pvt|ltd|limited|inc|llc|corp|corporation|private|group|services|solutions|technologies|technology|india|foundation|international)\b', '', clean, flags=re.IGNORECASE)
+    clean = ' '.join(clean.split()).lower()
+    return clean
+
+def sync_jobs_from_json(json_file_path="frontend_jobs.json"):
+    """Syncs frontend_jobs.json into MongoDB jobs collection."""
+    db = get_db()
+    if db is None or not os.path.exists(json_file_path):
+        return 0
+    
+    try:
+        with open(json_file_path, "r", encoding="utf-8") as f:
+            jobs = json.load(f)
+        
+        jobs_coll = db["jobs"]
+        count = 0
+        for job in jobs:
+            ref_url = job.get("ReferenceURL") or job.get("url") or job.get("Title")
+            if not ref_url:
+                continue
+            
+            company = job.get("Company", "Unknown")
+            norm_company = normalize_company_name(company)
+            
+            doc = {
+                "Title": job.get("Title", ""),
+                "Company": company,
+                "normalized_company": norm_company,
+                "Location": job.get("Location", ""),
+                "ContactEmail": job.get("ContactEmail", ""),
+                "ReferenceURL": ref_url,
+                "Description": job.get("Description", ""),
+                "Score": job.get("Score", 0),
+                "Status": job.get("Status", "Pending"),
+                "updated_at": datetime.utcnow()
+            }
+            
+            jobs_coll.update_one({"ReferenceURL": ref_url}, {"$set": doc}, upsert=True)
+            count += 1
+            
+        print(f"Synced {count} jobs into MongoDB collection 'jobs'.")
+        return count
+    except Exception as e:
+        print(f"Error syncing jobs to MongoDB: {e}")
+        return 0
+
+def upsert_hr_contacts(contacts_list):
+    """Upserts HR contacts into hr_contacts collection."""
+    db = get_db()
+    if db is None or not contacts_list:
+        return 0
+    
+    contacts_coll = db["hr_contacts"]
+    count = 0
+    for contact in contacts_list:
+        linkedin_url = contact.get("linkedinUrl", "")
+        email = contact.get("linkedinEmail") or contact.get("proEmail") or ""
+        first_name = contact.get("firstName", "")
+        last_name = contact.get("lastName", "")
+        company = contact.get("company_name", "")
+        norm_company = normalize_company_name(company)
+        
+        # Key query: by linkedinUrl or by (firstName, lastName, company)
+        query = {}
+        if linkedin_url:
+            query = {"linkedinUrl": linkedin_url}
+        elif first_name and last_name:
+            query = {"firstName": first_name, "lastName": last_name, "company_name": company}
+        else:
+            continue
+            
+        contact["normalized_company"] = norm_company
+        contact["updated_at"] = datetime.utcnow()
+        
+        contacts_coll.update_one(query, {"$set": contact}, upsert=True)
+        count += 1
+        
+    return count
+
+def is_email_attempted_or_failed(email, max_attempts=3):
+    """Checks if an email attempt has reached max failed retries."""
+    db = get_db()
+    if db is None or not email:
+        return False
+    
+    attempts_coll = db["attempted_emails"]
+    record = attempts_coll.find_one({"email": email.strip().lower()})
+    if record:
+        if record.get("status") == "failed" and record.get("attempt_count", 0) >= max_attempts:
+            return True
+        if record.get("status") == "verified":
+            return True
+    return False
+
+def record_email_attempt(email, status="attempted", reason=""):
+    """Records or updates email attempt status."""
+    db = get_db()
+    if db is None or not email:
+        return
+    
+    email_clean = email.strip().lower()
+    attempts_coll = db["attempted_emails"]
+    existing = attempts_coll.find_one({"email": email_clean})
+    
+    attempts_coll.update_one(
+        {"email": email_clean},
+        {
+            "$set": {
+                "email": email_clean,
+                "status": status,
+                "reason": reason,
+                "last_attempt": datetime.utcnow()
+            },
+            "$inc": {"attempt_count": 1}
+        },
+        upsert=True
+    )
+
+def get_job_hr_relations():
+    """Queries relational mapping between jobs and HR contacts based on normalized company name."""
+    db = get_db()
+    if db is None:
+        return []
+    
+    jobs = list(db["jobs"].find({}, {"_id": 0}))
+    contacts = list(db["hr_contacts"].find({}, {"_id": 0}))
+    
+    # Map contacts by normalized company name
+    contacts_by_company = {}
+    for c in contacts:
+        nc = c.get("normalized_company")
+        if nc:
+            if nc not in contacts_by_company:
+                contacts_by_company[nc] = []
+            contacts_by_company[nc].append(c)
+            
+    relations = []
+    for j in jobs:
+        nc = j.get("normalized_company")
+        matched_hrs = []
+        if nc and nc in contacts_by_company:
+            matched_hrs = contacts_by_company[nc]
+        else:
+            # Try sub-string matching
+            for c_norm, hr_list in contacts_by_company.items():
+                if nc and c_norm and (nc in c_norm or c_norm in nc) and len(nc) > 3 and len(c_norm) > 3:
+                    matched_hrs.extend(hr_list)
+                    
+        relations.append({
+            "job": j,
+            "matched_hr_count": len(matched_hrs),
+            "hr_contacts": matched_hrs
+        })
+        
+    return relations
+
+if __name__ == "__main__":
+    print(f"MongoDB Connected: {is_connected()}")
+    if is_connected():
+        synced = sync_jobs_from_json()
+        print(f"Jobs Synced: {synced}")
