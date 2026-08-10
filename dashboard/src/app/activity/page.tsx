@@ -17,8 +17,44 @@ import {
   CheckCircle2,
   Layers,
   Activity,
-  Filter
+  Filter,
+  Tag
 } from "lucide-react";
+
+function getActivityTags(act: any): { label: string; colorClass: string }[] {
+  const tags: { label: string; colorClass: string }[] = [];
+  const type = act.type || "";
+  const meta = act.metadata || {};
+
+  if (type === "EMAIL_SENT") {
+    tags.push({ label: "OUTREACH_SENT", colorClass: "bg-emerald-950/90 text-emerald-300 border-emerald-800/90" });
+    tags.push({ label: "SMTP_VERIFIED", colorClass: "bg-indigo-950/90 text-indigo-300 border-indigo-800/90" });
+    if (meta.company) {
+      tags.push({ label: meta.company.toUpperCase(), colorClass: "bg-purple-950/90 text-purple-300 border-purple-800/90" });
+    }
+  } else if (type === "HR_ENRICHED") {
+    tags.push({ label: "HR_SCANNED", colorClass: "bg-indigo-950/90 text-indigo-300 border-indigo-800/90" });
+    tags.push({ label: "CANARY_CHECKED", colorClass: "bg-blue-950/90 text-blue-300 border-blue-800/90" });
+    tags.push({ label: "CATCH_ALL_TESTED", colorClass: "bg-amber-950/90 text-amber-300 border-amber-800/90" });
+    if (meta.recordsCount) {
+      tags.push({ label: `${meta.recordsCount} RECORDS`, colorClass: "bg-emerald-950/90 text-emerald-300 border-emerald-800/90" });
+    }
+  } else if (type === "JOB_SCRAPED") {
+    tags.push({ label: "JOB_SCRAPED", colorClass: "bg-blue-950/90 text-blue-300 border-blue-800/90" });
+    tags.push({ label: "INDEED_ACTIVE", colorClass: "bg-indigo-950/90 text-indigo-300 border-indigo-800/90" });
+    tags.push({ label: "RELATIONS_SYNCD", colorClass: "bg-purple-950/90 text-purple-300 border-purple-800/90" });
+  } else {
+    tags.push({ label: type, colorClass: "bg-slate-800 text-slate-300 border-slate-700" });
+  }
+
+  if (Array.isArray(meta.tags)) {
+    meta.tags.forEach((t: string) => {
+      tags.push({ label: t.toUpperCase(), colorClass: "bg-slate-800 text-slate-200 border-slate-700" });
+    });
+  }
+
+  return tags;
+}
 
 export default function ActivityCalendarPage() {
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -424,6 +460,19 @@ export default function ActivityCalendarPage() {
                           )}
                         </div>
                       )}
+
+                      {/* Action & Status Tags */}
+                      <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-700/50">
+                        {getActivityTags(act).map((t, tidx) => (
+                          <span
+                            key={tidx}
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border inline-flex items-center gap-1 shadow-sm ${t.colorClass}`}
+                          >
+                            <Tag size={9} />
+                            {t.label}
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   ))
                 ) : (

@@ -19,7 +19,8 @@ import {
   Send,
   X,
   Paperclip,
-  FileText
+  FileText,
+  Tag
 } from "lucide-react";
 
 import {
@@ -608,8 +609,34 @@ Email: akashkumarmallick.webdev@gmail.com`;
               <div key={idx} className="bg-slate-800/40 border border-slate-700/70 rounded-xl p-5 backdrop-blur-sm">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-700/60 pb-4">
                   <div>
-                    <span className="text-xs font-bold uppercase tracking-wider text-indigo-400">Scraped Job</span>
-                    <h3 className="text-lg font-bold text-white mt-0.5">{rel.job?.Title || "Untitled Role"}</h3>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-indigo-400">Scraped Job</span>
+                      
+                      {/* Dynamic Job Status Tags */}
+                      {rel.hrContacts && rel.hrContacts.some((h: any) => h.emailSent === "Yes") ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-950 text-emerald-300 border border-emerald-800 inline-flex items-center gap-1">
+                          <Tag size={9} />
+                          OUTREACH_SENT
+                        </span>
+                      ) : rel.matchedCount > 0 ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-950 text-indigo-300 border border-indigo-800 inline-flex items-center gap-1">
+                          <Tag size={9} />
+                          HR_MATCHED
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-950 text-amber-300 border border-amber-800 inline-flex items-center gap-1">
+                          <Tag size={9} />
+                          PENDING_OUTREACH
+                        </span>
+                      )}
+
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-blue-950 text-blue-300 border border-blue-800 inline-flex items-center gap-1">
+                        <Tag size={9} />
+                        INDEED_ACTIVE
+                      </span>
+                    </div>
+
+                    <h3 className="text-lg font-bold text-white mt-1">{rel.job?.Title || "Untitled Role"}</h3>
                     <p className="text-sm text-slate-300 flex items-center gap-2 mt-1">
                       <Building2 size={14} className="text-slate-400" />
                       {rel.job?.Company || "Unknown Company"}

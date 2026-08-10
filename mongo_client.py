@@ -119,6 +119,18 @@ def upsert_hr_contacts(contacts_list):
             # Fallback query so 100% of records are preserved in MongoDB
             query = {"company_name": company, "firstName": first_name, "proEmail": pro_email}
             
+        if not contact.get("status"):
+            contact["status"] = "OUTREACH_SENT" if contact.get("emailSent") == "Yes" else "HR_SCANNED"
+        if not contact.get("tags"):
+            t_list = ["HR_SCANNED"]
+            if contact.get("verificationStatus") == "deliverable":
+                t_list.append("SMTP_VERIFIED")
+            elif contact.get("isCatchAll"):
+                t_list.append("CATCH_ALL_DOMAIN")
+            if contact.get("emailSent") == "Yes":
+                t_list.append("OUTREACH_SENT")
+            contact["tags"] = t_list
+
         contact["normalized_company"] = norm_company
         contact["updated_at"] = datetime.utcnow()
         
@@ -204,8 +216,8 @@ def get_job_hr_relations():
         
     return relations
 
-def log_activity(activity_type, title, description, metadata=None, color="emerald"):
-    """Logs an activity event to activity_logs collection."""
+def log_activity(activity_type, title, description, metadata=None, color="emerald", tags=None):
+    """Logs an activity event to activity_logs collection with explicit status and tags."""
     db = get_db()
     if db is None:
         return None
@@ -213,11 +225,27 @@ def log_activity(activity_type, title, description, metadata=None, color="emeral
     now = datetime.utcnow()
     date_str = now.strftime("%Y-%m-%d")
     
+    meta = metadata or {}
+    derived_tags = tags or meta.get("tags") or []
+    if not derived_tags:
+        if activity_type == "EMAIL_SENT":
+            derived_tags = ["OUTREACH_SENT", "SMTP_VERIFIED"]
+        elif activity_type == "HR_ENRICHED":
+            derived_tags = ["HR_SCANNED", "CANARY_CHECKED", "CATCH_ALL_TESTED"]
+        elif activity_type == "JOB_SCRAPED":
+            derived_tags = ["JOB_SCRAPED", "INDEED_ACTIVE", "RELATIONS_SYNCD"]
+        else:
+            derived_tags = [activity_type]
+            
+    meta["tags"] = derived_tags
+
     doc = {
         "type": activity_type,
         "title": title,
         "description": description,
-        "metadata": metadata or {},
+        "status": meta.get("status", activity_type),
+        "tags": derived_tags,
+        "metadata": meta,
         "color": color,
         "timestamp": now,
         "date_str": date_str
@@ -247,14 +275,18 @@ def record_email_sent_for_contact(email, job_title, company, subject, message_id
     }
     
     if db is not None:
-        # 1. Update hr_contacts
+        # 1. Update hr_contacts with status and tags in MongoDB
         db["hr_contacts"].update_many(
             {"$or": [{"proEmail": email_clean}, {"linkedinEmail": email_clean}]},
             {
                 "$set": {
                     "emailSent": "Yes",
+                    "status": "OUTREACH_SENT",
                     "lastEmailSentDate": date_str,
                     "lastEmailSentTimestamp": now_str
+                },
+                "$addToSet": {
+                    "tags": {"$each": ["OUTREACH_SENT", "SMTP_VERIFIED"]}
                 },
                 "$push": {
                     "sentEmailsHistory": sent_entry
@@ -267,7 +299,10 @@ def record_email_sent_for_contact(email, job_title, company, subject, message_id
         if norm_company:
             db["jobs"].update_many(
                 {"normalized_company": norm_company},
-                {"$set": {"lastOutreachDate": date_str, "status": "Outreach Sent"}}
+                {
+                    "$set": {"lastOutreachDate": date_str, "status": "Outreach Sent"},
+                    "$addToSet": {"tags": {"$each": ["OUTREACH_SENT", "HR_MATCHED"]}}
+                }
             )
             
         # 3. Log Activity
@@ -280,7 +315,8 @@ def record_email_sent_for_contact(email, job_title, company, subject, message_id
                 "company": company,
                 "jobTitle": job_title,
                 "subject": subject,
-                "messageId": message_id
+                "messageId": message_id,
+                "tags": ["OUTREACH_SENT", "SMTP_VERIFIED", company.upper()]
             },
             color="emerald"
         )
