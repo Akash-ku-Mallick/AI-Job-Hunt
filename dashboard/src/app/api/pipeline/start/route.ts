@@ -63,7 +63,16 @@ export async function POST(request: Request) {
     }
     args.push('--sources', ...sources);
 
-    const pythonProcess = spawn('python', args, {
+    const venvPythonWin = path.join(projectRoot, 'venv', 'Scripts', 'python.exe');
+    const venvPythonPosix = path.join(projectRoot, 'venv', 'bin', 'python');
+    let pythonCmd = 'python';
+    if (fs.existsSync(venvPythonWin)) {
+      pythonCmd = venvPythonWin;
+    } else if (fs.existsSync(venvPythonPosix)) {
+      pythonCmd = venvPythonPosix;
+    }
+
+    const pythonProcess = spawn(pythonCmd, args, {
       cwd: projectRoot,
       env: { ...process.env, PYTHONIOENCODING: 'utf8' },
     });

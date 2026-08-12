@@ -31,6 +31,18 @@ if (Test-Path "dashboard") {
     Write-Host "Dashboard folder not found. Skipping frontend initialization." -ForegroundColor Red
 }
 
+# 3. Check browser-act CLI
+Write-Host "`n[3/3] Checking browser-act CLI..." -ForegroundColor Yellow
+$browserActInPath = Get-Command browser-act -ErrorAction SilentlyContinue
+$browserActInLocalBin = Test-Path "$env:USERPROFILE\.local\bin\browser-act.exe"
+
+if ($browserActInPath -or $browserActInLocalBin) {
+    Write-Host "browser-act CLI detected successfully." -ForegroundColor Green
+} else {
+    Write-Host "WARNING: browser-act CLI was not detected in PATH or $env:USERPROFILE\.local\bin\" -ForegroundColor Yellow
+    Write-Host "If using scraper features, ensure browser-act is installed or set BROWSER_ACT_PATH environment variable." -ForegroundColor Yellow
+}
+
 Write-Host "`n=========================================" -ForegroundColor Cyan
 Write-Host " Initialization Complete! " -ForegroundColor Green
 Write-Host "To start the frontend, run: cd dashboard && npm run dev"

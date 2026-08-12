@@ -5,18 +5,57 @@ import subprocess
 import random
 from bs4 import BeautifulSoup
 import re
+import shutil
 
-BROWSER_ACT_PATH = r"C:\Users\Akash\.local\bin\browser-act.exe"
+def get_browser_act_path():
+    # 1. Check environment variable override
+    env_path = os.environ.get("BROWSER_ACT_PATH")
+    if env_path:
+        if os.path.exists(env_path) or shutil.which(env_path):
+            return env_path
+
+    # 2. Check system PATH
+    path_in_sys = shutil.which("browser-act") or shutil.which("browser-act.exe")
+    if path_in_sys:
+        return path_in_sys
+
+    # 3. Check user home .local/bin
+    home = os.path.expanduser("~")
+    local_bin_exe = os.path.join(home, ".local", "bin", "browser-act.exe")
+    if os.path.exists(local_bin_exe):
+        return local_bin_exe
+
+    local_bin = os.path.join(home, ".local", "bin", "browser-act")
+    if os.path.exists(local_bin):
+        return local_bin
+
+    # 4. Check common npm global paths
+    npm_cmd = os.path.join(home, "AppData", "Roaming", "npm", "browser-act.cmd")
+    if os.path.exists(npm_cmd):
+        return npm_cmd
+
+    npm_exe = os.path.join(home, "AppData", "Roaming", "npm", "browser-act.exe")
+    if os.path.exists(npm_exe):
+        return npm_exe
+
+    # 5. Default fallback
+    return "browser-act"
 
 def run_browser_cmd(args):
-    cmd = [BROWSER_ACT_PATH] + args
+    browser_act_path = get_browser_act_path()
+    cmd = [browser_act_path] + args
     print(f"Running: {' '.join(cmd)}")
-    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
-    if result.returncode != 0:
-        print(f"Warning: Command returned exit code {result.returncode}")
-        if result.stderr:
-            print(f"Stderr: {result.stderr.strip()}")
-    return result
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+        if result.returncode != 0:
+            print(f"Warning: Command returned exit code {result.returncode}")
+            if result.stderr:
+                print(f"Stderr: {result.stderr.strip()}")
+        return result
+    except FileNotFoundError:
+        print(f"\n[ERROR] 'browser-act' executable was not found on your system (attempted: '{browser_act_path}').")
+        print("Please ensure browser-act is installed and added to PATH, or set the BROWSER_ACT_PATH environment variable.\n")
+        return subprocess.CompletedProcess(args=cmd, returncode=1, stdout="", stderr="browser-act executable not found")
 
 def safe_delay(min_sec=3, max_sec=8):
     delay = random.uniform(min_sec, max_sec)

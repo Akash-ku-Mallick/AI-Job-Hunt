@@ -30,6 +30,18 @@ if exist "dashboard\" (
 )
 
 echo.
+echo [3/3] Checking browser-act CLI...
+where browser-act >nul 2>nul
+if %errorlevel% equ 0 (
+    echo browser-act CLI found in system PATH.
+) else if exist "%USERPROFILE%\.local\bin\browser-act.exe" (
+    echo browser-act CLI found in %USERPROFILE%\.local\bin\
+) else (
+    echo WARNING: browser-act CLI was not detected.
+    echo If using scraper features, ensure browser-act is installed or set BROWSER_ACT_PATH environment variable.
+)
+
+echo.
 echo =========================================
 echo  Initialization Complete! 
 echo To start the frontend, run: cd dashboard ^&^& npm run dev

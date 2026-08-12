@@ -15,10 +15,20 @@ export async function POST() {
   // Clear old logs
   fs.writeFileSync(logFilePath, '', 'utf-8');
   
-  const scriptPath = path.join(process.cwd(), '..', 'authenticated_scraper.py');
+  const rootDir = path.join(process.cwd(), '..');
+  const scriptPath = path.join(rootDir, 'authenticated_scraper.py');
   
-  const child = spawn('python', [scriptPath], {
-    cwd: path.join(process.cwd(), '..'),
+  const venvPythonWin = path.join(rootDir, 'venv', 'Scripts', 'python.exe');
+  const venvPythonPosix = path.join(rootDir, 'venv', 'bin', 'python');
+  let pythonCmd = 'python';
+  if (fs.existsSync(venvPythonWin)) {
+    pythonCmd = venvPythonWin;
+  } else if (fs.existsSync(venvPythonPosix)) {
+    pythonCmd = venvPythonPosix;
+  }
+
+  const child = spawn(pythonCmd, [scriptPath], {
+    cwd: rootDir,
     env: { ...process.env, PYTHONIOENCODING: 'utf8' }
   });
 

@@ -6,9 +6,33 @@ import datetime
 import time
 import argparse
 import subprocess
+import shutil
 from pypdf import PdfReader
 from groq_client import get_match_score, generate_tailored_cv, generate_cover_letter
 from doc_generator import generate_cv_docx, generate_cv_pdf, generate_cl_docx, generate_cl_pdf
+
+def get_browser_act_path():
+    env_path = os.environ.get("BROWSER_ACT_PATH")
+    if env_path:
+        if os.path.exists(env_path) or shutil.which(env_path):
+            return env_path
+    path_in_sys = shutil.which("browser-act") or shutil.which("browser-act.exe")
+    if path_in_sys:
+        return path_in_sys
+    home = os.path.expanduser("~")
+    local_bin_exe = os.path.join(home, ".local", "bin", "browser-act.exe")
+    if os.path.exists(local_bin_exe):
+        return local_bin_exe
+    local_bin = os.path.join(home, ".local", "bin", "browser-act")
+    if os.path.exists(local_bin):
+        return local_bin
+    npm_cmd = os.path.join(home, "AppData", "Roaming", "npm", "browser-act.cmd")
+    if os.path.exists(npm_cmd):
+        return npm_cmd
+    npm_exe = os.path.join(home, "AppData", "Roaming", "npm", "browser-act.exe")
+    if os.path.exists(npm_exe):
+        return npm_exe
+    return "browser-act"
 
 # Load profile config
 profile_config = {}
@@ -194,7 +218,7 @@ def scrape_indeed_jobs(config):
         print(f"    -> Prepared Indeed Search URL: {url}")
         print("    -> Dispatching browser-act stealth-extract for Indeed...")
         
-        browser_act_path = r"C:\Users\Akash\.local\bin\browser-act.exe"
+        browser_act_path = get_browser_act_path()
         try:
             result = subprocess.run(
                 [browser_act_path, "stealth-extract", url, "--content-type", "html"], 
