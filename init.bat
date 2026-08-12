@@ -35,11 +35,13 @@ echo [3/3] Checking browser-act CLI...
 where browser-act >nul 2>nul
 if %errorlevel% equ 0 (
     echo browser-act CLI found in system PATH.
+    call browser-act get-skills main >nul 2>nul
     goto COMPLETE
 )
 
 if exist "%USERPROFILE%\.local\bin\browser-act.exe" (
     echo browser-act CLI found in %USERPROFILE%\.local\bin
+    call "%USERPROFILE%\.local\bin\browser-act.exe" get-skills main >nul 2>nul
     goto COMPLETE
 )
 

@@ -78,7 +78,16 @@ def safe_delay(min_sec=3, max_sec=8):
     time.sleep(delay)
 
 def get_or_create_browser():
+    # Perform browser-act skill handshake to prevent blocking skill incompatibility errors
+    handshake_res = run_browser_cmd(["get-skills", "main"])
+    if "[BLOCKING]" in handshake_res.stdout or handshake_res.returncode != 0:
+        run_browser_cmd(["get-skills", "core", "--skill-version", "2.0.2"])
+
     res = run_browser_cmd(["browser", "list"])
+    if "[BLOCKING]" in res.stdout:
+        run_browser_cmd(["get-skills", "main"])
+        res = run_browser_cmd(["browser", "list"])
+
     if res.stdout:
         match = re.search(r'id=([a-zA-Z0-9_]+)', res.stdout)
         if match:

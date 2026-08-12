@@ -38,6 +38,7 @@ $browserActInLocalBin = Test-Path "$env:USERPROFILE\.local\bin\browser-act.exe"
 
 if ($browserActInPath -or $browserActInLocalBin) {
     Write-Host "browser-act CLI detected successfully." -ForegroundColor Green
+    & "$env:USERPROFILE\.local\bin\browser-act.exe" get-skills main 2>$null
 } else {
     Write-Host "WARNING: browser-act CLI was not detected on your machine." -ForegroundColor Yellow
     Write-Host "Installing browser-act-cli via uv (Python 3.12 compatible)..." -ForegroundColor Yellow
