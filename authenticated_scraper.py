@@ -77,15 +77,26 @@ def safe_delay(min_sec=3, max_sec=8):
     print(f"Waiting for {delay:.2f} seconds...")
     time.sleep(delay)
 
-def get_or_create_browser():
-    # Perform browser-act skill handshake to prevent blocking skill incompatibility errors
-    handshake_res = run_browser_cmd(["get-skills", "main"])
-    if "[BLOCKING]" in handshake_res.stdout or handshake_res.returncode != 0:
-        run_browser_cmd(["get-skills", "core", "--skill-version", "2.0.2"])
+def sync_browser_act_skill():
+    """Syncs .agents/skills/browser-act/SKILL.md with browser-act get-skills main to resolve blocking skill errors."""
+    try:
+        res = run_browser_cmd(["get-skills", "main"])
+        if res.stdout and ("---" in res.stdout or "name: browser-act" in res.stdout):
+            skill_dir = os.path.join(os.path.dirname(__file__), ".agents", "skills", "browser-act")
+            os.makedirs(skill_dir, exist_ok=True)
+            skill_file = os.path.join(skill_dir, "SKILL.md")
+            with open(skill_file, "w", encoding="utf-8") as f:
+                f.write(res.stdout)
+            print("Successfully auto-synced browser-act SKILL.md handshake file.")
+            run_browser_cmd(["get-skills", "core", "--skill-version", "2.0.2"])
+    except Exception as e:
+        print(f"Warning: Could not auto-sync browser-act skill file: {e}")
 
+def get_or_create_browser():
     res = run_browser_cmd(["browser", "list"])
-    if "[BLOCKING]" in res.stdout:
-        run_browser_cmd(["get-skills", "main"])
+    if "[BLOCKING]" in res.stdout or res.returncode != 0:
+        print("Skill version incompatibility detected. Auto-syncing browser-act SKILL.md...")
+        sync_browser_act_skill()
         res = run_browser_cmd(["browser", "list"])
 
     if res.stdout:
