@@ -6,6 +6,10 @@ from pymongo import MongoClient, errors
 from dotenv import load_dotenv
 
 load_dotenv()
+if not os.getenv("MONGODB_URI"):
+    dashboard_dir = os.path.join(os.path.dirname(__file__), "dashboard")
+    load_dotenv(os.path.join(dashboard_dir, ".env"))
+    load_dotenv(os.path.join(dashboard_dir, ".env.local"))
 
 MONGO_URI = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
 DB_NAME = os.getenv("MONGODB_DB_NAME", "job_hunt_db")
