@@ -40,13 +40,23 @@ if ($browserActInPath -or $browserActInLocalBin) {
     Write-Host "browser-act CLI detected successfully." -ForegroundColor Green
 } else {
     Write-Host "WARNING: browser-act CLI was not detected on your machine." -ForegroundColor Yellow
-    Write-Host "Installing browser-act-cli via uv..." -ForegroundColor Yellow
-    try {
-        & .\venv\Scripts\uv.exe tool install browser-act-cli
+    Write-Host "Installing browser-act-cli via uv (Python 3.12 compatible)..." -ForegroundColor Yellow
+    & .\venv\Scripts\uv.exe tool install browser-act-cli --python 3.12
+    
+    $installedInLocalBin = Test-Path "$env:USERPROFILE\.local\bin\browser-act.exe"
+    $installedInPath = Get-Command browser-act -ErrorAction SilentlyContinue
+
+    if (-not ($installedInPath -or $installedInLocalBin)) {
+        Write-Host "uv install did not place binary in PATH, attempting fallback installation via npm..." -ForegroundColor Yellow
+        npm install -g browser-act
+        $installedInPath = Get-Command browser-act -ErrorAction SilentlyContinue
+    }
+
+    if ($installedInPath -or $installedInLocalBin) {
         Write-Host "browser-act CLI installed successfully!" -ForegroundColor Green
-    } catch {
+    } else {
         Write-Host "Could not auto-install browser-act. If using scraper features, please run:" -ForegroundColor Red
-        Write-Host "  .\venv\Scripts\uv.exe tool install browser-act-cli" -ForegroundColor Yellow
+        Write-Host "  .\venv\Scripts\uv.exe tool install browser-act-cli --python 3.12   OR   npm install -g browser-act" -ForegroundColor Yellow
     }
 }
 

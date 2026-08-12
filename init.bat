@@ -38,13 +38,20 @@ if %errorlevel% equ 0 (
     echo browser-act CLI found in %USERPROFILE%\.local\bin\
 ) else (
     echo WARNING: browser-act CLI was not detected on your machine.
-    echo Installing browser-act-cli via uv...
-    call venv\Scripts\uv.exe tool install browser-act-cli
+    echo Installing browser-act-cli via uv (Python 3.12 compatible)...
+    call venv\Scripts\uv.exe tool install browser-act-cli --python 3.12
     if exist "%USERPROFILE%\.local\bin\browser-act.exe" (
         echo browser-act CLI installed successfully!
     ) else (
-        echo Could not auto-install browser-act. If using scraper features, please run:
-        echo   venv\Scripts\uv.exe tool install browser-act-cli
+        echo Attempting fallback installation via npm...
+        call npm install -g browser-act
+        where browser-act >nul 2>nul
+        if !errorlevel! equ 0 (
+            echo browser-act CLI installed successfully via npm!
+        ) else (
+            echo Could not auto-install browser-act. If using scraper features, please run:
+            echo   venv\Scripts\uv.exe tool install browser-act-cli --python 3.12   OR   npm install -g browser-act
+        )
     )
 )
 
