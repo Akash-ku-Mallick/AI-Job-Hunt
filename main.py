@@ -335,6 +335,11 @@ def main():
     sources = args.sources
     
     cv_path = "my_resume.pdf"
+    if not os.path.exists(cv_path):
+        for alt_path in ["my-cv.pdf", "resume.pdf", "cv.pdf", "master_cv.pdf"]:
+            if os.path.exists(alt_path):
+                cv_path = alt_path
+                break
     jobs_path = "frontend_jobs.json"
     linkedin_config_path = "linkedin_config.json"
     indeed_config_path = "indeed_config.json"
