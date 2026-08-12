@@ -59,14 +59,16 @@ def run_browser_cmd(args):
         result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
         if result.returncode != 0:
             print(f"Warning: Command returned exit code {result.returncode}")
-            if result.stderr:
+            if result.stdout and result.stdout.strip():
+                print(f"Stdout: {result.stdout.strip()}")
+            if result.stderr and result.stderr.strip():
                 print(f"Stderr: {result.stderr.strip()}")
         return result
     except FileNotFoundError:
         print(f"\n[ERROR] 'browser-act' executable was not found on your system (attempted: '{browser_act_path}').")
         print("To install browser-act CLI, run one of the following commands in your terminal:")
+        print("  - via uv:  uv tool install browser-act-cli --python 3.12")
         print("  - via npm: npm install -g browser-act")
-        print("  - via uv:  uv tool install browser-act-cli")
         print("Or set the BROWSER_ACT_PATH environment variable to point to your browser-act.exe.\n")
         return subprocess.CompletedProcess(args=cmd, returncode=1, stdout="", stderr="browser-act executable not found")
 
@@ -77,17 +79,25 @@ def safe_delay(min_sec=3, max_sec=8):
 
 def get_or_create_browser():
     res = run_browser_cmd(["browser", "list"])
-    if "No browsers found" not in res.stdout and res.returncode == 0:
+    if res.stdout:
         match = re.search(r'id=([a-zA-Z0-9_]+)', res.stdout)
         if match:
             return match.group(1)
             
-    print("No browser profile found. Creating a local chrome-direct profile...")
+    print("No active browser profile found. Creating a local chrome-direct profile...")
     res = run_browser_cmd(["browser", "create", "--type", "chrome-direct", "--name", "linkedin-scraper", "--desc", "Auto-generated for AI Job Hunt", "--objective", "Job Scraping"])
-    match = re.search(r'id=([a-zA-Z0-9_]+)', res.stdout)
-    if match:
-        return match.group(1)
-        
+    if res.stdout:
+        match = re.search(r'id=([a-zA-Z0-9_]+)', res.stdout)
+        if match:
+            return match.group(1)
+            
+    print("Warning: Failed to create chrome-direct profile. Attempting fallback profile creation with '--type chrome'...")
+    res = run_browser_cmd(["browser", "create", "--type", "chrome", "--name", "linkedin-scraper-fallback", "--desc", "Auto-generated for AI Job Hunt", "--objective", "Job Scraping"])
+    if res.stdout:
+        match = re.search(r'id=([a-zA-Z0-9_]+)', res.stdout)
+        if match:
+            return match.group(1)
+            
     return None
 
 def main():

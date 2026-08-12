@@ -26,7 +26,8 @@ export async function getDb() {
     const connectedClient = await clientPromise;
     return connectedClient.db(dbName);
   } catch (error) {
-    console.error("MongoDB Connection Error:", error);
+    // Concise warning when local MongoDB is not running
+    console.warn("MongoDB is not connected (localhost:27017 unreachable). Dashboard is operating in offline mode.");
     return null;
   }
 }
