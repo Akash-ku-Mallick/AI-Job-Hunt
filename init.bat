@@ -31,30 +31,45 @@ if exist "dashboard\" (
 
 echo.
 echo [3/3] Checking browser-act CLI...
+
 where browser-act >nul 2>nul
 if %errorlevel% equ 0 (
     echo browser-act CLI found in system PATH.
-) else if exist "%USERPROFILE%\.local\bin\browser-act.exe" (
-    echo browser-act CLI found in %USERPROFILE%\.local\bin\
-) else (
-    echo WARNING: browser-act CLI was not detected on your machine.
-    echo Installing browser-act-cli via uv (Python 3.12 compatible)...
-    call venv\Scripts\uv.exe tool install browser-act-cli --python 3.12
-    if exist "%USERPROFILE%\.local\bin\browser-act.exe" (
-        echo browser-act CLI installed successfully!
-    ) else (
-        echo Attempting fallback installation via npm...
-        call npm install -g browser-act
-        where browser-act >nul 2>nul
-        if !errorlevel! equ 0 (
-            echo browser-act CLI installed successfully via npm!
-        ) else (
-            echo Could not auto-install browser-act. If using scraper features, please run:
-            echo   venv\Scripts\uv.exe tool install browser-act-cli --python 3.12   OR   npm install -g browser-act
-        )
-    )
+    goto COMPLETE
 )
 
+if exist "%USERPROFILE%\.local\bin\browser-act.exe" (
+    echo browser-act CLI found in %USERPROFILE%\.local\bin
+    goto COMPLETE
+)
+
+echo WARNING: browser-act CLI was not detected on your machine.
+echo Installing browser-act-cli via uv (Python 3.12 compatible)...
+call venv\Scripts\uv.exe tool install browser-act-cli --python 3.12
+
+if exist "%USERPROFILE%\.local\bin\browser-act.exe" (
+    echo browser-act CLI installed successfully!
+    goto COMPLETE
+)
+
+where browser-act >nul 2>nul
+if %errorlevel% equ 0 (
+    echo browser-act CLI installed successfully!
+    goto COMPLETE
+)
+
+echo Attempting fallback installation via npm...
+call npm install -g browser-act
+where browser-act >nul 2>nul
+if %errorlevel% equ 0 (
+    echo browser-act CLI installed successfully via npm!
+    goto COMPLETE
+)
+
+echo Could not auto-install browser-act. If using scraper features, please run:
+echo   venv\Scripts\uv.exe tool install browser-act-cli --python 3.12   OR   npm install -g browser-act
+
+:COMPLETE
 echo.
 echo =========================================
 echo  Initialization Complete! 
