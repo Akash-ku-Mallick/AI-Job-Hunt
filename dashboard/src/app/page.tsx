@@ -9,13 +9,15 @@ export default async function Home() {
   // Read jobs from the root frontend_jobs.json
   const jobsPath = path.join(process.cwd(), '..', 'frontend_jobs.json');
   let jobs: any[] = [];
-  try {
-    const data = fs.readFileSync(jobsPath, 'utf-8');
-    if (data.trim()) {
-      jobs = JSON.parse(data);
+  if (fs.existsSync(jobsPath)) {
+    try {
+      const data = fs.readFileSync(jobsPath, 'utf-8');
+      if (data.trim()) {
+        jobs = JSON.parse(data);
+      }
+    } catch (err) {
+      console.error("Error reading jobs json:", err);
     }
-  } catch (err) {
-    console.error("Error reading jobs json:", err);
   }
 
   // Also read the outputs directory to see what's generated
