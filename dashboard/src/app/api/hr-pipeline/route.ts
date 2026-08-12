@@ -31,7 +31,15 @@ export async function POST(request: Request) {
     }
 
     // Execute Python hr_pipeline.py with target input CSV path and output CSV path
-    const venvPython = path.join(rootDir, 'venv', 'Scripts', 'python.exe');
+    const venvPythonWin = path.join(rootDir, 'venv', 'Scripts', 'python.exe');
+    const venvPythonPosix = path.join(rootDir, 'venv', 'bin', 'python');
+    let venvPython = 'python';
+    if (fs.existsSync(venvPythonWin)) {
+      venvPython = venvPythonWin;
+    } else if (fs.existsSync(venvPythonPosix)) {
+      venvPython = venvPythonPosix;
+    }
+
     const scriptPath = path.join(rootDir, 'hr_pipeline.py');
     const cmd = `"${venvPython}" "${scriptPath}" "${targetInputPath}" "${outputCsvPath}"`;
 

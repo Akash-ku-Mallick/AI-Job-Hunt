@@ -1,14 +1,24 @@
 import { NextResponse } from 'next/server';
 import { spawn } from 'child_process';
 import path from 'path';
+import fs from 'fs';
 
 const projectRoot = path.join(process.cwd(), '..');
 
 export async function POST() {
   return new Promise<NextResponse>((resolve) => {
     try {
+      const venvPythonWin = path.join(projectRoot, 'venv', 'Scripts', 'python.exe');
+      const venvPythonPosix = path.join(projectRoot, 'venv', 'bin', 'python');
+      let pythonCmd = 'python';
+      if (fs.existsSync(venvPythonWin)) {
+        pythonCmd = venvPythonWin;
+      } else if (fs.existsSync(venvPythonPosix)) {
+        pythonCmd = venvPythonPosix;
+      }
+
       const args = ['-u', 'extract_profile.py'];
-      const pythonProcess = spawn('python', args, {
+      const pythonProcess = spawn(pythonCmd, args, {
         cwd: projectRoot,
         env: { ...process.env, PYTHONIOENCODING: 'utf8' },
       });

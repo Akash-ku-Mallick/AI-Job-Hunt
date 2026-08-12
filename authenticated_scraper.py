@@ -6,6 +6,7 @@ import random
 from bs4 import BeautifulSoup
 import re
 import shutil
+import sys
 
 def get_browser_act_path():
     # 1. Check environment variable override
@@ -14,12 +15,21 @@ def get_browser_act_path():
         if os.path.exists(env_path) or shutil.which(env_path):
             return env_path
 
-    # 2. Check system PATH
+    # 2. Check virtual environment bin/Scripts directory
+    if hasattr(sys, 'prefix') and sys.prefix:
+        venv_bin_exe = os.path.join(sys.prefix, "Scripts", "browser-act.exe")
+        if os.path.exists(venv_bin_exe):
+            return venv_bin_exe
+        venv_bin = os.path.join(sys.prefix, "bin", "browser-act")
+        if os.path.exists(venv_bin):
+            return venv_bin
+
+    # 3. Check system PATH
     path_in_sys = shutil.which("browser-act") or shutil.which("browser-act.exe")
     if path_in_sys:
         return path_in_sys
 
-    # 3. Check user home .local/bin
+    # 4. Check user home .local/bin
     home = os.path.expanduser("~")
     local_bin_exe = os.path.join(home, ".local", "bin", "browser-act.exe")
     if os.path.exists(local_bin_exe):
@@ -29,7 +39,7 @@ def get_browser_act_path():
     if os.path.exists(local_bin):
         return local_bin
 
-    # 4. Check common npm global paths
+    # 5. Check common npm global paths
     npm_cmd = os.path.join(home, "AppData", "Roaming", "npm", "browser-act.cmd")
     if os.path.exists(npm_cmd):
         return npm_cmd
@@ -38,7 +48,7 @@ def get_browser_act_path():
     if os.path.exists(npm_exe):
         return npm_exe
 
-    # 5. Default fallback
+    # 6. Default fallback
     return "browser-act"
 
 def run_browser_cmd(args):
@@ -54,7 +64,10 @@ def run_browser_cmd(args):
         return result
     except FileNotFoundError:
         print(f"\n[ERROR] 'browser-act' executable was not found on your system (attempted: '{browser_act_path}').")
-        print("Please ensure browser-act is installed and added to PATH, or set the BROWSER_ACT_PATH environment variable.\n")
+        print("To install browser-act CLI, run one of the following commands in your terminal:")
+        print("  - via npm: npm install -g browser-act")
+        print("  - via uv:  uv tool install browser-act-cli")
+        print("Or set the BROWSER_ACT_PATH environment variable to point to your browser-act.exe.\n")
         return subprocess.CompletedProcess(args=cmd, returncode=1, stdout="", stderr="browser-act executable not found")
 
 def safe_delay(min_sec=3, max_sec=8):
@@ -64,7 +77,7 @@ def safe_delay(min_sec=3, max_sec=8):
 
 def get_or_create_browser():
     res = run_browser_cmd(["browser", "list"])
-    if "No browsers found" not in res.stdout:
+    if "No browsers found" not in res.stdout and res.returncode == 0:
         match = re.search(r'id=([a-zA-Z0-9_]+)', res.stdout)
         if match:
             return match.group(1)
@@ -79,7 +92,6 @@ def get_or_create_browser():
 
 def main():
     # Force unbuffered output for real-time logs
-    import sys
     sys.stdout.reconfigure(line_buffering=True)
     
     print("Starting Authenticated Scraper Module...")
@@ -87,7 +99,7 @@ def main():
     
     if not os.path.exists(config_path):
         print("Config file not found. Exiting.")
-        return
+        sys.exit(1)
         
     with open(config_path, 'r') as f:
         config = json.load(f)
@@ -116,8 +128,8 @@ def main():
     
     browser_id = get_or_create_browser()
     if not browser_id:
-        print("Failed to acquire a browser ID. Ensure browser-act is correctly installed.")
-        return
+        print("\n[CRITICAL ERROR] Failed to acquire a browser ID. Ensure browser-act is correctly installed and available in PATH.")
+        sys.exit(1)
         
     # 1. Open browser session and Navigate
     print(f"\n[Step 1 & 2] Initializing persistent browser session (ID: {browser_id}) and navigating to {url}")

@@ -5,7 +5,7 @@ Write-Host "   AI Job Hunt Agent - Initialization    " -ForegroundColor Cyan
 Write-Host "=========================================" -ForegroundColor Cyan
 
 # 1. Initialize Python Backend
-Write-Host "`n[1/2] Initializing Python Backend..." -ForegroundColor Yellow
+Write-Host "`n[1/3] Initializing Python Backend..." -ForegroundColor Yellow
 
 if (-Not (Test-Path "venv")) {
     Write-Host "Creating Python virtual environment..."
@@ -20,7 +20,7 @@ Write-Host "Activating virtual environment and installing requirements..."
 & .\venv\Scripts\python.exe -m pip install -r requirements.txt
 
 # 2. Initialize Next.js Frontend
-Write-Host "`n[2/2] Initializing Next.js Frontend (Dashboard)..." -ForegroundColor Yellow
+Write-Host "`n[2/3] Initializing Next.js Frontend (Dashboard)..." -ForegroundColor Yellow
 
 if (Test-Path "dashboard") {
     Push-Location dashboard
@@ -39,8 +39,15 @@ $browserActInLocalBin = Test-Path "$env:USERPROFILE\.local\bin\browser-act.exe"
 if ($browserActInPath -or $browserActInLocalBin) {
     Write-Host "browser-act CLI detected successfully." -ForegroundColor Green
 } else {
-    Write-Host "WARNING: browser-act CLI was not detected in PATH or $env:USERPROFILE\.local\bin\" -ForegroundColor Yellow
-    Write-Host "If using scraper features, ensure browser-act is installed or set BROWSER_ACT_PATH environment variable." -ForegroundColor Yellow
+    Write-Host "WARNING: browser-act CLI was not detected on your machine." -ForegroundColor Yellow
+    Write-Host "Attempting to install browser-act globally via npm..." -ForegroundColor Yellow
+    try {
+        npm install -g browser-act
+        Write-Host "browser-act CLI installed successfully via npm!" -ForegroundColor Green
+    } catch {
+        Write-Host "Could not auto-install browser-act. If using scraper features, please run:" -ForegroundColor Red
+        Write-Host "  npm install -g browser-act   OR   uv tool install browser-act-cli" -ForegroundColor Yellow
+    }
 }
 
 Write-Host "`n=========================================" -ForegroundColor Cyan

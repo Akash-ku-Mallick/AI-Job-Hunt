@@ -6,7 +6,7 @@ echo    AI Job Hunt Agent - Initialization
 echo =========================================
 
 echo.
-echo [1/2] Initializing Python Backend...
+echo [1/3] Initializing Python Backend...
 if not exist "venv\" (
     echo Creating Python virtual environment...
     python -m venv venv
@@ -19,7 +19,7 @@ call venv\Scripts\python.exe -m pip install --upgrade pip
 call venv\Scripts\python.exe -m pip install -r requirements.txt
 
 echo.
-echo [2/2] Initializing Next.js Frontend (Dashboard)...
+echo [2/3] Initializing Next.js Frontend (Dashboard)...
 if exist "dashboard\" (
     cd dashboard
     echo Running npm install...
@@ -37,8 +37,16 @@ if %errorlevel% equ 0 (
 ) else if exist "%USERPROFILE%\.local\bin\browser-act.exe" (
     echo browser-act CLI found in %USERPROFILE%\.local\bin\
 ) else (
-    echo WARNING: browser-act CLI was not detected.
-    echo If using scraper features, ensure browser-act is installed or set BROWSER_ACT_PATH environment variable.
+    echo WARNING: browser-act CLI was not detected on your machine.
+    echo Attempting to install browser-act globally via npm...
+    call npm install -g browser-act
+    where browser-act >nul 2>nul
+    if !errorlevel! equ 0 (
+        echo browser-act CLI installed successfully via npm!
+    ) else (
+        echo Could not auto-install browser-act. If using scraper features, please run:
+        echo   npm install -g browser-act   OR   uv tool install browser-act-cli
+    )
 )
 
 echo.
