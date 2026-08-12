@@ -40,13 +40,13 @@ if ($browserActInPath -or $browserActInLocalBin) {
     Write-Host "browser-act CLI detected successfully." -ForegroundColor Green
 } else {
     Write-Host "WARNING: browser-act CLI was not detected on your machine." -ForegroundColor Yellow
-    Write-Host "Attempting to install browser-act globally via npm..." -ForegroundColor Yellow
+    Write-Host "Installing browser-act-cli via uv..." -ForegroundColor Yellow
     try {
-        npm install -g browser-act
-        Write-Host "browser-act CLI installed successfully via npm!" -ForegroundColor Green
+        & .\venv\Scripts\uv.exe tool install browser-act-cli
+        Write-Host "browser-act CLI installed successfully!" -ForegroundColor Green
     } catch {
         Write-Host "Could not auto-install browser-act. If using scraper features, please run:" -ForegroundColor Red
-        Write-Host "  npm install -g browser-act   OR   uv tool install browser-act-cli" -ForegroundColor Yellow
+        Write-Host "  .\venv\Scripts\uv.exe tool install browser-act-cli" -ForegroundColor Yellow
     }
 }
 

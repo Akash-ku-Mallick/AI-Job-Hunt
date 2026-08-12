@@ -38,14 +38,13 @@ if %errorlevel% equ 0 (
     echo browser-act CLI found in %USERPROFILE%\.local\bin\
 ) else (
     echo WARNING: browser-act CLI was not detected on your machine.
-    echo Attempting to install browser-act globally via npm...
-    call npm install -g browser-act
-    where browser-act >nul 2>nul
-    if !errorlevel! equ 0 (
-        echo browser-act CLI installed successfully via npm!
+    echo Installing browser-act-cli via uv...
+    call venv\Scripts\uv.exe tool install browser-act-cli
+    if exist "%USERPROFILE%\.local\bin\browser-act.exe" (
+        echo browser-act CLI installed successfully!
     ) else (
         echo Could not auto-install browser-act. If using scraper features, please run:
-        echo   npm install -g browser-act   OR   uv tool install browser-act-cli
+        echo   venv\Scripts\uv.exe tool install browser-act-cli
     )
 )
 
