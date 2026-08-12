@@ -95,52 +95,74 @@ def sanitize_folder_name(company_name, job_title):
     clean = re.sub(r'_+', '_', clean)
     return clean.strip('_')
 
-def append_to_google_sheet(sheet_id, job_title, company_name, match_score, prep_topics, acceptance_chance, contact_email, reference_url, status="Applied"):
+def append_to_google_sheet(sheet_id=None, job_title="", company_name="", match_score=0, prep_topics=None, acceptance_chance=0, contact_email="", reference_url="", status="Applied"):
     """
     Appends a new job application row to Google Sheets using gspread.
     Ensures duplicate rows aren't created for the same company/title combo.
     """
+    if not sheet_id:
+        sheet_id = get_google_sheet_id()
+
     import gspread
-    
-    # Try finding credentials file
-    creds_file = None
-    root_dir = os.getcwd()
-    for name in ['service_account.json', 'credentials.json']:
-        full_path = os.path.join(root_dir, name)
-        if os.path.exists(full_path):
-            creds_file = full_path
-            break
+    gc = None
 
-    # Look for client secret file if no service account file exists
-    client_secret_file = None
-    for name in os.listdir(root_dir):
-        if name.startswith("client_secret") and name.endswith(".json"):
-            client_secret_file = os.path.join(root_dir, name)
-            break
-
-    if creds_file:
+    # 1. Check inline JSON env var
+    env_json = os.environ.get("GOOGLE_SHEET_CREDENTIALS_JSON")
+    if env_json:
         try:
-            with open(creds_file, 'r') as f:
-                data = json.load(f)
-            if data.get("type") == "service_account":
-                print(f"    -> Using Service Account credentials from {os.path.basename(creds_file)}")
-                gc = gspread.service_account(filename=creds_file)
-            else:
-                # Treat as OAuth client secret
-                client_secret_file = creds_file
-                creds_file = None
+            creds_data = json.loads(env_json)
+            gc = gspread.service_account_from_dict(creds_data)
+            print("    -> Using Google credentials from GOOGLE_SHEET_CREDENTIALS_JSON env var")
         except Exception as e:
-            print(f"    -> Error parsing {os.path.basename(creds_file)}: {e}")
+            print(f"    -> Error parsing GOOGLE_SHEET_CREDENTIALS_JSON: {e}", file=sys.stderr)
 
-    if not creds_file and client_secret_file:
-        print(f"    -> Using OAuth Client Secret from {os.path.basename(client_secret_file)}")
-        authorized_user_path = os.path.join(root_dir, "authorized_user.json")
-        gc = gspread.oauth(
-            credentials_filename=client_secret_file,
-            authorized_user_filename=authorized_user_path
-        )
-    elif not creds_file:
-        raise FileNotFoundError("Google Sheets credentials file (service_account.json, credentials.json, or client_secret*.json) not found in the workspace root.")
+    # 2. Check credentials files
+    if not gc:
+        creds_file = None
+        root_dir = os.getcwd()
+        env_file_path = os.environ.get("GOOGLE_SHEET_CREDENTIALS_FILE")
+        
+        candidates = []
+        if env_file_path:
+            candidates.append(env_file_path)
+            candidates.append(os.path.join(root_dir, env_file_path))
+        candidates.extend(['service_account.json', 'credentials.json'])
+
+        for cand in candidates:
+            if cand and os.path.exists(cand):
+                creds_file = cand
+                break
+
+        client_secret_file = None
+        if not creds_file:
+            for name in os.listdir(root_dir):
+                if name.startswith("client_secret") and name.endswith(".json"):
+                    client_secret_file = os.path.join(root_dir, name)
+                    break
+
+        if creds_file:
+            try:
+                with open(creds_file, 'r') as f:
+                    data = json.load(f)
+                if data.get("type") == "service_account":
+                    print(f"    -> Using Service Account credentials from {os.path.basename(creds_file)}")
+                    gc = gspread.service_account(filename=creds_file)
+                else:
+                    client_secret_file = creds_file
+                    creds_file = None
+            except Exception as e:
+                print(f"    -> Error parsing {os.path.basename(creds_file)}: {e}")
+
+        if not gc and client_secret_file:
+            print(f"    -> Using OAuth Client Secret from {os.path.basename(client_secret_file)}")
+            authorized_user_path = os.path.join(root_dir, "authorized_user.json")
+            gc = gspread.oauth(
+                credentials_filename=client_secret_file,
+                authorized_user_filename=authorized_user_path
+            )
+
+    if not gc:
+        raise FileNotFoundError("Google Sheets credentials file (service_account.json, credentials.json, GOOGLE_SHEET_CREDENTIALS_JSON, or client_secret*.json) not found in the workspace root.")
 
     sh = gc.open_by_key(sheet_id)
     worksheet = sh.get_worksheet(0) # First sheet

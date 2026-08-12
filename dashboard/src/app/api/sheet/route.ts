@@ -4,7 +4,13 @@ import { JWT } from 'google-auth-library';
 import path from 'path';
 import fs from 'fs';
 
-const SHEET_ID = "1PhuLOU0Vrsq3OmyD0o1dVWSAGLPZpIDR80mUHvXij8k";
+function getSheetId(): string {
+  const fallback = "1PhuLOU0Vrsq3OmyD0o1dVWSAGLPZpIDR80mUHvXij8k";
+  const raw = process.env.GOOGLE_SHEET_ID || process.env.GOOGLE_SHEET_URL || fallback;
+  const match = raw.match(/\/d\/([a-zA-Z0-9-_]+)/);
+  if (match) return match[1];
+  return raw.trim();
+}
 
 interface SheetRequestBody {
   jobTitle: string;
@@ -16,13 +22,38 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const { jobTitle, company, status } = body as SheetRequestBody;
+    const sheetId = getSheetId();
 
-    const credsPath = path.join(process.cwd(), '..', 'service_account.json');
-    if (!fs.existsSync(credsPath)) {
-      return NextResponse.json({ error: "service_account.json not found in root directory." }, { status: 500 });
+    let creds: any = null;
+
+    if (process.env.GOOGLE_SHEET_CREDENTIALS_JSON) {
+      try {
+        creds = JSON.parse(process.env.GOOGLE_SHEET_CREDENTIALS_JSON);
+      } catch (e) {
+        console.error("Error parsing GOOGLE_SHEET_CREDENTIALS_JSON:", e);
+      }
     }
 
-    const creds = JSON.parse(fs.readFileSync(credsPath, 'utf8'));
+    if (!creds) {
+      const candidates = [
+        process.env.GOOGLE_SHEET_CREDENTIALS_FILE,
+        path.join(process.cwd(), '..', process.env.GOOGLE_SHEET_CREDENTIALS_FILE || ''),
+        path.join(process.cwd(), '..', 'service_account.json'),
+        path.join(process.cwd(), '..', 'credentials.json'),
+        path.join(process.cwd(), 'service_account.json'),
+      ].filter(Boolean) as string[];
+
+      for (const p of candidates) {
+        if (fs.existsSync(p)) {
+          creds = JSON.parse(fs.readFileSync(p, 'utf8'));
+          break;
+        }
+      }
+    }
+
+    if (!creds || !creds.client_email || !creds.private_key) {
+      return NextResponse.json({ error: "Google Sheets credentials file (service_account.json) or GOOGLE_SHEET_CREDENTIALS_JSON not found." }, { status: 500 });
+    }
 
     const serviceAccountAuth = new JWT({
       email: creds.client_email,
@@ -32,7 +63,7 @@ export async function POST(request: Request) {
       ],
     });
 
-    const doc = new GoogleSpreadsheet(SHEET_ID, serviceAccountAuth);
+    const doc = new GoogleSpreadsheet(sheetId, serviceAccountAuth);
     await doc.loadInfo(); 
     
     const sheet = doc.sheetsByIndex[0];
