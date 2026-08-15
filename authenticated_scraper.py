@@ -120,6 +120,24 @@ def get_or_create_browser():
             
     return None
 
+def fetch_full_description(session_id, browser_id, view_url):
+    """Navigates to direct job view URL https://www.linkedin.com/jobs/view/<JOB_ID>/ and extracts full job description text."""
+    try:
+        print(f"  -> Fetching full description from direct URL: {view_url}")
+        run_browser_cmd(["browser", "open", browser_id, view_url, "--session", session_id])
+        safe_delay(3, 5)
+        res = run_browser_cmd(["--session", session_id, "get", "html"])
+        if res.stdout:
+            soup = BeautifulSoup(res.stdout, 'html.parser')
+            desc_container = soup.find(class_=re.compile(r'jobs-description__content|jobs-box__html-content|description__text|show-more-less-html__markup|jobs-description'))
+            if desc_container:
+                text = desc_container.get_text(separator="\n", strip=True)
+                if len(text) > 50:
+                    return text
+    except Exception as e:
+        print(f"  -> Warning: Could not fetch description for {view_url}: {e}")
+    return None
+
 def main():
     # Force unbuffered output for real-time logs
     sys.stdout.reconfigure(line_buffering=True)
@@ -148,11 +166,14 @@ def main():
         f_wt = "1"
         
     if config.get("customUrl"):
-        url = config.get("customUrl")
+        raw_url = config.get("customUrl")
         print("Using Custom Search URL from configuration.")
     else:
-        url = f"https://www.linkedin.com/jobs/search/?keywords={keywords}&location={loc}&f_WT={f_wt}"
-    print(f"Target URL: {url}")
+        raw_url = f"https://www.linkedin.com/jobs/search/?keywords={keywords}&location={loc}&f_WT={f_wt}"
+    
+    # Strip any existing start parameter to manage pagination explicitly
+    base_url = re.sub(r'[&?]start=\d+', '', raw_url)
+    print(f"Base Target URL: {base_url}")
     
     session_id = "linkedin-session"
     
@@ -161,29 +182,37 @@ def main():
         print("\n[CRITICAL ERROR] Failed to acquire a browser ID. Ensure browser-act is correctly installed and available in PATH.")
         sys.exit(1)
         
-    # 1. Open browser session and Navigate
-    print(f"\n[Step 1 & 2] Initializing persistent browser session (ID: {browser_id}) and navigating to {url}")
-    run_browser_cmd(["browser", "open", browser_id, url, "--session", session_id, "--headed"])
-    
-    # Wait for page load and humanize behavior
-    print("Allowing page to fully render and bypass simple bot checks...")
-    safe_delay(8, 12)
-    
     all_scraped_jobs = []
     page = 1
-    max_pages = 10 # Safety limit
+    max_pages = 5 # Production safety cap
     
     while page <= max_pages:
-        print(f"\n--- Scraping Page {page} ---")
+        start_val = (page - 1) * 25
+        sep = "&" if "?" in base_url else "?"
+        page_url = f"{base_url}{sep}start={start_val}"
         
-        # 3. Scroll to load dynamic content
-        print("\n[Step 3] Emulating human scrolling...")
-        for i in range(3):
-            print(f"Scroll {i+1}/3")
-            run_browser_cmd(["--session", session_id, "scroll", "down", "--amount", "1000"])
-            safe_delay(2, 4)
-            
-        # 4. Get HTML
+        print(f"\n=========================================")
+        print(f"--- Scraping Page {page} (start={start_val}) ---")
+        print(f"URL: {page_url}")
+        print(f"=========================================")
+        
+        # 1. Open URL with &start= parameter
+        run_browser_cmd(["browser", "open", browser_id, page_url, "--session", session_id, "--headed"])
+        safe_delay(6, 9)
+        
+        # 2. Scroll container .scaffold-layout__list explicitly
+        print("\n[Step 3] Emulating explicit container scrolling (.scaffold-layout__list)...")
+        scroll_selectors = [".scaffold-layout__list", ".jobs-search-results-list", "div.jobs-search-results-list__list"]
+        for selector in scroll_selectors:
+            for i in range(2):
+                run_browser_cmd(["--session", session_id, "scroll", "down", "--selector", selector, "--amount", "800"])
+                safe_delay(1.5, 3)
+                
+        # Backup window scroll
+        run_browser_cmd(["--session", session_id, "scroll", "down", "--amount", "1000"])
+        safe_delay(2, 4)
+        
+        # 3. Get HTML
         print("\n[Step 4] Extracting page HTML...")
         res = run_browser_cmd(["--session", session_id, "get", "html"])
         html_content = res.stdout
@@ -192,78 +221,94 @@ def main():
             print("Failed to extract meaningful HTML on this page.")
             break
             
-        # 5. Parse jobs
-        print("\n[Step 5] Parsing authenticated job feed...")
+        # 4. Parse jobs using data-job-id and robust containers
+        print("\n[Step 5] Parsing job cards via data-job-id and structural containers...")
         soup = BeautifulSoup(html_content, 'html.parser')
         
-        job_cards = soup.find_all('div', class_=re.compile(r'job-card-container|jobs-search-results__list-item'))
+        # Primary: find elements with data-job-id or data-occludable-job-id
+        raw_cards = soup.find_all(lambda tag: tag.has_attr('data-job-id') or tag.has_attr('data-occludable-job-id'))
         
-        if not job_cards:
-            print("Warning: Could not find authenticated job classes, attempting fallback to public classes...")
-            job_cards = soup.find_all('div', class_=re.compile(r'base-card|job-search-card'))
+        if not raw_cards:
+            raw_cards = soup.find_all('div', class_=re.compile(r'job-card-container|jobs-search-results__list-item|scaffold-layout__list-item'))
             
-        print(f"Found {len(job_cards)} job cards on page {page}.")
+        if not raw_cards:
+            print("Warning: Could not find authenticated job elements, trying public fallbacks...")
+            raw_cards = soup.find_all('div', class_=re.compile(r'base-card|job-search-card'))
+            
+        print(f"Found {len(raw_cards)} candidate elements on page {page}.")
         
         page_scraped_jobs = []
-        for card in job_cards:
+        seen_job_ids_on_page = set()
+        
+        for card in raw_cards:
+            # Extract job_id
+            job_id = card.get('data-job-id') or card.get('data-occludable-job-id')
+            if not job_id:
+                link_elem = card.find('a', href=True)
+                if link_elem:
+                    match = re.search(r'/view/(\d+)', link_elem['href']) or re.search(r'currentJobId=(\d+)', link_elem['href'])
+                    if match:
+                        job_id = match.group(1)
+                        
+            if job_id and job_id in seen_job_ids_on_page:
+                continue
+            if job_id:
+                seen_job_ids_on_page.add(job_id)
+                
             title_elem = card.find(class_=re.compile(r'job-card-list__title|base-search-card__title|job-card-container__title|artdeco-entity-lockup__title'))
             company_elem = card.find(class_=re.compile(r'job-card-container__primary-description|base-search-card__subtitle|artdeco-entity-lockup__subtitle'))
             
             if not title_elem:
                 continue
                 
-            title = title_elem.text.strip()
-            company = company_elem.text.strip() if company_elem else "Unknown Company"
+            title = title_elem.get_text(strip=True)
+            company = company_elem.get_text(strip=True) if company_elem else "Unknown Company"
             
-            link_elem = card.find('a', href=True)
-            ref_url = link_elem['href'].split('?')[0] if link_elem else url
-            if ref_url.startswith('/'):
-                ref_url = f"https://www.linkedin.com{ref_url}"
-                
-            # Avoid duplicates if jobs appear across pages
+            # Direct view URL: https://www.linkedin.com/jobs/view/<JOB_ID>/
+            if job_id:
+                ref_url = f"https://www.linkedin.com/jobs/view/{job_id}/"
+            else:
+                link_elem = card.find('a', href=True)
+                ref_url = link_elem['href'].split('?')[0] if link_elem else page_url
+                if ref_url.startswith('/'):
+                    ref_url = f"https://www.linkedin.com{ref_url}"
+                    
             if not any(j["ReferenceURL"] == ref_url for j in all_scraped_jobs):
                 page_scraped_jobs.append({
+                    "JobId": job_id,
                     "Title": title,
                     "Company": company,
                     "Location": location, 
                     "ContactEmail": "",
                     "ReferenceURL": ref_url,
-                    "Description": f"Scraped LinkedIn Job: {title} at {company}. View full details here: {ref_url}"
+                    "Description": f"Scraped LinkedIn Job: {title} at {company}. Direct URL: {ref_url}"
                 })
                 
+        print(f"Extracted {len(page_scraped_jobs)} distinct jobs on page {page}.")
+        
+        # Stop pagination if 0 jobs were extracted
+        if len(page_scraped_jobs) == 0:
+            print("No new jobs found on this page. Reached end of results.")
+            break
+            
+        # 5. Fetch full description for each extracted job via Option A (Direct Job View URL)
+        print(f"\n[Step 6] Fetching full job descriptions for {len(page_scraped_jobs)} jobs via direct URLs...")
+        for job in page_scraped_jobs:
+            full_desc = fetch_full_description(session_id, browser_id, job["ReferenceURL"])
+            if full_desc:
+                job["Description"] = full_desc
+            else:
+                print(f"  -> Used fallback summary for job: {job['Title']}")
+                
         all_scraped_jobs.extend(page_scraped_jobs)
-        print(f"Successfully extracted {len(page_scraped_jobs)} new jobs from page {page}.")
+        page += 1
         
-        # Stop pagination if we found 0 job cards on this page (likely reached the end or blocked)
-        if len(job_cards) == 0:
-            print("No job cards found on this page. Stopping pagination to prevent infinite loops.")
-            break
-            
-        # Check for Next Button
-        next_btn = soup.find('button', attrs={'data-testid': 'pagination-controls-next-button-visible'})
-        if not next_btn:
-            # Fallback for alternative classes/aria-labels if needed
-            next_btn = soup.find('button', attrs={'aria-label': re.compile(r'Next|next', re.I)})
-            
-        # Button is considered disabled if it has 'disabled' attribute or 'aria-disabled="true"'
-        is_disabled = next_btn and (next_btn.has_attr('disabled') or next_btn.get('aria-disabled') == 'true')
-        
-        if next_btn and not is_disabled:
-            print(f"\n[Step 6] Navigating to next page...")
-            # We must use the browser-act click command with the selector
-            run_browser_cmd(["--session", session_id, "click", "--selector", "button[data-testid='pagination-controls-next-button-visible'], button[aria-label='Next'], button[aria-label='next']"])
-            safe_delay(6, 10)
-            page += 1
-        else:
-            print("\nNo 'Next' button found or it is disabled. Reached the end of pagination.")
-            break
-            
-    print(f"\nFinished scraping. Total jobs extracted across all pages: {len(all_scraped_jobs)}")
+    print(f"\nFinished scraping. Total jobs extracted with full descriptions across all pages: {len(all_scraped_jobs)}")
     
     if all_scraped_jobs:
         jobs_path = "frontend_jobs.json"
-        with open(jobs_path, 'w') as f:
-            json.dump(all_scraped_jobs, f, indent=2)
+        with open(jobs_path, 'w', encoding='utf-8') as f:
+            json.dump(all_scraped_jobs, f, indent=2, ensure_ascii=False)
         print(f"Saved to {jobs_path}")
         try:
             from mongo_client import sync_jobs_from_json
