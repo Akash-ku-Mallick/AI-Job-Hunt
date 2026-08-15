@@ -120,12 +120,12 @@ def get_or_create_browser():
             
     return None
 
-def fetch_full_description(session_id, browser_id, view_url):
+def fetch_full_description(session_id, view_url):
     """Navigates to direct job view URL https://www.linkedin.com/jobs/view/<JOB_ID>/ and extracts full job description text."""
     try:
-        print(f"  -> Fetching full description from direct URL: {view_url}")
-        run_browser_cmd(["browser", "open", browser_id, view_url, "--session", session_id])
-        safe_delay(3, 5)
+        print(f"  -> Navigating to direct view URL: {view_url}")
+        run_browser_cmd(["--session", session_id, "navigate", view_url])
+        safe_delay(3, 4)
         res = run_browser_cmd(["--session", session_id, "get", "html"])
         if res.stdout:
             soup = BeautifulSoup(res.stdout, 'html.parser')
@@ -182,6 +182,11 @@ def main():
         print("\n[CRITICAL ERROR] Failed to acquire a browser ID. Ensure browser-act is correctly installed and available in PATH.")
         sys.exit(1)
         
+    start_url = f"{base_url}&start=0" if "?" in base_url else f"{base_url}?start=0"
+    print(f"\n[Step 1] Initializing browser session (ID: {browser_id}) and opening {start_url}")
+    run_browser_cmd(["browser", "open", browser_id, start_url, "--session", session_id, "--headed"])
+    safe_delay(6, 8)
+    
     all_scraped_jobs = []
     page = 1
     max_pages = 5 # Production safety cap
@@ -193,27 +198,22 @@ def main():
         
         print(f"\n=========================================")
         print(f"--- Scraping Page {page} (start={start_val}) ---")
-        print(f"URL: {page_url}")
         print(f"=========================================")
         
-        # 1. Open URL with &start= parameter
-        run_browser_cmd(["browser", "open", browser_id, page_url, "--session", session_id, "--headed"])
-        safe_delay(6, 9)
-        
-        # 2. Scroll container .scaffold-layout__list explicitly
-        print("\n[Step 3] Emulating explicit container scrolling (.scaffold-layout__list)...")
-        scroll_selectors = [".scaffold-layout__list", ".jobs-search-results-list", "div.jobs-search-results-list__list"]
-        for selector in scroll_selectors:
-            for i in range(2):
-                run_browser_cmd(["--session", session_id, "scroll", "down", "--selector", selector, "--amount", "800"])
-                safe_delay(1.5, 3)
-                
-        # Backup window scroll
-        run_browser_cmd(["--session", session_id, "scroll", "down", "--amount", "1000"])
-        safe_delay(2, 4)
-        
-        # 3. Get HTML
-        print("\n[Step 4] Extracting page HTML...")
+        if page > 1:
+            print(f"Navigating to Page {page} URL: {page_url}")
+            run_browser_cmd(["--session", session_id, "navigate", page_url])
+            safe_delay(5, 7)
+            
+        # 1. Scroll container using JS eval
+        print("\n[Step 2] Scrolling job list container...")
+        for _ in range(3):
+            run_browser_cmd(["--session", session_id, "eval", 
+                "(() => { const el = document.querySelector('.scaffold-layout__list, .jobs-search-results-list, div.jobs-search-results-list__list'); if (el) { el.scrollBy(0, 800); } })()"])
+            safe_delay(1.5, 2.5)
+            
+        # 2. Get HTML
+        print("\n[Step 3] Extracting page HTML...")
         res = run_browser_cmd(["--session", session_id, "get", "html"])
         html_content = res.stdout
         
@@ -221,11 +221,10 @@ def main():
             print("Failed to extract meaningful HTML on this page.")
             break
             
-        # 4. Parse jobs using data-job-id and robust containers
-        print("\n[Step 5] Parsing job cards via data-job-id and structural containers...")
+        # 3. Parse jobs using data-job-id and robust containers
+        print("\n[Step 4] Parsing job cards via data-job-id and structural containers...")
         soup = BeautifulSoup(html_content, 'html.parser')
         
-        # Primary: find elements with data-job-id or data-occludable-job-id
         raw_cards = soup.find_all(lambda tag: tag.has_attr('data-job-id') or tag.has_attr('data-occludable-job-id'))
         
         if not raw_cards:
@@ -235,13 +234,12 @@ def main():
             print("Warning: Could not find authenticated job elements, trying public fallbacks...")
             raw_cards = soup.find_all('div', class_=re.compile(r'base-card|job-search-card'))
             
-        print(f"Found {len(raw_cards)} candidate elements on page {page}.")
+        print(f"Found {len(raw_cards)} card elements on page {page}.")
         
         page_scraped_jobs = []
         seen_job_ids_on_page = set()
         
         for card in raw_cards:
-            # Extract job_id
             job_id = card.get('data-job-id') or card.get('data-occludable-job-id')
             if not job_id:
                 link_elem = card.find('a', href=True)
@@ -262,9 +260,10 @@ def main():
                 continue
                 
             title = title_elem.get_text(strip=True)
+            title = re.sub(r'with verification.*', '', title, flags=re.IGNORECASE).strip()
+            
             company = company_elem.get_text(strip=True) if company_elem else "Unknown Company"
             
-            # Direct view URL: https://www.linkedin.com/jobs/view/<JOB_ID>/
             if job_id:
                 ref_url = f"https://www.linkedin.com/jobs/view/{job_id}/"
             else:
@@ -286,21 +285,45 @@ def main():
                 
         print(f"Extracted {len(page_scraped_jobs)} distinct jobs on page {page}.")
         
-        # Stop pagination if 0 jobs were extracted
         if len(page_scraped_jobs) == 0:
             print("No new jobs found on this page. Reached end of results.")
             break
             
-        # 5. Fetch full description for each extracted job via Option A (Direct Job View URL)
-        print(f"\n[Step 6] Fetching full job descriptions for {len(page_scraped_jobs)} jobs via direct URLs...")
+        # 4. Extract full descriptions (Try desktop card click first, fallback to direct URL navigation)
+        print(f"\n[Step 5] Extracting full job descriptions for {len(page_scraped_jobs)} jobs...")
         for job in page_scraped_jobs:
-            full_desc = fetch_full_description(session_id, browser_id, job["ReferenceURL"])
-            if full_desc:
-                job["Description"] = full_desc
-            else:
-                print(f"  -> Used fallback summary for job: {job['Title']}")
+            job_id = job.get("JobId")
+            got_desc = False
+            if job_id:
+                # Try clicking card element to populate desktop detail pane
+                click_res = run_browser_cmd(["--session", session_id, "click", "--selector", f"div[data-job-id='{job_id}'], li[data-occludable-job-id='{job_id}'], div[data-job-id='{job_id}'] a"])
+                if click_res.returncode == 0:
+                    safe_delay(1.5, 2.5)
+                    detail_res = run_browser_cmd(["--session", session_id, "get", "html", "--selector", ".scaffold-layout__detail, .jobs-search__job-details, .jobs-description__content"])
+                    if detail_res.stdout:
+                        detail_soup = BeautifulSoup(detail_res.stdout, 'html.parser')
+                        text = detail_soup.get_text(separator="\n", strip=True)
+                        if len(text) > 50:
+                            job["Description"] = text
+                            got_desc = True
+                            print(f"  -> Extracted description via card click: '{job['Title']}' ({len(text)} chars)")
+            
+            if not got_desc:
+                full_desc = fetch_full_description(session_id, job["ReferenceURL"])
+                if full_desc:
+                    job["Description"] = full_desc
+                    print(f"  -> Extracted description via direct URL: '{job['Title']}' ({len(full_desc)} chars)")
+                else:
+                    print(f"  -> Used fallback summary for job: {job['Title']}")
                 
         all_scraped_jobs.extend(page_scraped_jobs)
+        
+        # Save incrementally after each page so main.py and dashboard can read jobs immediately
+        jobs_path = "frontend_jobs.json"
+        with open(jobs_path, 'w', encoding='utf-8') as f:
+            json.dump(all_scraped_jobs, f, indent=2, ensure_ascii=False)
+        print(f"  -> Incremental save: {len(all_scraped_jobs)} jobs written to {jobs_path}")
+        
         page += 1
         
     print(f"\nFinished scraping. Total jobs extracted with full descriptions across all pages: {len(all_scraped_jobs)}")
