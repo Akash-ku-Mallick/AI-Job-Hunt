@@ -51,7 +51,10 @@ export default async function Home() {
       description: job.Description,
       folderName,
       coverLetterText,
-      ReferenceURL: job.ReferenceURL || ''
+      ReferenceURL: job.ReferenceURL || '',
+      Status: job.Status || (coverLetterText ? 'Completed' : 'Pending'),
+      Score: typeof job.Score === 'number' ? job.Score : 0,
+      Error: job.Error || ''
     };
   });
 

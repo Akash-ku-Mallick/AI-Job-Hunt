@@ -15,6 +15,9 @@ export interface Job {
   folderName: string;
   coverLetterText: string;
   ReferenceURL: string;
+  Status?: string;
+  Score?: number;
+  Error?: string;
 }
 
 interface JobClientProps {
@@ -27,12 +30,34 @@ export default function JobClient({ initialJobs }: JobClientProps) {
   const [emailBody, setEmailBody] = useState("");
   const [recipientEmail, setRecipientEmail] = useState("");
   const [isSending, setIsSending] = useState(false);
-  
+  const [rerunningUrl, setRerunningUrl] = useState<string | null>(null);
+
   // Pagination State (Default 20 items per page as requested)
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
 
   const router = useRouter();
+
+  const handleRerunJob = async (job: Job, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const url = job.ReferenceURL || job.title;
+    setRerunningUrl(url);
+    toast.loading(`Triggering targeted rerun for ${job.title}...`, { id: "rerun-toast" });
+    try {
+      const res = await fetch("/api/pipeline/rerun-job", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ referenceUrl: url })
+      });
+      if (!res.ok) throw new Error("Rerun request failed");
+      toast.success(`Pipeline rerun started for ${job.title}`, { id: "rerun-toast" });
+      setTimeout(() => router.refresh(), 2000);
+    } catch (err) {
+      toast.error(`Rerun error: ${err instanceof Error ? err.message : String(err)}`, { id: "rerun-toast" });
+    } finally {
+      setRerunningUrl(null);
+    }
+  };
 
   useEffect(() => {
     setJobs(initialJobs);
@@ -138,17 +163,27 @@ export default function JobClient({ initialJobs }: JobClientProps) {
                     {job.company}
                   </p>
 
-                  {/* Job Tags */}
-                  <div className="flex flex-wrap gap-1.5 mt-2.5">
-                    {hasCoverLetter ? (
+                  {/* Job Status & Tags */}
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+                    {job.Status === "Completed" ? (
                       <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-emerald-950 text-emerald-300 border border-emerald-800 inline-flex items-center gap-1">
+                        <CheckCircle size={8} />
+                        COMPLETED {job.Score ? `(${job.Score}%)` : ''}
+                      </span>
+                    ) : job.Status === "Processing" ? (
+                      <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-indigo-950 text-indigo-300 border border-indigo-800 inline-flex items-center gap-1 animate-pulse">
+                        <RefreshCw size={8} className="animate-spin" />
+                        PROCESSING
+                      </span>
+                    ) : job.Status === "Failed" ? (
+                      <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-rose-950 text-rose-300 border border-rose-800 inline-flex items-center gap-1" title={job.Error || "Processing failed"}>
                         <Tag size={8} />
-                        CV_READY
+                        FAILED
                       </span>
                     ) : (
                       <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-amber-950 text-amber-300 border border-amber-800 inline-flex items-center gap-1">
                         <Tag size={8} />
-                        PENDING_AI
+                        PENDING
                       </span>
                     )}
 
@@ -158,6 +193,16 @@ export default function JobClient({ initialJobs }: JobClientProps) {
                         {job.contactEmail}
                       </span>
                     )}
+
+                    <button
+                      onClick={(e) => handleRerunJob(job, e)}
+                      disabled={rerunningUrl === (job.ReferenceURL || job.title)}
+                      className="ml-auto px-2 py-0.5 rounded-full bg-slate-800 hover:bg-slate-700 active:scale-95 text-indigo-300 border border-slate-700 text-[10px] font-semibold flex items-center gap-1 transition-all"
+                      title="Force Rerun Pipeline for this Job"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${rerunningUrl === (job.ReferenceURL || job.title) ? "animate-spin text-indigo-400" : ""}`} />
+                      Rerun
+                    </button>
                   </div>
                 </div>
               );

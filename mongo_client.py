@@ -87,6 +87,37 @@ def sync_jobs_from_json(json_file_path="frontend_jobs.json"):
         print(f"Error syncing jobs to MongoDB: {e}")
         return 0
 
+def update_job_status(ref_url, status, score=None, error=None, extra_data=None):
+    """Updates status, score, and error message for a specific job in MongoDB."""
+    db = get_db()
+    if db is None or not ref_url:
+        return False
+    try:
+        jobs_coll = db["jobs"]
+        update_fields = {
+            "Status": status,
+            "updated_at": datetime.utcnow()
+        }
+        if score is not None:
+            update_fields["Score"] = score
+        if error is not None:
+            update_fields["Error"] = error
+        elif status in ["Completed", "Processing"]:
+            update_fields["Error"] = None
+            
+        if extra_data and isinstance(extra_data, dict):
+            update_fields.update(extra_data)
+            
+        jobs_coll.update_one(
+            {"$or": [{"ReferenceURL": ref_url}, {"url": ref_url}]},
+            {"$set": update_fields},
+            upsert=True
+        )
+        return True
+    except Exception as e:
+        print(f"Error updating job status in MongoDB: {e}")
+        return False
+
 def upsert_hr_contacts(contacts_list):
     """Upserts HR contacts into hr_contacts collection without dropping any valid record."""
     db = get_db()

@@ -38,7 +38,7 @@ def get_browser_act_path():
 profile_config = {}
 if os.path.exists("profile_config.json"):
     try:
-        with open("profile_config.json", "r") as f:
+        with open("profile_config.json", "r", encoding="utf-8") as f:
             profile_config = json.load(f)
     except Exception as e:
         print(f"Failed to load profile config: {e}", file=sys.stderr)
@@ -348,113 +348,63 @@ def scrape_indeed_jobs(config):
         print(f"    -> Failed Indeed scrape: {e}")
         return []
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--auto-apply", action="store_true")
-    parser.add_argument("--sources", nargs="+", default=["linkedin"])
-    args = parser.parse_args()
-    auto_apply = args.auto_apply
-    sources = args.sources
-    
-    cv_path = "my_resume.pdf"
-    if not os.path.exists(cv_path):
-        for alt_path in ["my-cv.pdf", "resume.pdf", "cv.pdf", "master_cv.pdf"]:
-            if os.path.exists(alt_path):
-                cv_path = alt_path
-                break
-    jobs_path = "frontend_jobs.json"
-    linkedin_config_path = "linkedin_config.json"
-    indeed_config_path = "indeed_config.json"
-    email_config_path = "email_config.json"
-    
-    email_config = {}
-    if os.path.exists(email_config_path):
-        try:
-            with open(email_config_path, 'r') as f:
-                email_config = json.load(f)
-        except Exception:
-            pass
-    
-    # 2. Extract CV text
-    print("Extracting text from original CV...")
-    cv_text = extract_pdf_text(cv_path)
-    print(f"CV text extracted successfully. Characters: {len(cv_text)}")
-    
-    # Load LinkedIn Config
-    linkedin_config = {}
-    if os.path.exists(linkedin_config_path):
-        try:
-            with open(linkedin_config_path, 'r') as f:
-                linkedin_config = json.load(f)
-        except Exception as e:
-            print(f"Failed to load LinkedIn config: {e}")
-            
-    # Load Indeed Config
-    indeed_config = {}
-    if os.path.exists(indeed_config_path):
-        try:
-            with open(indeed_config_path, 'r') as f:
-                indeed_config = json.load(f)
-        except Exception as e:
-            print(f"Failed to load Indeed config: {e}")
-            
-    # Use LinkedIn config for the profile/LLM defaults if available, otherwise indeed config
-    profile_config = linkedin_config if linkedin_config else indeed_config
-            
-    custom_instructions = profile_config.get("customInstructions", "")
-    min_score = profile_config.get("minScore", 80)
-    llm_model = profile_config.get("llmModel", "llama3.2")
-    
-    salary_min = profile_config.get("salaryMin", "")
-    salary_currency = profile_config.get("salaryCurrency", "USD")
-    salary_period = profile_config.get("salaryPeriod", "Yearly")
-    if salary_min:
-        salary_instruction = f"\nImportant Requirement: The candidate requires a minimum salary of {salary_min} {salary_currency} ({salary_period}). If the job description explicitly lists a salary, evaluate if it meets this minimum threshold. If the currency or period (e.g. monthly vs yearly) in the description differs, perform the conversion to verify."
-        custom_instructions += salary_instruction
-    
-    # 3. Load Jobs from JSON (Scraping is now handled by authenticated_scraper.py)
-    print("Loading job listings from frontend_jobs.json...")
-    
-    if not os.path.exists(jobs_path):
-        print(f"    -> No jobs found. Please run the Authenticated Scraper first.")
-        return
-        
-    with open(jobs_path, 'r') as f:
-        jobs = json.load(f)
-        
-    if not jobs:
-        print("    -> No jobs were loaded. Exiting pipeline.")
-        return
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
+file_lock = threading.Lock()
+
+def update_frontend_jobs_status(jobs_path, ref_url, status, score=None, error=None, extra_fields=None):
+    """Thread-safe update of job status and score in frontend_jobs.json."""
+    with file_lock:
+        if not os.path.exists(jobs_path):
+            return
+        try:
+            with open(jobs_path, 'r', encoding='utf-8') as f:
+                jobs = json.load(f)
+            for j in jobs:
+                j_url = j.get("ReferenceURL") or j.get("ReferenceUrl") or j.get("url") or j.get("JobId")
+                if j_url == ref_url or j.get("JobId") == ref_url:
+                    j["Status"] = status
+                    if score is not None:
+                        j["Score"] = score
+                    if error is not None:
+                        j["Error"] = str(error)
+                    elif status in ["Completed", "Processing"]:
+                        j["Error"] = None
+                    if extra_fields and isinstance(extra_fields, dict):
+                        j.update(extra_fields)
+                    break
+            with open(jobs_path, 'w', encoding='utf-8') as f:
+                json.dump(jobs, f, indent=2, ensure_ascii=False)
+        except Exception as e:
+            print(f"Warning: Could not update frontend_jobs.json: {e}", file=sys.stderr)
+
+def process_single_job(job, i, total, cv_text, profile_config, llm_model, custom_instructions, min_score, email_config, auto_apply, jobs_path, force_rerun=False):
+    """Worker function to process a single job with status tracking and error handling."""
+    if os.path.exists(".pipeline_pause"):
+        print("    -> Pipeline paused. Waiting for resume signal...", flush=True)
+        while os.path.exists(".pipeline_pause"):
+            time.sleep(2)
+        print("    -> Pipeline resumed.", flush=True)
+        
+    title = job.get("Title", "Unknown Title")
+    company = job.get("Company", "Unknown Company")
+    location = job.get("Location", "")
+    description = job.get("Description", "")
+    contact_email = job.get("ContactEmail", "")
+    reference_url = job.get("ReferenceURL") or job.get("ReferenceUrl") or job.get("url") or title
+    
+    print(f"\n[{i+1}/{total}] Processing: '{title}' at {company}", flush=True)
+    
+    # Update status to Processing
     try:
-        from mongo_client import sync_jobs_from_json
-        synced = sync_jobs_from_json(jobs_path)
-        print(f"    -> Synced {synced} jobs into MongoDB collection 'jobs'.")
-    except Exception as err:
+        from mongo_client import update_job_status
+        update_job_status(reference_url, "Processing")
+    except Exception:
         pass
-        
-    print(f"Loaded {len(jobs)} job listings for evaluation.")
+    update_frontend_jobs_status(jobs_path, reference_url, "Processing")
     
-    results = []
-    print("\nStarting evaluation and document tailoring for job listings...")
-    print("=" * 70)
-    
-    for i, job in enumerate(jobs):
-        if os.path.exists(".pipeline_pause"):
-            print("    -> Pipeline paused. Waiting for resume signal...", flush=True)
-            while os.path.exists(".pipeline_pause"):
-                time.sleep(2)
-            print("    -> Pipeline resumed.", flush=True)
-            
-        title = job.get("Title", "Unknown Title")
-        company = job.get("Company", "Unknown Company")
-        location = job.get("Location", "")
-        description = job.get("Description", "")
-        contact_email = job.get("ContactEmail", "")
-        reference_url = job.get("ReferenceUrl", "")
-        
-        print(f"\n[{i+1}/{len(jobs)}] Processing: '{title}' at {company}")
-        
+    try:
         # A. Evaluate match details (including score, acceptance, prep topics)
         evaluation = get_match_score(cv_text, title, company, description, model=llm_model, custom_instructions=custom_instructions)
         score = evaluation.get("score", 0)
@@ -463,18 +413,16 @@ def main():
         prep_topics = evaluation.get("interview_prep_topics", ["Technical Deep Dive", "System Architecture", "Behavioral Alignment"])
         reasoning = evaluation.get("reasoning", "No explanation provided.")
         
-        print(f"    -> Match Score: {score_pct}% (Original: {score}/10)")
-        print(f"    -> Acceptance Chance: {acceptance_chance}%")
-        print(f"    -> Prep Topics: {', '.join(prep_topics)}")
-        print(f"    -> Match Reasoning: {reasoning}")
+        print(f"    -> [{title}] Match Score: {score_pct}% (Original: {score}/10)", flush=True)
+        print(f"    -> [{title}] Acceptance Chance: {acceptance_chance}%", flush=True)
+        print(f"    -> [{title}] Match Reasoning: {reasoning}", flush=True)
         
         # B. Tailor folder name and create folder
         folder_name = sanitize_folder_name(company, title)
         output_dir = os.path.join(os.getcwd(), "outputs", folder_name)
         os.makedirs(output_dir, exist_ok=True)
-        print(f"    -> Output directory: outputs/{folder_name}")
         
-        # C. Generate Tailored CV Content & Cover Letter Content (Skip if already exist)
+        # C. Generate Tailored CV Content & Cover Letter Content
         cv_docx_path = os.path.join(output_dir, "tailored_cv.docx")
         cv_pdf_path = os.path.join(output_dir, "tailored_cv.pdf")
         cl_docx_path = os.path.join(output_dir, "cover_letter.docx")
@@ -482,53 +430,46 @@ def main():
         
         files_exist = os.path.exists(cv_docx_path) and os.path.exists(cv_pdf_path) and os.path.exists(cl_docx_path) and os.path.exists(cl_pdf_path)
         
-        if files_exist:
-            print("    -> Tailored files already exist. Skipping LLM generation and compiling.")
+        if files_exist and not force_rerun:
+            print(f"    -> [{title}] Tailored files already exist. Skipping LLM document generation.", flush=True)
         else:
-            print("    -> Tailoring CV content...")
+            print(f"    -> [{title}] Tailoring CV content...", flush=True)
             tailored_cv_data = generate_tailored_cv(cv_text, title, company, description, profile_config, model=llm_model)
             
-            print("    -> Generating cover letter content...")
+            print(f"    -> [{title}] Generating cover letter content...", flush=True)
             tailored_cl_data = generate_cover_letter(cv_text, title, company, description, profile_config, model=llm_model)
 
-            
-            print("    -> Saving JSON dumps for dashboard...")
-            with open(os.path.join(output_dir, "tailored_cv.json"), "w") as f:
-                json.dump(tailored_cv_data, f, indent=2)
-            with open(os.path.join(output_dir, "cover_letter.json"), "w") as f:
-                json.dump(tailored_cl_data, f, indent=2)
+            with open(os.path.join(output_dir, "tailored_cv.json"), "w", encoding="utf-8") as f:
+                json.dump(tailored_cv_data, f, indent=2, ensure_ascii=False)
+            with open(os.path.join(output_dir, "cover_letter.json"), "w", encoding="utf-8") as f:
+                json.dump(tailored_cl_data, f, indent=2, ensure_ascii=False)
 
-            print("    -> Saving tailored CV files...")
+            print(f"    -> [{title}] Saving tailored CV & Cover Letter files...", flush=True)
             generate_cv_docx(tailored_cv_data, cv_docx_path)
             generate_cv_pdf(tailored_cv_data, cv_pdf_path)
-            
-            print("    -> Saving cover letter files...")
             generate_cl_docx(tailored_cl_data, cl_docx_path, profile_config)
             generate_cl_pdf(tailored_cl_data, cl_pdf_path, profile_config)
         
-        # E. Google Sheets integration
+        # D. Google Sheets integration
         try:
-            print("    -> Updating Google Sheet...")
-            append_to_google_sheet(
-                sheet_id=SHEET_ID,
-                job_title=title,
-                company_name=company,
-                match_score=score_pct,
-                prep_topics=prep_topics,
-                acceptance_chance=acceptance_chance,
-                contact_email=contact_email,
-                reference_url=reference_url
-            )
-            print("    -> Google Sheet update process completed.")
+            with file_lock:
+                append_to_google_sheet(
+                    sheet_id=SHEET_ID,
+                    job_title=title,
+                    company_name=company,
+                    match_score=score_pct,
+                    prep_topics=prep_topics,
+                    acceptance_chance=acceptance_chance,
+                    contact_email=contact_email,
+                    reference_url=reference_url
+                )
         except Exception as e:
-            # Guidelines: Log failure and continue processing remaining jobs
-            print(f"    -> Google Sheet update FAILED: {e}", file=sys.stderr)
+            print(f"    -> [{title}] Google Sheet update note: {e}", file=sys.stderr)
             
-        # F. Auto Apply Logic
+        # E. Auto Apply Logic
         if auto_apply and score_pct >= min_score:
-            print(f"    -> [AUTO-APPLY] Score ({score_pct}%) meets threshold ({min_score}%).")
+            print(f"    -> [{title}] [AUTO-APPLY] Score ({score_pct}%) meets threshold ({min_score}%).")
             if contact_email and email_config and email_config.get("testPassed"):
-                print(f"    -> [AUTO-APPLY] Sending email to {contact_email} with tailored cover letter...")
                 try:
                     import smtplib
                     from email.message import EmailMessage
@@ -559,37 +500,177 @@ def main():
                     server.login(email_config['email'], email_config['password'])
                     server.send_message(msg)
                     server.quit()
-                    print(f"    -> [AUTO-APPLY] Email sent successfully.")
+                    print(f"    -> [{title}] [AUTO-APPLY] Email sent successfully.")
                 except Exception as e:
-                    print(f"    -> [AUTO-APPLY] Failed to send email: {e}")
-            elif contact_email:
-                print(f"    -> [AUTO-APPLY] Email configuration missing or test not passed. Cannot send email automatically.")
-            elif reference_url and "linkedin.com" in reference_url:
-                print(f"    -> [AUTO-APPLY] Dispatching browser-act to send LinkedIn message for {reference_url}...")
-                try:
-                    # e.g., subprocess.run(["browser-act", "--session", "linkedin", "navigate", reference_url])
-                    pass
-                except Exception as e:
-                    print(f"    -> [AUTO-APPLY] LinkedIn auto-apply failed: {e}")
-            else:
-                print("    -> [AUTO-APPLY] Missing email or LinkedIn URL. Manual apply required.")
-        elif auto_apply:
-            print(f"    -> [AUTO-APPLY] Score ({score_pct}%) too low. Skipping auto-apply.")
-            
-        print("    -> Generation complete.")
+                    print(f"    -> [{title}] [AUTO-APPLY] Failed to send email: {e}")
+                    
+        # Update status to Completed
+        extra = {"Score": score_pct}
+        try:
+            from mongo_client import update_job_status
+            update_job_status(reference_url, "Completed", score=score_pct, error=None)
+        except Exception:
+            pass
+        update_frontend_jobs_status(jobs_path, reference_url, "Completed", score=score_pct, error=None, extra_fields=extra)
         
-        results.append({
+        return {
             "title": title,
             "company": company,
             "location": location,
             "score": score,
             "score_pct": score_pct,
             "reasoning": reasoning,
-            "folder": f"outputs/{folder_name}"
-        })
-        print("-" * 70)
+            "folder": f"outputs/{folder_name}",
+            "status": "Completed"
+        }
+    except Exception as err:
+        err_msg = str(err)
+        print(f"    -> [{title}] ERROR: Processing failed: {err_msg}", file=sys.stderr)
+        try:
+            from mongo_client import update_job_status
+            update_job_status(reference_url, "Failed", error=err_msg)
+        except Exception:
+            pass
+        update_frontend_jobs_status(jobs_path, reference_url, "Failed", error=err_msg)
+        return {
+            "title": title,
+            "company": company,
+            "location": location,
+            "score": 0,
+            "score_pct": 0,
+            "reasoning": f"Failed: {err_msg}",
+            "folder": "",
+            "status": "Failed",
+            "error": err_msg
+        }
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--auto-apply", action="store_true")
+    parser.add_argument("--sources", nargs="+", default=["linkedin"])
+    parser.add_argument("--workers", type=int, default=3, help="Number of parallel worker threads")
+    parser.add_argument("--job-url", type=str, default=None, help="Target reference URL for single job rerun")
+    parser.add_argument("--force-rerun", action="store_true", help="Force rerun evaluation even if already completed")
+    args = parser.parse_args()
+    
+    auto_apply = args.auto_apply
+    sources = args.sources
+    max_workers = max(1, args.workers)
+    target_job_url = args.job_url
+    force_rerun = args.force_rerun or (target_job_url is not None)
+    
+    cv_path = "my_resume.pdf"
+    if not os.path.exists(cv_path):
+        for alt_path in ["my-cv.pdf", "resume.pdf", "cv.pdf", "master_cv.pdf"]:
+            if os.path.exists(alt_path):
+                cv_path = alt_path
+                break
+    jobs_path = "frontend_jobs.json"
+    linkedin_config_path = "linkedin_config.json"
+    indeed_config_path = "indeed_config.json"
+    email_config_path = "email_config.json"
+    
+    email_config = {}
+    if os.path.exists(email_config_path):
+        try:
+            with open(email_config_path, 'r', encoding='utf-8') as f:
+                email_config = json.load(f)
+        except Exception:
+            pass
+    
+    # Extract CV text
+    print("Extracting text from original CV...")
+    cv_text = extract_pdf_text(cv_path)
+    print(f"CV text extracted successfully. Characters: {len(cv_text)}")
+    
+    # Load LinkedIn Config
+    linkedin_config = {}
+    if os.path.exists(linkedin_config_path):
+        try:
+            with open(linkedin_config_path, 'r', encoding='utf-8') as f:
+                linkedin_config = json.load(f)
+        except Exception as e:
+            print(f"Failed to load LinkedIn config: {e}")
+            
+    # Load Indeed Config
+    indeed_config = {}
+    if os.path.exists(indeed_config_path):
+        try:
+            with open(indeed_config_path, 'r', encoding='utf-8') as f:
+                indeed_config = json.load(f)
+        except Exception as e:
+            print(f"Failed to load Indeed config: {e}")
+            
+    profile_config = linkedin_config if linkedin_config else indeed_config
+            
+    custom_instructions = profile_config.get("customInstructions", "")
+    min_score = profile_config.get("minScore", 80)
+    llm_model = profile_config.get("llmModel", "llama3.2")
+    
+    salary_min = profile_config.get("salaryMin", "")
+    salary_currency = profile_config.get("salaryCurrency", "USD")
+    salary_period = profile_config.get("salaryPeriod", "Yearly")
+    if salary_min:
+        salary_instruction = f"\nImportant Requirement: The candidate requires a minimum salary of {salary_min} {salary_currency} ({salary_period}). If the job description explicitly lists a salary, evaluate if it meets this minimum threshold. If the currency or period (e.g. monthly vs yearly) in the description differs, perform the conversion to verify."
+        custom_instructions += salary_instruction
+    
+    print("Loading job listings from frontend_jobs.json...")
+    
+    if not os.path.exists(jobs_path):
+        print(f"    -> No jobs found. Please run the Authenticated Scraper first.")
+        return
         
-    # 5. Print final report
+    with open(jobs_path, 'r', encoding='utf-8') as f:
+        jobs = json.load(f)
+        
+    if not jobs:
+        print("    -> No jobs were loaded. Exiting pipeline.")
+        return
+
+    try:
+        from mongo_client import sync_jobs_from_json
+        synced = sync_jobs_from_json(jobs_path)
+        print(f"    -> Synced {synced} jobs into MongoDB collection 'jobs'.")
+    except Exception as err:
+        pass
+
+    # Filter for single job targeted rerun if --job-url provided
+    if target_job_url:
+        target_jobs = [
+            j for j in jobs 
+            if (j.get("ReferenceURL") == target_job_url or j.get("ReferenceUrl") == target_job_url or j.get("url") == target_job_url or j.get("JobId") == target_job_url)
+        ]
+        if target_jobs:
+            jobs = target_jobs
+            print(f"Targeted rerun for single job: {target_job_url}")
+        else:
+            print(f"Warning: Specified job URL '{target_job_url}' not found in frontend_jobs.json. Searching by fallback match...")
+            jobs = [j for j in jobs if target_job_url in (j.get("ReferenceURL") or j.get("url") or "")]
+            
+    total_jobs = len(jobs)
+    print(f"Loaded {total_jobs} job listing(s) for evaluation (workers={max_workers}).")
+    
+    results = []
+    print("\nStarting evaluation and document tailoring for job listings...")
+    print("=" * 70)
+    
+    # Execute job processing in parallel
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = {
+            executor.submit(
+                process_single_job,
+                job, i, total_jobs, cv_text, profile_config, llm_model, custom_instructions, min_score, email_config, auto_apply, jobs_path, force_rerun
+            ): job for i, job in enumerate(jobs)
+        }
+        
+        for future in as_completed(futures):
+            try:
+                res = future.result()
+                if res:
+                    results.append(res)
+            except Exception as e:
+                print(f"Worker exception: {e}", file=sys.stderr)
+        
     print("\n" + "=" * 70)
     print("                      EVALUATION & PROCESSING SUMMARY")
     print("=" * 70)
@@ -605,7 +686,7 @@ def main():
     print("                  RECOMMENDED MATCHES (SCORE > 6)")
     print("=" * 70)
     
-    matches = [r for r in results if r["score"] > 6]
+    matches = [r for r in results if r.get("score", 0) > 6]
     if matches:
         for r in matches:
             print(f"* {r['title']} at {r['company']} ({r['location']})")

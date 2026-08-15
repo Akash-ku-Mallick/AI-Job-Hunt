@@ -25,11 +25,15 @@ export async function POST(request: Request) {
     // Read autoApply, clearData, and sources from request body
     let autoApply = false;
     let clearData = false;
+    let workers = 3;
     let sources: string[] = ['linkedin']; // default
     try {
       const body = await request.json();
       autoApply = body.autoApply === true;
       clearData = body.clearData === true;
+      if (typeof body.workers === 'number' && body.workers > 0) {
+        workers = body.workers;
+      }
       if (Array.isArray(body.sources) && body.sources.length > 0) {
         sources = body.sources;
       }
@@ -57,7 +61,7 @@ export async function POST(request: Request) {
     }
 
     // Spawn the python process
-    const args = ['-u', 'main.py'];
+    const args = ['-u', 'main.py', '--workers', String(workers)];
     if (autoApply) {
       args.push('--auto-apply');
     }
