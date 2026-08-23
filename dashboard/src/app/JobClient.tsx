@@ -18,6 +18,7 @@ export interface Job {
   Status?: string;
   Score?: number;
   Error?: string;
+  sent_emails?: string[];
 }
 
 interface JobClientProps {
@@ -76,6 +77,7 @@ export default function JobClient({ initialJobs }: JobClientProps) {
 
   const handleSendEmail = async () => {
     if (!selectedJob) return;
+    const cleanEmail = recipientEmail.trim().toLowerCase();
     setIsSending(true);
     try {
       const response = await fetch("/api/email", {
@@ -86,11 +88,16 @@ export default function JobClient({ initialJobs }: JobClientProps) {
           company: selectedJob.company,
           contactEmail: recipientEmail,
           emailBody,
-          folderName: selectedJob.folderName
+          folderName: selectedJob.folderName,
+          referenceUrl: selectedJob.ReferenceURL
         })
       });
 
-      if (!response.ok) throw new Error("Failed to send email");
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to send email");
+      }
 
       // Update Google Sheet
       await fetch("/api/sheet", {
@@ -103,9 +110,14 @@ export default function JobClient({ initialJobs }: JobClientProps) {
         })
       });
 
+      // Local state update for immediate UI feedback
+      const updatedSent = Array.from(new Set([...(selectedJob.sent_emails || []), cleanEmail]));
+      setSelectedJob({ ...selectedJob, sent_emails: updatedSent });
+      setJobs(jobs.map(j => (j.ReferenceURL === selectedJob.ReferenceURL || (j.title === selectedJob.title && j.company === selectedJob.company)) ? { ...j, sent_emails: updatedSent } : j));
+
       toast.success("Application sent successfully!");
     } catch (err) {
-      toast.error("Error sending application: " + (err instanceof Error ? err.message : String(err)));
+      toast.error(err instanceof Error ? err.message : String(err));
     } finally {
       setIsSending(false);
     }
@@ -262,16 +274,51 @@ export default function JobClient({ initialJobs }: JobClientProps) {
                 />
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold uppercase tracking-wider text-slate-400">Recipient HR Recruiter Email</label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold uppercase tracking-wider text-slate-400">Recipient HR Recruiter Email</label>
+                    {selectedJob.sent_emails && selectedJob.sent_emails.length > 0 && (
+                      <span className="text-[10px] text-emerald-400 font-mono">
+                        {selectedJob.sent_emails.length} contact(s) emailed
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="email"
                     value={recipientEmail}
                     onChange={(e) => setRecipientEmail(e.target.value)}
                     placeholder="e.g. hr@company.com or recruiter@company.com"
-                    className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-slate-100 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none shadow-inner"
+                    className={`w-full p-3 bg-slate-950 border rounded-xl text-slate-100 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none shadow-inner ${
+                      selectedJob.sent_emails?.includes(recipientEmail.trim().toLowerCase()) 
+                        ? 'border-amber-500/80 text-amber-200' 
+                        : 'border-slate-800'
+                    }`}
                   />
                   {!recipientEmail && (
                     <p className="text-amber-400 text-xs mt-1">Provide a verified HR email to send the outreach email.</p>
+                  )}
+
+                  {recipientEmail && selectedJob.sent_emails?.includes(recipientEmail.trim().toLowerCase()) && (
+                    <p className="text-amber-400 text-xs mt-1 font-medium flex items-center gap-1">
+                      ⚠️ Email already sent to <span className="font-mono underline">{recipientEmail}</span> for this position. Type a different email address to reach another contact.
+                    </p>
+                  )}
+
+                  {selectedJob.sent_emails && selectedJob.sent_emails.length > 0 && (
+                    <div className="pt-1">
+                      <p className="text-[10px] text-slate-500 font-semibold mb-1 uppercase tracking-wider">Emailed Contacts for this Job:</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {selectedJob.sent_emails.map((eAddr, eIdx) => (
+                          <span 
+                            key={eIdx}
+                            onClick={() => setRecipientEmail(eAddr)}
+                            className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-900/60 cursor-pointer inline-flex items-center gap-1"
+                            title="Click to load this email address"
+                          >
+                            ✓ {eAddr}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
                   )}
                 </div>
 

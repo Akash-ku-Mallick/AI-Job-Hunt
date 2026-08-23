@@ -10,12 +10,74 @@ interface EmailRequestBody {
   emailBody: string;
   subject?: string;
   folderName?: string;
+  referenceUrl?: string;
+  forceSend?: boolean;
 }
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { jobTitle = "Software / Engineering Role", company = "Company", contactEmail, emailBody, subject, folderName = "" } = body as EmailRequestBody;
+    const { 
+      jobTitle = "Software / Engineering Role", 
+      company = "Company", 
+      contactEmail, 
+      emailBody, 
+      subject, 
+      folderName = "", 
+      referenceUrl = "",
+      forceSend = false 
+    } = body as EmailRequestBody;
+
+    if (!contactEmail || !contactEmail.trim()) {
+      return NextResponse.json({ error: "Recipient contact email is required." }, { status: 400 });
+    }
+
+    const emailClean = contactEmail.trim().toLowerCase();
+    const jobsFilePath = path.join(process.cwd(), '..', 'frontend_jobs.json');
+
+    // Duplicate email check
+    if (!forceSend) {
+      // 1. Check MongoDB
+      try {
+        const { getDb } = await import('@/app/lib/db');
+        const db = await getDb();
+        if (db) {
+          const existingJob = await db.collection('jobs').findOne({
+            $or: [
+              { ReferenceURL: referenceUrl },
+              { url: referenceUrl },
+              { Title: jobTitle, Company: company }
+            ],
+            sent_emails: emailClean
+          });
+          if (existingJob) {
+            return NextResponse.json({ 
+              error: `An email has already been sent to ${contactEmail} for this position (${jobTitle} at ${company}).`, 
+              alreadySent: true 
+            }, { status: 400 });
+          }
+        }
+      } catch (dbCheckErr) {
+        console.warn("MongoDB pre-send check failed:", dbCheckErr);
+      }
+
+      // 2. Check frontend_jobs.json fallback
+      if (fs.existsSync(jobsFilePath)) {
+        try {
+          const jobsData = JSON.parse(fs.readFileSync(jobsFilePath, 'utf8'));
+          const targetJob = jobsData.find((j: any) => 
+            (referenceUrl && (j.ReferenceURL === referenceUrl || j.url === referenceUrl)) ||
+            (j.Title === jobTitle && j.Company === company)
+          );
+          if (targetJob && Array.isArray(targetJob.sent_emails) && targetJob.sent_emails.includes(emailClean)) {
+            return NextResponse.json({ 
+              error: `An email has already been sent to ${contactEmail} for this position (${jobTitle} at ${company}).`, 
+              alreadySent: true 
+            }, { status: 400 });
+          }
+        } catch (e) {}
+      }
+    }
 
     const configFilePath = path.join(process.cwd(), '..', 'email_config.json');
     if (!fs.existsSync(configFilePath)) {
@@ -128,13 +190,41 @@ export async function POST(request: Request) {
           }
         );
 
-        // 2. Update jobs if company matches
-        if (company && company !== 'Company') {
-          const normCompany = company.replace(/[\(\)\,\.\-\_]/g, ' ').replace(/\b(pvt|ltd|limited|inc|llc|corp|corporation|private|group|services|solutions)\b/gi, '').replace(/\s+/g, ' ').trim().toLowerCase();
-          await db.collection('jobs').updateMany(
-            { normalized_company: normCompany },
-            { $set: { lastOutreachDate: dateStr, status: "Outreach Sent" } }
-          );
+        // 2. Update jobs with sent_emails array in MongoDB
+        await db.collection('jobs').updateMany(
+          {
+            $or: [
+              { ReferenceURL: referenceUrl },
+              { url: referenceUrl },
+              { Title: jobTitle, Company: company }
+            ]
+          },
+          { 
+            $addToSet: { sent_emails: emailClean },
+            $set: { lastOutreachDate: dateStr, status: "Outreach Sent" } 
+          }
+        );
+
+        // 3. Update frontend_jobs.json
+        if (fs.existsSync(jobsFilePath)) {
+          try {
+            const jobsData = JSON.parse(fs.readFileSync(jobsFilePath, 'utf8'));
+            let updated = false;
+            for (const j of jobsData) {
+              if ((referenceUrl && (j.ReferenceURL === referenceUrl || j.url === referenceUrl)) || (j.Title === jobTitle && j.Company === company)) {
+                if (!Array.isArray(j.sent_emails)) j.sent_emails = [];
+                if (!j.sent_emails.includes(emailClean)) {
+                  j.sent_emails.push(emailClean);
+                  updated = true;
+                }
+              }
+            }
+            if (updated) {
+              fs.writeFileSync(jobsFilePath, JSON.stringify(jobsData, null, 2), 'utf8');
+            }
+          } catch (jsonErr) {
+            console.error("Error updating frontend_jobs.json sent_emails:", jsonErr);
+          }
         }
 
         // 3. Log into activity_logs

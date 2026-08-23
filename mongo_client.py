@@ -118,6 +118,82 @@ def update_job_status(ref_url, status, score=None, error=None, extra_data=None):
         print(f"Error updating job status in MongoDB: {e}")
         return False
 
+def record_sent_email(ref_url, email_address, jobs_file_path="frontend_jobs.json"):
+    """Records a sent email address for a specific job in MongoDB and frontend_jobs.json to prevent duplicate sends."""
+    if not ref_url or not email_address:
+        return False
+    email_clean = email_address.strip().lower()
+    
+    # 1. Update MongoDB
+    db = get_db()
+    if db is not None:
+        try:
+            jobs_coll = db["jobs"]
+            jobs_coll.update_one(
+                {"$or": [{"ReferenceURL": ref_url}, {"url": ref_url}, {"JobId": ref_url}]},
+                {"$addToSet": {"sent_emails": email_clean}, "$set": {"lastOutreachDate": datetime.utcnow()}}
+            )
+        except Exception as e:
+            print(f"Error recording sent email in MongoDB: {e}")
+            
+    # 2. Update frontend_jobs.json
+    if os.path.exists(jobs_file_path):
+        try:
+            with open(jobs_file_path, 'r', encoding='utf-8') as f:
+                jobs = json.load(f)
+            for j in jobs:
+                j_url = j.get("ReferenceURL") or j.get("ReferenceUrl") or j.get("url") or j.get("JobId")
+                if j_url == ref_url or j.get("JobId") == ref_url:
+                    sent_list = j.get("sent_emails", [])
+                    if not isinstance(sent_list, list):
+                        sent_list = []
+                    if email_clean not in [e.lower() for e in sent_list]:
+                        sent_list.append(email_clean)
+                    j["sent_emails"] = sent_list
+                    break
+            with open(jobs_file_path, 'w', encoding='utf-8') as f:
+                json.dump(jobs, f, indent=2, ensure_ascii=False)
+        except Exception as e:
+            print(f"Error recording sent email in {jobs_file_path}: {e}")
+            
+    return True
+
+def is_email_already_sent(ref_url, email_address, jobs_file_path="frontend_jobs.json"):
+    """Checks if an email has already been sent to email_address for a specific job."""
+    if not ref_url or not email_address:
+        return False
+    email_clean = email_address.strip().lower()
+    
+    # Check MongoDB first
+    db = get_db()
+    if db is not None:
+        try:
+            jobs_coll = db["jobs"]
+            doc = jobs_coll.find_one({
+                "$or": [{"ReferenceURL": ref_url}, {"url": ref_url}, {"JobId": ref_url}],
+                "sent_emails": email_clean
+            })
+            if doc:
+                return True
+        except Exception:
+            pass
+            
+    # Fallback check in frontend_jobs.json
+    if os.path.exists(jobs_file_path):
+        try:
+            with open(jobs_file_path, 'r', encoding='utf-8') as f:
+                jobs = json.load(f)
+            for j in jobs:
+                j_url = j.get("ReferenceURL") or j.get("ReferenceUrl") or j.get("url") or j.get("JobId")
+                if j_url == ref_url or j.get("JobId") == ref_url:
+                    sent_list = j.get("sent_emails", [])
+                    if isinstance(sent_list, list) and email_clean in [e.lower() for e in sent_list]:
+                        return True
+        except Exception:
+            pass
+            
+    return False
+
 def upsert_hr_contacts(contacts_list):
     """Upserts HR contacts into hr_contacts collection without dropping any valid record."""
     db = get_db()

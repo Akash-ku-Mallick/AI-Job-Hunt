@@ -54,7 +54,8 @@ export default async function Home() {
       ReferenceURL: job.ReferenceURL || '',
       Status: job.Status || (coverLetterText ? 'Completed' : 'Pending'),
       Score: typeof job.Score === 'number' ? job.Score : 0,
-      Error: job.Error || ''
+      Error: job.Error || '',
+      sent_emails: Array.isArray(job.sent_emails) ? job.sent_emails : []
     };
   });
 
