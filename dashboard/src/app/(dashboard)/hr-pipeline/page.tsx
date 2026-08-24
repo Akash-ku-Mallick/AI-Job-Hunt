@@ -2,18 +2,18 @@
 
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { 
-  Upload, 
-  Play, 
-  Download, 
-  Database, 
-  Search, 
-  Briefcase, 
-  UserCheck, 
-  ExternalLink, 
-  Mail, 
-  Building2, 
-  CheckCircle2, 
+import {
+  Upload,
+  Play,
+  Download,
+  Database,
+  Search,
+  Briefcase,
+  UserCheck,
+  ExternalLink,
+  Mail,
+  Building2,
+  CheckCircle2,
   AlertCircle,
   RefreshCw,
   Sparkles,
@@ -26,7 +26,7 @@ import {
   ShieldAlert,
   Trash2
 } from "lucide-react";
-import toast from "react-hot-toast";
+import { toast } from "react-hot-toast";
 
 import {
   Table,
@@ -73,6 +73,9 @@ export default function HRPipelinePage() {
   const [newRecruiterEmail, setNewRecruiterEmail] = useState("");
   const [isScrapingRecruiter, setIsScrapingRecruiter] = useState(false);
 
+  // Email Template State
+  const [emailTemplate, setEmailTemplate] = useState<{ subject: string; body: string } | null>(null);
+
   // Custom Confirmation Modal States
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
   const [confirmModalTitle, setConfirmModalTitle] = useState("");
@@ -86,7 +89,20 @@ export default function HRPipelinePage() {
   useEffect(() => {
     fetchContacts(1, pageSize, searchTerm);
     fetchRelations();
+    fetchEmailTemplate();
   }, []);
+
+  const fetchEmailTemplate = async () => {
+    try {
+      const res = await fetch("/api/email-config");
+      const data = await res.json();
+      if (res.ok && data.template) {
+        setEmailTemplate(data.template);
+      }
+    } catch (err) {
+      console.error("Error loading email template:", err);
+    }
+  };
 
   const fetchContacts = async (page = currentPage, limit = pageSize, search = searchTerm) => {
     try {
@@ -178,14 +194,14 @@ export default function HRPipelinePage() {
     const headers = Object.keys(contacts[0]).filter(k => k !== "_id" && k !== "normalized_company");
     const csvRows = [
       headers.join(","),
-      ...contacts.map(row => 
+      ...contacts.map(row =>
         headers.map(field => {
           const val = row[field] || "";
           return `"${String(val).replace(/"/g, '""')}"`;
         }).join(",")
       )
     ];
-    
+
     const blob = new Blob([csvRows.join("\n")], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -309,10 +325,10 @@ export default function HRPipelinePage() {
       toast.error("LinkedIn URL is required!");
       return;
     }
-    
+
     setIsScrapingRecruiter(true);
     const companyName = targetJobForRecruiter?.Company || "";
-    
+
     try {
       const res = await fetch("/api/contacts/manual", {
         method: "POST",
@@ -324,7 +340,7 @@ export default function HRPipelinePage() {
         })
       });
       const data = await res.json();
-      
+
       if (res.ok && data.success) {
         if (data.warning) {
           toast.success("Recruiter added with default placeholders (Scrape failed: " + data.warning + ")");
@@ -344,32 +360,32 @@ export default function HRPipelinePage() {
     }
   };
 
-function sanitizeCompanyName(name: string): string {
-  if (!name) return '';
-  let clean = name.trim();
-  // Strip off noise phrases starting with keywords like "with experience", "specializing in", etc.
-  clean = clean.split(/\s+(?:with|specializing|specialist|experienced|hiring|focusing|having|expert|talent|operations)\s+/i)[0];
-  clean = clean.split(/\s*[\-\|\:\;]\s*/)[0];
-  clean = clean.replace(/\b(Hiring|Recruitment|Gurugram|Delhi|India|Haryana|Noida|Bengaluru|Bangalore|Mumbai)\b.*/gi, '').trim();
-  clean = clean.replace(/[\.\s\:\,\-]+$/, '').trim();
-  if (clean.length > 50) {
-    clean = clean.substring(0, 50).trim();
+  function sanitizeCompanyName(name: string): string {
+    if (!name) return '';
+    let clean = name.trim();
+    // Strip off noise phrases starting with keywords like "with experience", "specializing in", etc.
+    clean = clean.split(/\s+(?:with|specializing|specialist|experienced|hiring|focusing|having|expert|talent|operations)\s+/i)[0];
+    clean = clean.split(/\s*[\-\|\:\;]\s*/)[0];
+    clean = clean.replace(/\b(Hiring|Recruitment|Gurugram|Delhi|India|Haryana|Noida|Bengaluru|Bangalore|Mumbai)\b.*/gi, '').trim();
+    clean = clean.replace(/[\.\s\:\,\-]+$/, '').trim();
+    if (clean.length > 50) {
+      clean = clean.substring(0, 50).trim();
+    }
+    return clean;
   }
-  return clean;
-}
 
-function sanitizeJobTitle(title: string): string {
-  if (!title) return 'Full Stack Web Developer';
-  let clean = title.trim();
-  clean = clean.replace(/^\d+\+?\s*years?\s*(?:of)?\s*(?:experience\s*)?(?:in|with)?\s*/i, '');
-  clean = clean.split(/\s+(?:with|specializing|at|for|in)\s+/i)[0];
-  clean = clean.split(/\s*[\-\|\:\;]\s*/)[0];
-  clean = clean.replace(/[\.\s\:\,\-]+$/, '').trim();
-  if (!clean || clean.length > 50) {
-    clean = clean.substring(0, 50).trim();
+  function sanitizeJobTitle(title: string): string {
+    if (!title) return 'Full Stack Web Developer';
+    let clean = title.trim();
+    clean = clean.replace(/^\d+\+?\s*years?\s*(?:of)?\s*(?:experience\s*)?(?:in|with)?\s*/i, '');
+    clean = clean.split(/\s+(?:with|specializing|at|for|in)\s+/i)[0];
+    clean = clean.split(/\s*[\-\|\:\;]\s*/)[0];
+    clean = clean.replace(/[\.\s\:\,\-]+$/, '').trim();
+    if (!clean || clean.length > 50) {
+      clean = clean.substring(0, 50).trim();
+    }
+    return clean || 'Full Stack Web Developer';
   }
-  return clean || 'Full Stack Web Developer';
-}
 
   const openEmailModal = (contact: any, job?: any) => {
     setModalContact(contact);
@@ -384,16 +400,19 @@ function sanitizeJobTitle(title: string): string {
     const rawTitle = job?.Title || contact.job_title || "Full Stack Web Developer";
     const title = sanitizeJobTitle(rawTitle);
 
-    const initialSubject = `Application & Outreach for ${title} - Akash Kumar Mallick`;
-    const initialBody = `Hi ${firstName},
+    const jobRoleSentence = job?.Title ? `, specifically regarding the ${job.Title} role` : "";
+
+    // Load template from config or fallback to original default template
+    const tplSubject = emailTemplate?.subject || "Application & Outreach for {title} - Akash Kumar Mallick";
+    const tplBody = emailTemplate?.body || `Hi {firstName},
 
 I hope this message finds you well.
 
-I am reaching out regarding career opportunities at ${company}${job?.Title ? `, specifically regarding the ${job.Title} role` : ""}.
+I am reaching out regarding career opportunities at {company}{jobRoleSentence}.
 
 With strong experience in Full Stack Web Development (React, Next.js, Node.js, Python, & AI-assisted applications), I specialize in building robust, performant web platforms.
 
-I have attached my resume for your review. I would welcome the opportunity to briefly connect and share how my technical background aligns with your hiring goals at ${company}.
+I have attached my resume for your review. I would welcome the opportunity to briefly connect and share how my technical background aligns with your hiring goals at {company}.
 
 Looking forward to speaking with you!
 
@@ -401,6 +420,18 @@ Best regards,
 Akash Kumar Mallick
 Full Stack Developer & AI Engineer
 Email: akashkumarmallick.webdev@gmail.com`;
+
+    // Dynamic variable replacements
+    const replaceAll = (text: string) => {
+      return text
+        .replace(/{firstName}/g, firstName)
+        .replace(/{company}/g, company)
+        .replace(/{title}/g, title)
+        .replace(/{jobRoleSentence}/g, jobRoleSentence);
+    };
+
+    const initialSubject = replaceAll(tplSubject);
+    const initialBody = replaceAll(tplBody);
 
     setModalSubject(initialSubject);
     setModalBody(initialBody);
@@ -470,7 +501,7 @@ Email: akashkumarmallick.webdev@gmail.com`;
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 p-6">
       <div className="max-w-7xl mx-auto space-y-6">
-        
+
         {/* Top Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-6">
           <div>
@@ -482,20 +513,19 @@ Email: akashkumarmallick.webdev@gmail.com`;
               Process raw HR CSV exports (e.g. Gurugram.csv), extract company metadata, generate emails, & relate with scraped jobs in MongoDB.
             </p>
           </div>
-          
+
           <div className="flex items-center gap-3">
-            <Link 
+            <Link
               href="/hr-pipeline/blocked-source"
               className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-bold bg-slate-850 hover:bg-slate-800 text-rose-450 border border-rose-950/80 hover:border-rose-900/80 active:scale-95 transition-all cursor-pointer shadow-sm shadow-rose-950/20"
             >
               <ShieldAlert size={14} />
               Manage Blacklist
             </Link>
-            <span className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold ${
-              dbConnected 
-                ? "bg-emerald-950/80 text-emerald-400 border border-emerald-800" 
+            <span className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold ${dbConnected
+                ? "bg-emerald-950/80 text-emerald-400 border border-emerald-800"
                 : "bg-amber-950/80 text-amber-400 border border-amber-800"
-            }`}>
+              }`}>
               <Database size={14} />
               {dbConnected ? "MongoDB Connected (job_hunt_db)" : "MongoDB Disconnected (Fallback Mode)"}
             </span>
@@ -548,20 +578,20 @@ Email: akashkumarmallick.webdev@gmail.com`;
         {/* Pipeline Control Box */}
         <div className="bg-slate-800/40 border border-slate-700/70 rounded-2xl p-6 backdrop-blur-sm">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-center">
-            
+
             {/* CSV File Upload Dropzone */}
-            <div 
+            <div
               onDragOver={(e) => e.preventDefault()}
               onDrop={handleDrop}
               onClick={() => fileInputRef.current?.click()}
               className="border-2 border-dashed border-slate-600 hover:border-indigo-500/80 transition-colors rounded-xl p-6 flex flex-col items-center justify-center text-center cursor-pointer bg-slate-900/40 hover:bg-slate-900/80"
             >
-              <input 
-                type="file" 
-                ref={fileInputRef} 
-                onChange={handleFileChange} 
-                accept=".csv" 
-                className="hidden" 
+              <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handleFileChange}
+                accept=".csv"
+                className="hidden"
               />
               <Upload className="w-8 h-8 text-indigo-400 mb-2" />
               <p className="text-sm font-semibold text-white">
@@ -595,11 +625,10 @@ Email: akashkumarmallick.webdev@gmail.com`;
               </div>
 
               {statusMessage && (
-                <div className={`p-3 rounded-lg text-xs font-mono flex items-center gap-2 ${
-                  statusMessage.includes("Error") || statusMessage.includes("failed") 
-                    ? "bg-red-950/60 text-red-300 border border-red-800" 
+                <div className={`p-3 rounded-lg text-xs font-mono flex items-center gap-2 ${statusMessage.includes("Error") || statusMessage.includes("failed")
+                    ? "bg-red-950/60 text-red-300 border border-red-800"
                     : "bg-indigo-950/60 text-indigo-300 border border-indigo-800"
-                }`}>
+                  }`}>
                   {statusMessage.includes("Error") ? <AlertCircle size={14} /> : <CheckCircle2 size={14} />}
                   {statusMessage}
                 </div>
@@ -613,22 +642,20 @@ Email: akashkumarmallick.webdev@gmail.com`;
           <div className="flex gap-2 bg-slate-800/80 p-1.5 rounded-xl border border-slate-700/60">
             <button
               onClick={() => setActiveTab("contacts")}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-                activeTab === "contacts" 
-                  ? "bg-indigo-600 text-white shadow" 
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${activeTab === "contacts"
+                  ? "bg-indigo-600 text-white shadow"
                   : "text-slate-400 hover:text-white"
-              }`}
+                }`}
             >
               <UserCheck size={16} />
               Enriched HR Prospects ({totalContacts || contacts.length})
             </button>
             <button
               onClick={() => setActiveTab("relations")}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-                activeTab === "relations" 
-                  ? "bg-indigo-600 text-white shadow" 
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${activeTab === "relations"
+                  ? "bg-indigo-600 text-white shadow"
                   : "text-slate-400 hover:text-white"
-              }`}
+                }`}
             >
               <Briefcase size={16} />
               Scraped Jobs ↔ HR Relations ({relations.length})
@@ -683,9 +710,9 @@ Email: akashkumarmallick.webdev@gmail.com`;
                     </TableCell>
                     <TableCell>
                       {c.company_website ? (
-                        <a 
-                          href={c.company_website.startsWith("http") ? c.company_website : `https://${c.company_website}`} 
-                          target="_blank" 
+                        <a
+                          href={c.company_website.startsWith("http") ? c.company_website : `https://${c.company_website}`}
+                          target="_blank"
                           rel="noreferrer"
                           className="text-indigo-400 hover:underline inline-flex items-center gap-1 text-xs font-mono"
                         >
@@ -703,13 +730,12 @@ Email: akashkumarmallick.webdev@gmail.com`;
                             <Mail size={12} />
                             {c.proEmail || c.linkedinEmail}
                           </span>
-                          <span className={`text-[10px] w-fit px-1.5 py-0.5 rounded font-mono font-bold border ${
-                            c.verificationStatus === "deliverable"
+                          <span className={`text-[10px] w-fit px-1.5 py-0.5 rounded font-mono font-bold border ${c.verificationStatus === "deliverable"
                               ? "bg-emerald-950/80 text-emerald-300 border-emerald-800"
                               : c.isCatchAll || c.verificationStatus === "catch_all"
-                              ? "bg-amber-950/80 text-amber-300 border-amber-800"
-                              : "bg-slate-800 text-slate-300 border-slate-700"
-                          }`}>
+                                ? "bg-amber-950/80 text-amber-300 border-amber-800"
+                                : "bg-slate-800 text-slate-300 border-slate-700"
+                            }`}>
                             {c.verificationStatus === "deliverable" ? "SMTP Verified" : c.isCatchAll || c.verificationStatus === "catch_all" ? "Catch-All" : "Predicted"} ({c.emailConfidence !== undefined ? c.emailConfidence : 75}%)
                           </span>
                         </div>
@@ -723,15 +749,15 @@ Email: akashkumarmallick.webdev@gmail.com`;
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-2">
                         {c.emailSent === "Yes" ? (
-                          <span className="text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800 px-2 py-0.5 rounded-full font-semibold inline-flex items-center gap-1">
+                          <span className="text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800 px-2 py-0.5 rounded-full font-semibold inline-flex items-center gap-1 min-w-30">
                             <CheckCircle2 size={10} />
                             Sent {c.lastEmailSentDate ? `(${c.lastEmailSentDate})` : ''}
                           </span>
                         ) : (
                           c.linkedinUrl && (
-                            <a 
-                              href={c.linkedinUrl} 
-                              target="_blank" 
+                            <a
+                              href={c.linkedinUrl}
+                              target="_blank"
                               rel="noreferrer"
                               className="text-blue-400 hover:underline inline-flex items-center gap-1 text-xs"
                             >
@@ -743,11 +769,10 @@ Email: akashkumarmallick.webdev@gmail.com`;
                         {(c.proEmail || c.linkedinEmail) && (
                           <button
                             onClick={() => openEmailModal(c)}
-                            className={`text-xs px-2.5 py-1 rounded-lg font-medium inline-flex items-center gap-1 shadow-sm transition-all ${
-                              c.emailSent === "Yes"
+                            className={`text-xs px-2.5 py-1 rounded-lg font-medium inline-flex items-center gap-1 shadow-sm transition-all ${c.emailSent === "Yes"
                                 ? "bg-slate-700 hover:bg-slate-600 text-slate-200"
                                 : "bg-emerald-600 hover:bg-emerald-500 text-white"
-                            }`}
+                              }`}
                           >
                             <Mail size={12} />
                             {c.emailSent === "Yes" ? "Resend" : "Email HR"}
@@ -788,7 +813,7 @@ Email: akashkumarmallick.webdev@gmail.com`;
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold uppercase tracking-wider text-indigo-400">Scraped Job</span>
-                      
+
                       {/* Dynamic Job Status Tags */}
                       {rel.hrContacts && rel.hrContacts.some((h: any) => h.emailSent === "Yes") ? (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-950 text-emerald-300 border border-emerald-800 inline-flex items-center gap-1">
@@ -823,11 +848,10 @@ Email: akashkumarmallick.webdev@gmail.com`;
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <span className={`px-3 py-1 rounded-full text-xs font-semibold ${
-                      rel.matchedCount > 0 
-                        ? "bg-emerald-950/85 text-emerald-400 border border-emerald-800/85" 
+                    <span className={`px-3 py-1 rounded-full text-xs font-semibold ${rel.matchedCount > 0
+                        ? "bg-emerald-950/85 text-emerald-400 border border-emerald-800/85"
                         : "bg-slate-700/60 text-slate-400 border border-slate-600/80"
-                    }`}>
+                      }`}>
                       {rel.matchedCount} Matching HR Recruiters
                     </span>
 
@@ -850,9 +874,9 @@ Email: akashkumarmallick.webdev@gmail.com`;
                     </button>
 
                     {rel.job?.ReferenceURL && (
-                      <a 
-                        href={rel.job.ReferenceURL} 
-                        target="_blank" 
+                      <a
+                        href={rel.job.ReferenceURL}
+                        target="_blank"
                         rel="noreferrer"
                         className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                       >
@@ -897,9 +921,9 @@ Email: akashkumarmallick.webdev@gmail.com`;
 
                         <div className="mt-3 pt-2 border-t border-slate-800 flex items-center justify-between">
                           {hr.linkedinUrl ? (
-                            <a 
-                              href={hr.linkedinUrl} 
-                              target="_blank" 
+                            <a
+                              href={hr.linkedinUrl}
+                              target="_blank"
                               rel="noreferrer"
                               className="text-xs text-blue-400 hover:underline inline-flex items-center gap-1"
                             >
@@ -907,9 +931,9 @@ Email: akashkumarmallick.webdev@gmail.com`;
                               <ExternalLink size={10} />
                             </a>
                           ) : <span />}
-                          
+
                           {(hr.proEmail || hr.linkedinEmail) && (
-                            <button 
+                            <button
                               onClick={() => openEmailModal(hr, rel.job)}
                               className="text-xs bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-1 rounded-md font-medium flex items-center gap-1 shadow-sm transition-all"
                             >
@@ -946,7 +970,7 @@ Email: akashkumarmallick.webdev@gmail.com`;
       {emailModalOpen && modalContact && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn">
           <div className="bg-slate-900 border border-slate-700/80 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-5 relative text-slate-100">
-            
+
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-800 pb-4">
               <div className="flex items-center gap-3">
@@ -961,7 +985,7 @@ Email: akashkumarmallick.webdev@gmail.com`;
                 </div>
               </div>
 
-              <button 
+              <button
                 onClick={() => setEmailModalOpen(false)}
                 className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors"
               >
@@ -979,7 +1003,7 @@ Email: akashkumarmallick.webdev@gmail.com`;
                 </div>
                 <div className="flex items-center gap-2 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 focus-within:border-indigo-500 transition-colors">
                   <span className="font-mono text-emerald-400 text-xs font-bold shrink-0">To:</span>
-                  <input 
+                  <input
                     type="text"
                     value={modalRecipientEmail}
                     onChange={(e) => setModalRecipientEmail(e.target.value)}
@@ -992,7 +1016,7 @@ Email: akashkumarmallick.webdev@gmail.com`;
               {/* Subject */}
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-slate-400">Subject Line:</label>
-                <input 
+                <input
                   type="text"
                   value={modalSubject}
                   onChange={(e) => setModalSubject(e.target.value)}
@@ -1020,7 +1044,7 @@ Email: akashkumarmallick.webdev@gmail.com`;
                   <label className="text-xs font-semibold text-slate-400">Personalized Message Body:</label>
                   <span className="text-[10px] text-slate-500">{modalBody.length} chars</span>
                 </div>
-                <textarea 
+                <textarea
                   rows={8}
                   value={modalBody}
                   onChange={(e) => setModalBody(e.target.value)}
@@ -1030,11 +1054,10 @@ Email: akashkumarmallick.webdev@gmail.com`;
 
               {/* Result Banner */}
               {emailResult && (
-                <div className={`p-3 rounded-xl text-xs font-medium flex items-center gap-2 ${
-                  emailResult.success 
-                    ? "bg-emerald-950/80 text-emerald-300 border border-emerald-800" 
+                <div className={`p-3 rounded-xl text-xs font-medium flex items-center gap-2 ${emailResult.success
+                    ? "bg-emerald-950/80 text-emerald-300 border border-emerald-800"
                     : "bg-red-950/80 text-red-300 border border-red-800"
-                }`}>
+                  }`}>
                   {emailResult.success ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
                   {emailResult.message}
                 </div>
@@ -1068,14 +1091,14 @@ Email: akashkumarmallick.webdev@gmail.com`;
       {addRecruiterModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
           <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-md p-6 shadow-2xl space-y-6 animate-in zoom-in-95 duration-200">
-            
+
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-800 pb-4">
               <div>
                 <h3 className="text-base font-bold text-white tracking-wide">Add Recruiter Manually</h3>
                 <p className="text-xs text-slate-400">Scrape details and link profile to {targetJobForRecruiter?.Company}</p>
               </div>
-              <button 
+              <button
                 onClick={() => setAddRecruiterModalOpen(false)}
                 disabled={isScrapingRecruiter}
                 className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors disabled:opacity-50 cursor-pointer"
@@ -1088,10 +1111,10 @@ Email: akashkumarmallick.webdev@gmail.com`;
             <form onSubmit={handleAddRecruiterSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Company</label>
-                <input 
-                  type="text" 
-                  value={targetJobForRecruiter?.Company || ""} 
-                  disabled 
+                <input
+                  type="text"
+                  value={targetJobForRecruiter?.Company || ""}
+                  disabled
                   className="w-full bg-slate-950/60 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-400 font-sans focus:outline-none"
                 />
               </div>
@@ -1100,8 +1123,8 @@ Email: akashkumarmallick.webdev@gmail.com`;
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
                   LinkedIn Profile URL <span className="text-rose-500">*</span>
                 </label>
-                <input 
-                  type="url" 
+                <input
+                  type="url"
                   required
                   placeholder="https://www.linkedin.com/in/recruiter-profile/"
                   value={newRecruiterLinkedinUrl}
@@ -1115,8 +1138,8 @@ Email: akashkumarmallick.webdev@gmail.com`;
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
                   Email Address <span className="text-slate-500">(Optional)</span>
                 </label>
-                <input 
-                  type="email" 
+                <input
+                  type="email"
                   placeholder="recruiter@company.com"
                   value={newRecruiterEmail}
                   onChange={(e) => setNewRecruiterEmail(e.target.value)}
@@ -1167,16 +1190,15 @@ Email: akashkumarmallick.webdev@gmail.com`;
       {confirmModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
           <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-sm p-6 shadow-2xl space-y-6 animate-in zoom-in-95 duration-200">
-            
+
             {/* Modal Icon and Header */}
             <div className="flex flex-col items-center text-center space-y-3">
-              <div className={`p-3 rounded-full border ${
-                confirmModalType === "danger" 
-                  ? "bg-rose-950/50 text-rose-400 border-rose-800/60" 
+              <div className={`p-3 rounded-full border ${confirmModalType === "danger"
+                  ? "bg-rose-950/50 text-rose-400 border-rose-800/60"
                   : confirmModalType === "warning"
-                  ? "bg-amber-950/50 text-amber-400 border-amber-800/60"
-                  : "bg-indigo-950/50 text-indigo-400 border-indigo-800/60"
-              }`}>
+                    ? "bg-amber-950/50 text-amber-400 border-amber-800/60"
+                    : "bg-indigo-950/50 text-indigo-400 border-indigo-800/60"
+                }`}>
                 {confirmModalType === "danger" ? (
                   <ShieldAlert size={28} />
                 ) : confirmModalType === "warning" ? (
@@ -1202,13 +1224,12 @@ Email: akashkumarmallick.webdev@gmail.com`;
               <button
                 type="button"
                 onClick={handleConfirmSubmit}
-                className={`w-full px-4 py-2.5 rounded-xl text-xs font-semibold text-white shadow-lg transition-all active:scale-95 cursor-pointer ${
-                  confirmModalType === "danger"
+                className={`w-full px-4 py-2.5 rounded-xl text-xs font-semibold text-white shadow-lg transition-all active:scale-95 cursor-pointer ${confirmModalType === "danger"
                     ? "bg-rose-600 hover:bg-rose-500 shadow-rose-600/20"
                     : confirmModalType === "warning"
-                    ? "bg-amber-600 hover:bg-amber-500 shadow-amber-600/20"
-                    : "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/20"
-                }`}
+                      ? "bg-amber-600 hover:bg-amber-500 shadow-amber-600/20"
+                      : "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/20"
+                  }`}
               >
                 Confirm
               </button>

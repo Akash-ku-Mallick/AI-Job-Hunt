@@ -1,5 +1,6 @@
 import LinkedInConfigurator from '@/components/ui/LinkedInConfigurator';
 import IndeedConfigurator from '@/components/ui/IndeedConfigurator';
+import TemplateConfigurator from '@/components/ui/TemplateConfigurator';
 import OffersTracker from '@/components/ui/OffersTracker';
 import { Settings2, Sparkles } from 'lucide-react';
 
@@ -21,7 +22,7 @@ export default function ConfigsPage() {
                   <Sparkles className="w-5 h-5 text-indigo-400" />
                 </h1>
                 <p className="text-slate-400 text-xs sm:text-sm">
-                  Configure evaluation thresholds, AI model selection, target search keywords, and source-specific rules.
+                  Configure evaluation thresholds, AI model selection, target search keywords, and email outreach templates.
                 </p>
               </div>
             </div>
@@ -32,6 +33,8 @@ export default function ConfigsPage() {
           <LinkedInConfigurator />
           <IndeedConfigurator />
         </div>
+
+        <TemplateConfigurator />
 
         <OffersTracker />
 

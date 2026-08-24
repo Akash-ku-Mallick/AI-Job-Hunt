@@ -96,7 +96,7 @@ export default function ProfilePage() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-4 sm:p-6 lg:p-8 font-sans antialiased">
-      <div className="max-w-4xl mx-auto space-y-6">
+      <div className="max-w-full mx-auto space-y-6">
 
         {/* Material 3 App Header (Cyan Accent Theme) */}
         <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl backdrop-blur-md flex flex-col md:flex-row md:items-center justify-between gap-6">
