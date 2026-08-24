@@ -1,5 +1,6 @@
 import LinkedInConfigurator from '@/components/ui/LinkedInConfigurator';
 import IndeedConfigurator from '@/components/ui/IndeedConfigurator';
+import OffersTracker from '@/components/ui/OffersTracker';
 import { Settings2, Sparkles } from 'lucide-react';
 
 export default function ConfigsPage() {
@@ -31,6 +32,9 @@ export default function ConfigsPage() {
           <LinkedInConfigurator />
           <IndeedConfigurator />
         </div>
+
+        <OffersTracker />
+
 
       </div>
     </main>

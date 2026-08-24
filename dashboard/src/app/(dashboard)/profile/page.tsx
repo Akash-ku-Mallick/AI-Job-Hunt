@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { User, Mail, Phone, MapPin, RefreshCw, Save, Sparkles, UserCheck, ShieldCheck } from 'lucide-react';
 import EmailConfigurator from '@/components/ui/EmailConfigurator';
+import InboundConfigurator from '@/components/ui/InboundConfigurator';
 
 const Linkedin = ({ size = 20, className = "" }) => (
   <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`lucide lucide-linkedin ${className}`}>
@@ -260,6 +261,9 @@ export default function ProfilePage() {
 
         {/* Email Transporter Configurator */}
         <EmailConfigurator />
+
+        {/* Inbound Email Watcher Configurator */}
+        <InboundConfigurator />
 
       </div>
     </div>

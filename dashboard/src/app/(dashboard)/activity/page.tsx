@@ -33,6 +33,23 @@ function getActivityTags(act: any): { label: string; colorClass: string }[] {
     if (meta.company) {
       tags.push({ label: meta.company.toUpperCase(), colorClass: "bg-purple-950/90 text-purple-300 border-purple-800/90" });
     }
+  } else if (type === "EMAIL_RECEIVED") {
+    tags.push({ label: "REPLY_RECEIVED", colorClass: "bg-blue-950/90 text-blue-300 border-blue-800/90" });
+    if (meta.intent) {
+      const intentColors: Record<string, string> = {
+        "OFFER": "bg-emerald-950/90 text-emerald-300 border-emerald-800/90",
+        "INTERVIEW_INVITE": "bg-amber-950/90 text-amber-300 border-amber-800/90",
+        "REJECTION": "bg-rose-950/90 text-rose-300 border-rose-800/90",
+        "AUTO_REPLY": "bg-slate-800 text-slate-300 border-slate-700"
+      };
+      tags.push({ 
+        label: meta.intent.replace("_", " "), 
+        colorClass: intentColors[meta.intent] || "bg-indigo-950/90 text-indigo-300 border-indigo-800/90" 
+      });
+    }
+    if (meta.company) {
+      tags.push({ label: meta.company.toUpperCase(), colorClass: "bg-purple-950/90 text-purple-300 border-purple-800/90" });
+    }
   } else if (type === "HR_ENRICHED") {
     tags.push({ label: "HR_SCANNED", colorClass: "bg-indigo-950/90 text-indigo-300 border-indigo-800/90" });
     tags.push({ label: "CANARY_CHECKED", colorClass: "bg-blue-950/90 text-blue-300 border-blue-800/90" });
@@ -183,6 +200,7 @@ export default function ActivityCalendarPage() {
   let totalEmailsMonth = 0;
   let totalEnrichedMonth = 0;
   let totalJobsMonth = 0;
+  let totalRepliesMonth = 0;
   let activeDaysCount = 0;
 
   Object.entries(activitiesByDate).forEach(([dStr, list]) => {
@@ -190,11 +208,13 @@ export default function ActivityCalendarPage() {
       activeDaysCount++;
       list.forEach(act => {
         if (act.type === "EMAIL_SENT") totalEmailsMonth++;
+        if (act.type === "EMAIL_RECEIVED") totalRepliesMonth++;
         if (act.type === "HR_ENRICHED") totalEnrichedMonth++;
         if (act.type === "JOB_SCRAPED") totalJobsMonth++;
       });
     }
   });
+
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-4 sm:p-6 lg:p-8 font-sans antialiased selection:bg-indigo-500 selection:text-white">
@@ -327,7 +347,7 @@ export default function ActivityCalendarPage() {
         </div>
 
         {/* Material 3 Summary Stat Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
           <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-emerald-500/40 transition-all group">
             <div>
               <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Emails Sent</p>
@@ -335,6 +355,17 @@ export default function ActivityCalendarPage() {
               <p className="text-[10px] text-slate-500 mt-0.5">This month</p>
             </div>
             <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center group-hover:scale-110 transition-transform">
+              <Mail size={20} />
+            </div>
+          </div>
+
+          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-blue-500/40 transition-all group">
+            <div>
+              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Replies Received</p>
+              <h3 className="text-2xl font-black text-blue-400 mt-0.5">{totalRepliesMonth}</h3>
+              <p className="text-[10px] text-slate-500 mt-0.5">This month</p>
+            </div>
+            <div className="w-10 h-10 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center group-hover:scale-110 transition-transform">
               <Mail size={20} />
             </div>
           </div>
@@ -372,6 +403,7 @@ export default function ActivityCalendarPage() {
             </div>
           </div>
         </div>
+
 
         {hasSearched ? (
           <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 backdrop-blur-md shadow-2xl space-y-6">
@@ -416,11 +448,13 @@ export default function ActivityCalendarPage() {
                       <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold border ${
                         act.type === "EMAIL_SENT"
                           ? "bg-emerald-950 text-emerald-400 border border-emerald-800"
+                          : act.type === "EMAIL_RECEIVED"
+                          ? "bg-blue-950 text-blue-400 border border-blue-800"
                           : act.type === "HR_ENRICHED"
                           ? "bg-indigo-950 text-indigo-400 border border-indigo-800"
-                          : "bg-blue-950 text-blue-400 border border-blue-800"
+                          : "bg-slate-900 text-slate-400 border border-slate-700"
                       }`}>
-                        {act.type === "EMAIL_SENT" && <Mail size={10} />}
+                        {(act.type === "EMAIL_SENT" || act.type === "EMAIL_RECEIVED") && <Mail size={10} />}
                         {act.type === "HR_ENRICHED" && <UserCheck size={10} />}
                         {act.type === "JOB_SCRAPED" && <Briefcase size={10} />}
                         {act.type}
@@ -475,11 +509,15 @@ export default function ActivityCalendarPage() {
                   Email Sent to HR
                 </span>
                 <span className="inline-flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-blue-400 shadow-sm shadow-blue-500/50" />
+                  Reply Received
+                </span>
+                <span className="inline-flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-indigo-400 shadow-sm shadow-indigo-500/50" />
                   HR CSV Enriched
                 </span>
                 <span className="inline-flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-blue-400 shadow-sm shadow-blue-500/50" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-slate-500 shadow-sm shadow-slate-500/50" />
                   Job Scraped
                 </span>
               </div>
@@ -487,7 +525,7 @@ export default function ActivityCalendarPage() {
               {/* Filter Pills */}
               <div className="flex items-center gap-1.5 bg-slate-800/80 p-1 rounded-full border border-slate-700/60">
                 <Filter size={12} className="text-slate-400 ml-2" />
-                {["ALL", "EMAIL_SENT", "HR_ENRICHED", "JOB_SCRAPED"].map((type) => (
+                {["ALL", "EMAIL_SENT", "EMAIL_RECEIVED", "HR_ENRICHED", "JOB_SCRAPED"].map((type) => (
                   <button
                     key={type}
                     onClick={() => setFilterType(type)}
@@ -540,6 +578,7 @@ export default function ActivityCalendarPage() {
                   const isSelected = dateStr === selectedDateStr;
 
                   const emailsCount = dayActivities.filter(a => a.type === "EMAIL_SENT").length;
+                  const repliesCount = dayActivities.filter(a => a.type === "EMAIL_RECEIVED").length;
                   const enrichedCount = dayActivities.filter(a => a.type === "HR_ENRICHED").length;
                   const jobsCount = dayActivities.filter(a => a.type === "JOB_SCRAPED").length;
 
@@ -577,7 +616,13 @@ export default function ActivityCalendarPage() {
                         {emailsCount > 0 && (
                           <div className="flex items-center gap-1.5 bg-emerald-950/80 border border-emerald-800/80 text-emerald-300 px-2 py-0.5 rounded-lg text-[10px] font-medium truncate group-hover:border-emerald-600 transition-colors">
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-                            <span className="truncate">{emailsCount} Email{emailsCount > 1 ? 's' : ''}</span>
+                            <span className="truncate">{emailsCount} Sent</span>
+                          </div>
+                        )}
+                        {repliesCount > 0 && (
+                          <div className="flex items-center gap-1.5 bg-blue-950/80 border border-blue-800/80 text-blue-300 px-2 py-0.5 rounded-lg text-[10px] font-medium truncate group-hover:border-blue-600 transition-colors">
+                            <span className="w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0" />
+                            <span className="truncate">{repliesCount} Reply{repliesCount > 1 ? 'ies' : ''}</span>
                           </div>
                         )}
                         {enrichedCount > 0 && (
@@ -587,9 +632,9 @@ export default function ActivityCalendarPage() {
                           </div>
                         )}
                         {jobsCount > 0 && (
-                          <div className="flex items-center gap-1.5 bg-blue-950/80 border border-blue-800/80 text-blue-300 px-2 py-0.5 rounded-lg text-[10px] font-medium truncate group-hover:border-blue-600 transition-colors">
-                            <span className="w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0" />
-                            <span className="truncate">{jobsCount} Jobs</span>
+                          <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-800 text-slate-300 px-2 py-0.5 rounded-lg text-[10px] font-medium truncate group-hover:border-slate-700 transition-colors">
+                            <span className="w-1.5 h-1.5 rounded-full bg-slate-500 shrink-0" />
+                            <span className="truncate">{jobsCount} Scraped</span>
                           </div>
                         )}
                       </div>
@@ -650,11 +695,13 @@ export default function ActivityCalendarPage() {
                         <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${
                           act.type === "EMAIL_SENT"
                             ? "bg-emerald-950 text-emerald-400 border border-emerald-800"
+                            : act.type === "EMAIL_RECEIVED"
+                            ? "bg-blue-950 text-blue-400 border border-blue-800"
                             : act.type === "HR_ENRICHED"
                             ? "bg-indigo-950 text-indigo-400 border border-indigo-800"
-                            : "bg-blue-950 text-blue-400 border border-blue-800"
+                            : "bg-slate-900 text-slate-400 border border-slate-700"
                         }`}>
-                          {act.type === "EMAIL_SENT" && <Mail size={12} />}
+                          {(act.type === "EMAIL_SENT" || act.type === "EMAIL_RECEIVED") && <Mail size={12} />}
                           {act.type === "HR_ENRICHED" && <UserCheck size={12} />}
                           {act.type === "JOB_SCRAPED" && <Briefcase size={12} />}
                           {act.type}
@@ -672,6 +719,9 @@ export default function ActivityCalendarPage() {
                       {/* Metadata Property Box */}
                       {act.metadata && Object.keys(act.metadata).length > 0 && (
                         <div className="mt-3 bg-slate-950/60 p-3.5 rounded-xl border border-slate-800/80 text-xs space-y-1.5 font-mono text-slate-300">
+                          {act.metadata.senderEmail && (
+                            <p><span className="text-slate-500">Sender Email:</span> <span className="text-indigo-300">{act.metadata.senderEmail}</span></p>
+                          )}
                           {act.metadata.recipientEmail && (
                             <p><span className="text-slate-500">Recipient:</span> <span className="text-emerald-400">{act.metadata.recipientEmail}</span></p>
                           )}
@@ -683,6 +733,15 @@ export default function ActivityCalendarPage() {
                           )}
                           {act.metadata.subject && (
                             <p><span className="text-slate-500">Subject:</span> <span className="text-slate-200">{act.metadata.subject}</span></p>
+                          )}
+                          {act.metadata.intent && (
+                            <p><span className="text-slate-500">Intent:</span> <span className="text-amber-400 font-semibold">{act.metadata.intent}</span></p>
+                          )}
+                          {act.metadata.salary && (
+                            <p><span className="text-slate-500">Salary Offered:</span> <span className="text-emerald-400 font-bold">{act.metadata.salary}</span></p>
+                          )}
+                          {act.metadata.deadline && (
+                            <p><span className="text-slate-500">Deadline:</span> <span className="text-rose-400 font-semibold">{act.metadata.deadline}</span></p>
                           )}
                           {act.metadata.messageId && (
                             <p className="text-[10px] text-slate-500 truncate">ID: {act.metadata.messageId}</p>

@@ -3,7 +3,9 @@ import path from 'path';
 import JobClient, { Job } from '@/components/ui/JobClient';
 import PipelineRunner from '@/components/ui/PipelineRunner';
 import CustomSearchBar from '@/components/ui/CustomSearchBar';
-import { Sparkles, Briefcase, FileText, Send, Clock, UserCheck } from 'lucide-react';
+import OffersTracker from '@/components/ui/OffersTracker';
+import { getDb } from '@/app/lib/db';
+import { Sparkles, Briefcase, FileText, Send, Clock, UserCheck, CheckCircle2 } from 'lucide-react';
 
 export default async function Home() {
   // Read jobs from the root frontend_jobs.json
@@ -64,6 +66,15 @@ export default async function Home() {
   const contactedJobs = jobList.filter(j => j.contactEmail).length;
   const pendingJobs = totalJobs - contactedJobs;
 
+  let offersCount = 0;
+  try {
+    const db = await getDb();
+    if (db) {
+      offersCount = await db.collection('received_emails').countDocuments({ "classification.intent": "OFFER" });
+    }
+  } catch (e) {}
+
+
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100 p-4 sm:p-6 lg:p-8 font-sans antialiased">
       <div className="max-w-7xl mx-auto space-y-6">
@@ -89,7 +100,18 @@ export default async function Home() {
         </div>
 
         {/* Material 3 Summary Stat Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-emerald-500/40 transition-all group">
+            <div>
+              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider text-emerald-400">Offers Received</p>
+              <h3 className="text-2xl font-black text-emerald-400 mt-0.5">{offersCount}</h3>
+              <p className="text-[10px] text-slate-500 mt-0.5">Formal Job Contracts</p>
+            </div>
+            <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center group-hover:scale-110 transition-transform">
+              <CheckCircle2 size={20} />
+            </div>
+          </div>
+
           <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-indigo-500/40 transition-all group">
             <div>
               <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Total Scraped</p>
@@ -101,13 +123,13 @@ export default async function Home() {
             </div>
           </div>
 
-          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-emerald-500/40 transition-all group">
+          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-indigo-500/40 transition-all group">
             <div>
               <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Tailored CVs</p>
-              <h3 className="text-2xl font-black text-emerald-400 mt-0.5">{tailoredJobs}</h3>
+              <h3 className="text-2xl font-black text-slate-300 mt-0.5">{tailoredJobs}</h3>
               <p className="text-[10px] text-slate-500 mt-0.5">AI Applications Ready</p>
             </div>
-            <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center group-hover:scale-110 transition-transform">
+            <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-slate-400 flex items-center justify-center group-hover:scale-110 transition-transform">
               <FileText size={20} />
             </div>
           </div>
@@ -135,16 +157,21 @@ export default async function Home() {
           </div>
         </div>
 
+
         {/* Custom Search Bar */}
         <CustomSearchBar />
 
         {/* Pipeline Runner Terminal */}
         <PipelineRunner />
 
+        {/* Recruitment Replies & Offers Tracker */}
+        <OffersTracker />
+
         {/* Generated Applications Grid */}
         <div className="pt-4 border-t border-slate-800/80">
           <JobClient initialJobs={jobList} />
         </div>
+
 
       </div>
     </main>
