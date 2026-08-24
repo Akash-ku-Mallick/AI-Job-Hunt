@@ -18,7 +18,8 @@ import {
   Layers,
   Activity,
   Filter,
-  Tag
+  Tag,
+  Search
 } from "lucide-react";
 
 function getActivityTags(act: any): { label: string; colorClass: string }[] {
@@ -63,6 +64,64 @@ export default function ActivityCalendarPage() {
   const [selectedDayActivities, setSelectedDayActivities] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [filterType, setFilterType] = useState<string>("ALL");
+
+  // Search and autocomplete suggestions state
+  const [searchQuery, setSearchQuery] = useState("");
+  const [suggestions, setSuggestions] = useState<any[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [activeSearchTerm, setActiveSearchTerm] = useState("");
+
+  // Fetch search suggestions with a 250ms debounce
+  useEffect(() => {
+    if (searchQuery.trim().length < 2) {
+      setSuggestions([]);
+      return;
+    }
+
+    const delayDebounceFn = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/activities/suggestions?q=${encodeURIComponent(searchQuery)}`);
+        const data = await res.json();
+        if (data.suggestions) {
+          setSuggestions(data.suggestions);
+        }
+      } catch (err) {
+        console.error("Error fetching suggestions:", err);
+      }
+    }, 250);
+
+    return () => clearTimeout(delayDebounceFn);
+  }, [searchQuery]);
+
+  const handleSearch = async (term: string) => {
+    if (!term.trim()) return;
+    setSearchLoading(true);
+    setShowSuggestions(false);
+    try {
+      const res = await fetch(`/api/activities/search?q=${encodeURIComponent(term)}`);
+      const data = await res.json();
+      if (data.activities) {
+        setSearchResults(data.activities);
+        setHasSearched(true);
+        setActiveSearchTerm(term);
+      }
+    } catch (err) {
+      console.error("Error searching activities:", err);
+    } finally {
+      setSearchLoading(false);
+    }
+  };
+
+  const handleClearSearch = () => {
+    setSearchQuery("");
+    setSuggestions([]);
+    setSearchResults([]);
+    setHasSearched(false);
+    setActiveSearchTerm("");
+  };
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth(); // 0-indexed
@@ -192,6 +251,81 @@ export default function ActivityCalendarPage() {
           </div>
         </div>
 
+        {/* Search Bar Row */}
+        <div className="relative max-w-2xl mx-auto w-full z-20">
+          <div className="relative flex items-center bg-slate-900/80 border border-slate-800/80 rounded-2xl shadow-xl backdrop-blur-md px-4 py-2 hover:border-slate-700/80 transition-all focus-within:border-indigo-500/80 focus-within:ring-2 focus-within:ring-indigo-500/20">
+            <Search className="w-5 h-5 text-slate-400 mr-3" />
+            <input
+              type="text"
+              placeholder="Search activity by company name, HR email, job title or activity details..."
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setShowSuggestions(true);
+              }}
+              onFocus={() => setShowSuggestions(true)}
+              onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  handleSearch(searchQuery);
+                }
+              }}
+              className="w-full bg-transparent text-slate-100 placeholder-slate-500 text-sm focus:outline-none py-1.5"
+            />
+            {searchQuery && (
+              <button
+                onClick={handleClearSearch}
+                className="p-1 rounded-full hover:bg-slate-800 text-slate-400 hover:text-white transition-colors mr-2"
+                title="Clear search"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              onClick={() => handleSearch(searchQuery)}
+              className="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold tracking-wide shadow-md active:scale-95 transition-all shrink-0"
+            >
+              Search
+            </button>
+          </div>
+
+          {/* Suggestions Dropdown */}
+          {showSuggestions && suggestions.length > 0 && (
+            <div className="absolute top-full left-0 right-0 mt-2 bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden z-50 divide-y divide-slate-800/60">
+              {suggestions.map((suggestion, idx) => (
+                <div
+                  key={idx}
+                  onClick={() => {
+                    setSearchQuery(suggestion.text);
+                    handleSearch(suggestion.text);
+                  }}
+                  className="px-4 py-3 hover:bg-slate-800/60 text-slate-200 cursor-pointer flex items-center justify-between text-xs transition-colors"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className={`px-2 py-0.5 rounded font-mono font-bold text-[9px] uppercase tracking-wider ${
+                      suggestion.type === 'company'
+                        ? 'bg-purple-950/80 text-purple-400 border border-purple-800/50'
+                        : suggestion.type === 'jobTitle'
+                        ? 'bg-blue-950/80 text-blue-400 border border-blue-800/50'
+                        : suggestion.type === 'recipientEmail'
+                        ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-800/50'
+                        : suggestion.type === 'tag'
+                        ? 'bg-slate-800 text-slate-300 border border-slate-700'
+                        : 'bg-indigo-950/80 text-indigo-400 border border-indigo-800/50'
+                    }`}>
+                      {suggestion.type === 'recipientEmail' ? 'Email' : suggestion.type === 'jobTitle' ? 'Job' : suggestion.type}
+                    </span>
+                    <span className="font-medium text-white truncate max-w-[320px] sm:max-w-[450px]">
+                      {suggestion.text}
+                    </span>
+                  </div>
+                  <ChevronRight size={14} className="text-slate-500" />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* Material 3 Summary Stat Cards */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-emerald-500/40 transition-all group">
@@ -239,143 +373,238 @@ export default function ActivityCalendarPage() {
           </div>
         </div>
 
-        {/* Legend & Filter Bar */}
-        <div className="bg-slate-900/60 border border-slate-800/80 p-4 rounded-2xl flex flex-wrap items-center justify-between gap-4 text-xs text-slate-300 shadow-md">
-          <div className="flex flex-wrap items-center gap-5">
-            <span className="font-semibold text-white tracking-wide uppercase text-[11px]">Legend:</span>
-            <span className="inline-flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-sm shadow-emerald-500/50" />
-              Email Sent to HR
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-indigo-400 shadow-sm shadow-indigo-500/50" />
-              HR CSV Enriched
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-blue-400 shadow-sm shadow-blue-500/50" />
-              Job Scraped
-            </span>
-          </div>
-
-          {/* Filter Pills */}
-          <div className="flex items-center gap-1.5 bg-slate-800/80 p-1 rounded-full border border-slate-700/60">
-            <Filter size={12} className="text-slate-400 ml-2" />
-            {["ALL", "EMAIL_SENT", "HR_ENRICHED", "JOB_SCRAPED"].map((type) => (
+        {hasSearched ? (
+          <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 backdrop-blur-md shadow-2xl space-y-6">
+            <div className="flex items-center justify-between border-b border-slate-800/80 pb-4">
+              <div className="space-y-1">
+                <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                  Search Results
+                  <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-400 font-normal">
+                    {searchResults.length} {searchResults.length === 1 ? 'match' : 'matches'} for "{activeSearchTerm}"
+                  </span>
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Showing matches found in activities, outreach emails, jobs and HR enrichments.
+                </p>
+              </div>
               <button
-                key={type}
-                onClick={() => setFilterType(type)}
-                className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-all ${
-                  filterType === type
-                    ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
-                    : "text-slate-400 hover:text-white hover:bg-slate-700/60"
-                }`}
+                onClick={handleClearSearch}
+                className="px-4 py-2 rounded-full border border-slate-700 hover:border-slate-600 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold tracking-wide transition-all active:scale-95 flex items-center gap-2"
               >
-                {type === "ALL" ? "All Types" : type.replace("_", " ")}
+                <ChevronLeft size={14} />
+                Back to Calendar
               </button>
-            ))}
-          </div>
-        </div>
+            </div>
 
-        {/* Material 3 Calendar Grid Container */}
-        <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 backdrop-blur-md shadow-2xl space-y-4">
-          
-          {/* Day Headers */}
-          <div className="grid grid-cols-7 gap-3 text-center text-xs font-bold uppercase tracking-wider text-slate-400 pb-2 border-b border-slate-800/80">
-            <div>Sun</div>
-            <div>Mon</div>
-            <div>Tue</div>
-            <div>Wed</div>
-            <div>Thu</div>
-            <div>Fri</div>
-            <div>Sat</div>
-          </div>
-
-          {/* Day Grid Cells */}
-          <div className="grid grid-cols-7 gap-3">
-            {/* Empty slots for month offset */}
-            {Array.from({ length: firstDayIndex }).map((_, i) => (
-              <div 
-                key={`empty-${i}`} 
-                className="min-h-[120px] rounded-2xl bg-slate-950/20 border border-slate-900/50 opacity-20 select-none" 
-              />
-            ))}
-
-            {/* Month Days */}
-            {Array.from({ length: daysInMonth }).map((_, i) => {
-              const dayNum = i + 1;
-              const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
-              const rawActivities = activitiesByDate[dateStr] || [];
-              const dayActivities = filterType === "ALL" 
-                ? rawActivities 
-                : rawActivities.filter(a => a.type === filterType);
-                
-              const isToday = dateStr === todayStr;
-              const isSelected = dateStr === selectedDateStr;
-
-              const emailsCount = dayActivities.filter(a => a.type === "EMAIL_SENT").length;
-              const enrichedCount = dayActivities.filter(a => a.type === "HR_ENRICHED").length;
-              const jobsCount = dayActivities.filter(a => a.type === "JOB_SCRAPED").length;
-
-              return (
-                <div
-                  key={dayNum}
-                  onClick={() => handleDateClick(dateStr)}
-                  className={`min-h-[120px] p-3 rounded-2xl border transition-all duration-200 cursor-pointer flex flex-col justify-between relative overflow-hidden group ${
-                    isSelected
-                      ? "bg-indigo-950/90 border-indigo-500 ring-2 ring-indigo-500/40 shadow-2xl scale-[1.02]"
-                      : isToday
-                      ? "bg-slate-800/90 border-indigo-500/80 shadow-md shadow-indigo-500/10"
-                      : "bg-slate-900/60 hover:bg-slate-800/80 border-slate-800/80 hover:border-slate-700 hover:shadow-xl hover:scale-[1.01]"
-                  }`}
-                >
-                  {/* Top Bar inside day card */}
-                  <div className="flex items-center justify-between">
-                    <span className={`text-xs font-bold font-mono ${
-                      isToday
-                        ? "w-7 h-7 rounded-full bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-indigo-600/40 ring-4 ring-indigo-500/20"
-                        : "text-slate-300 group-hover:text-white"
-                    }`}>
-                      {dayNum}
-                    </span>
-                    
-                    {dayActivities.length > 0 && (
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 font-semibold shadow-sm">
-                        {dayActivities.length} act
+            {searchLoading ? (
+              <div className="text-center py-20 space-y-4">
+                <span className="inline-block w-8 h-8 rounded-full border-4 border-indigo-500/20 border-t-indigo-500 animate-spin" />
+                <p className="text-sm text-slate-400">Searching activity records...</p>
+              </div>
+            ) : searchResults.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[600px] overflow-y-auto pr-2">
+                {searchResults.map((act, i) => (
+                  <div
+                    key={i}
+                    onClick={() => {
+                      setSelectedDateStr(act.date_str || new Date(act.timestamp).toISOString().split('T')[0]);
+                      setSelectedDayActivities([act]);
+                    }}
+                    className="bg-slate-900/50 hover:bg-slate-800/50 border border-slate-800/80 hover:border-indigo-500/40 rounded-2xl p-5 space-y-3 cursor-pointer shadow-md hover:shadow-xl hover:scale-[1.01] transition-all duration-200"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold border ${
+                        act.type === "EMAIL_SENT"
+                          ? "bg-emerald-950 text-emerald-400 border border-emerald-800"
+                          : act.type === "HR_ENRICHED"
+                          ? "bg-indigo-950 text-indigo-400 border border-indigo-800"
+                          : "bg-blue-950 text-blue-400 border border-blue-800"
+                      }`}>
+                        {act.type === "EMAIL_SENT" && <Mail size={10} />}
+                        {act.type === "HR_ENRICHED" && <UserCheck size={10} />}
+                        {act.type === "JOB_SCRAPED" && <Briefcase size={10} />}
+                        {act.type}
                       </span>
-                    )}
-                  </div>
+                      
+                      <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
+                        <CalendarIcon size={10} />
+                        {act.date_str || new Date(act.timestamp).toISOString().split('T')[0]} @ {formatTime(act.timestamp)}
+                      </span>
+                    </div>
 
-                  {/* Activity Chip Pills */}
-                  <div className="space-y-1.5 my-2">
-                    {emailsCount > 0 && (
-                      <div className="flex items-center gap-1.5 bg-emerald-950/80 border border-emerald-800/80 text-emerald-300 px-2 py-0.5 rounded-lg text-[10px] font-medium truncate group-hover:border-emerald-600 transition-colors">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-                        <span className="truncate">{emailsCount} Email{emailsCount > 1 ? 's' : ''}</span>
-                      </div>
-                    )}
-                    {enrichedCount > 0 && (
-                      <div className="flex items-center gap-1.5 bg-indigo-950/80 border border-indigo-800/80 text-indigo-300 px-2 py-0.5 rounded-lg text-[10px] font-medium truncate group-hover:border-indigo-600 transition-colors">
-                        <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
-                        <span className="truncate">{enrichedCount} Enriched</span>
-                      </div>
-                    )}
-                    {jobsCount > 0 && (
-                      <div className="flex items-center gap-1.5 bg-blue-950/80 border border-blue-800/80 text-blue-300 px-2 py-0.5 rounded-lg text-[10px] font-medium truncate group-hover:border-blue-600 transition-colors">
-                        <span className="w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0" />
-                        <span className="truncate">{jobsCount} Jobs</span>
-                      </div>
-                    )}
+                    <h3 className="font-bold text-white text-sm tracking-wide line-clamp-1">{act.title}</h3>
+                    <p className="text-xs text-slate-300 leading-relaxed line-clamp-2">{act.description}</p>
+                    
+                    {/* Tags */}
+                    <div className="flex flex-wrap gap-1 pt-2 border-t border-slate-800/50">
+                      {getActivityTags(act).slice(0, 3).map((t, tidx) => (
+                        <span
+                          key={tidx}
+                          className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-semibold border inline-flex items-center gap-1 shadow-sm ${t.colorClass}`}
+                        >
+                          {t.label}
+                        </span>
+                      ))}
+                      {getActivityTags(act).length > 3 && (
+                        <span className="px-2 py-0.5 rounded-full text-[9px] font-mono bg-slate-800 border border-slate-700 text-slate-400">
+                          +{getActivityTags(act).length - 3} more
+                        </span>
+                      )}
+                    </div>
                   </div>
-
-                  {/* Bottom date string hint */}
-                  <div className="text-[9px] text-slate-500 font-mono tracking-tighter">
-                    {dateStr}
-                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-center py-20 text-slate-400 text-sm space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-slate-800/60 text-slate-500 flex items-center justify-center mx-auto border border-slate-700/60">
+                  <Info size={24} />
                 </div>
-              );
-            })}
+                <p className="font-medium text-slate-300">No matching activities found.</p>
+                <p className="text-xs text-slate-500">Try checking spelling or searching for another keyword.</p>
+              </div>
+            )}
           </div>
-        </div>
+        ) : (
+          <>
+            {/* Legend & Filter Bar */}
+            <div className="bg-slate-900/60 border border-slate-800/80 p-4 rounded-2xl flex flex-wrap items-center justify-between gap-4 text-xs text-slate-300 shadow-md">
+              <div className="flex flex-wrap items-center gap-5">
+                <span className="font-semibold text-white tracking-wide uppercase text-[11px]">Legend:</span>
+                <span className="inline-flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-sm shadow-emerald-500/50" />
+                  Email Sent to HR
+                </span>
+                <span className="inline-flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-indigo-400 shadow-sm shadow-indigo-500/50" />
+                  HR CSV Enriched
+                </span>
+                <span className="inline-flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-blue-400 shadow-sm shadow-blue-500/50" />
+                  Job Scraped
+                </span>
+              </div>
+
+              {/* Filter Pills */}
+              <div className="flex items-center gap-1.5 bg-slate-800/80 p-1 rounded-full border border-slate-700/60">
+                <Filter size={12} className="text-slate-400 ml-2" />
+                {["ALL", "EMAIL_SENT", "HR_ENRICHED", "JOB_SCRAPED"].map((type) => (
+                  <button
+                    key={type}
+                    onClick={() => setFilterType(type)}
+                    className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-all ${
+                      filterType === type
+                        ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
+                        : "text-slate-400 hover:text-white hover:bg-slate-700/60"
+                    }`}
+                  >
+                    {type === "ALL" ? "All Types" : type.replace("_", " ")}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Material 3 Calendar Grid Container */}
+            <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 backdrop-blur-md shadow-2xl space-y-4">
+              
+              {/* Day Headers */}
+              <div className="grid grid-cols-7 gap-3 text-center text-xs font-bold uppercase tracking-wider text-slate-400 pb-2 border-b border-slate-800/80">
+                <div>Sun</div>
+                <div>Mon</div>
+                <div>Tue</div>
+                <div>Wed</div>
+                <div>Thu</div>
+                <div>Fri</div>
+                <div>Sat</div>
+              </div>
+
+              {/* Day Grid Cells */}
+              <div className="grid grid-cols-7 gap-3">
+                {/* Empty slots for month offset */}
+                {Array.from({ length: firstDayIndex }).map((_, i) => (
+                  <div 
+                    key={`empty-${i}`} 
+                    className="min-h-[120px] rounded-2xl bg-slate-950/20 border border-slate-900/50 opacity-20 select-none" 
+                  />
+                ))}
+
+                {/* Month Days */}
+                {Array.from({ length: daysInMonth }).map((_, i) => {
+                  const dayNum = i + 1;
+                  const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+                  const rawActivities = activitiesByDate[dateStr] || [];
+                  const dayActivities = filterType === "ALL" 
+                    ? rawActivities 
+                    : rawActivities.filter(a => a.type === filterType);
+                    
+                  const isToday = dateStr === todayStr;
+                  const isSelected = dateStr === selectedDateStr;
+
+                  const emailsCount = dayActivities.filter(a => a.type === "EMAIL_SENT").length;
+                  const enrichedCount = dayActivities.filter(a => a.type === "HR_ENRICHED").length;
+                  const jobsCount = dayActivities.filter(a => a.type === "JOB_SCRAPED").length;
+
+                  return (
+                    <div
+                      key={dayNum}
+                      onClick={() => handleDateClick(dateStr)}
+                      className={`min-h-[120px] p-3 rounded-2xl border transition-all duration-200 cursor-pointer flex flex-col justify-between relative overflow-hidden group ${
+                        isSelected
+                          ? "bg-indigo-950/90 border-indigo-500 ring-2 ring-indigo-500/40 shadow-2xl scale-[1.02]"
+                          : isToday
+                          ? "bg-slate-800/90 border-indigo-500/80 shadow-md shadow-indigo-500/10"
+                          : "bg-slate-900/60 hover:bg-slate-800/80 border-slate-800/80 hover:border-slate-700 hover:shadow-xl hover:scale-[1.01]"
+                      }`}
+                    >
+                      {/* Top Bar inside day card */}
+                      <div className="flex items-center justify-between">
+                        <span className={`text-xs font-bold font-mono ${
+                          isToday
+                            ? "w-7 h-7 rounded-full bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-indigo-600/40 ring-4 ring-indigo-500/20"
+                            : "text-slate-300 group-hover:text-white"
+                        }`}>
+                          {dayNum}
+                        </span>
+                        
+                        {dayActivities.length > 0 && (
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 font-semibold shadow-sm">
+                            {dayActivities.length} act
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Activity Chip Pills */}
+                      <div className="space-y-1.5 my-2">
+                        {emailsCount > 0 && (
+                          <div className="flex items-center gap-1.5 bg-emerald-950/80 border border-emerald-800/80 text-emerald-300 px-2 py-0.5 rounded-lg text-[10px] font-medium truncate group-hover:border-emerald-600 transition-colors">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                            <span className="truncate">{emailsCount} Email{emailsCount > 1 ? 's' : ''}</span>
+                          </div>
+                        )}
+                        {enrichedCount > 0 && (
+                          <div className="flex items-center gap-1.5 bg-indigo-950/80 border border-indigo-800/80 text-indigo-300 px-2 py-0.5 rounded-lg text-[10px] font-medium truncate group-hover:border-indigo-600 transition-colors">
+                            <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
+                            <span className="truncate">{enrichedCount} Enriched</span>
+                          </div>
+                        )}
+                        {jobsCount > 0 && (
+                          <div className="flex items-center gap-1.5 bg-blue-950/80 border border-blue-800/80 text-blue-300 px-2 py-0.5 rounded-lg text-[10px] font-medium truncate group-hover:border-blue-600 transition-colors">
+                            <span className="w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0" />
+                            <span className="truncate">{jobsCount} Jobs</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Bottom date string hint */}
+                      <div className="text-[9px] text-slate-500 font-mono tracking-tighter">
+                        {dateStr}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </>
+        )}
 
       </div>
 
