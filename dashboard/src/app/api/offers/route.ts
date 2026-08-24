@@ -15,8 +15,8 @@ export async function GET(request: Request) {
     if (intentFilter) {
       query["classification.intent"] = intentFilter;
     } else {
-      // Return offers, interviews, and rejections (exclude raw updates / auto-replies by default if requested)
-      query["classification.intent"] = { $in: ["OFFER", "INTERVIEW_INVITE", "REJECTION"] };
+      // Return offers, interviews, rejections, and bounces (exclude raw updates / auto-replies by default if requested)
+      query["classification.intent"] = { $in: ["OFFER", "INTERVIEW_INVITE", "REJECTION", "BOUNCE"] };
     }
 
     const receivedEmails = await db.collection('received_emails')

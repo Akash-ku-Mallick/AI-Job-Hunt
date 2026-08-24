@@ -505,8 +505,8 @@ def match_email_to_job(email_data):
             # Match domain against recruiter emails in database
             contact = db["hr_contacts"].find_one({
                 "$or": [
-                    { "proEmail": {"$regex": f"@{domain}$", "$options": "i"} },
-                    { "linkedinEmail": {"$regex": f"@{domain}$", "$options": "i"} }
+                    { "proEmail": {"$regex": f"@{re.escape(domain)}$", "$options": "i"} },
+                    { "linkedinEmail": {"$regex": f"@{re.escape(domain)}$", "$options": "i"} }
                 ]
             })
             if contact:
@@ -517,20 +517,22 @@ def match_email_to_job(email_data):
                     ]
                 })
                 if job:
-                    print(f"Matched {from_email} to job '{job['Title']}' via HR Domain @{domain}.")
+                    print(f"Matched {from_email} to job '{job['Title']}' via HR Contact email domain @{domain}.")
                     return job
                     
             # Or match domain against jobs ReferenceURL or company name
-            normalized_domain = domain.split(".")[0]
-            job = db["jobs"].find_one({
-                "$or": [
-                    { "normalized_company": {"$regex": normalized_domain, "$options": "i"} },
-                    { "ReferenceURL": {"$regex": domain, "$options": "i"} }
-                ]
-            })
-            if job:
-                print(f"Matched {from_email} to job '{job['Title']}' via domain keyword '{normalized_domain}'.")
-                return job
+            normalized_domain = normalize_company_name(domain.split(".")[0])
+            generic_keywords = ["info", "jobs", "mail", "email", "team", "support", "help", "careers", "talent", "recruiting", "recruit", "noreply", "no-reply"]
+            if len(normalized_domain) >= 3 and normalized_domain not in generic_keywords:
+                job = db["jobs"].find_one({
+                    "$or": [
+                        { "normalized_company": normalized_domain },
+                        { "ReferenceURL": {"$regex": re.escape(domain), "$options": "i"} }
+                    ]
+                })
+                if job:
+                    print(f"Matched {from_email} to job '{job['Title']}' via domain keyword '{normalized_domain}'.")
+                    return job
                 
     # 4. Fuzzy subject matching
     # E.g. "Software Developer Role" matches "Application for Software Developer Role"
@@ -538,17 +540,30 @@ def match_email_to_job(email_data):
     for j in db_jobs:
         job_title = j.get("Title", "").lower()
         company = j.get("Company", "").lower()
+        normalized_comp = j.get("normalized_company", "").lower()
         
-        # Check if company name is in subject or sender name
-        company_in_sender = company in email_data["fromName"].lower() or company in subject
-        title_words = set(re.findall(r'\b\w{3,}\b', job_title))
-        subject_words = set(re.findall(r'\b\w{3,}\b', subject))
+        if not company:
+            continue
+            
+        # Check if company name is in subject or sender name (using word boundaries!)
+        company_pattern = rf"\b{re.escape(company)}\b"
+        norm_comp_pattern = rf"\b{re.escape(normalized_comp)}\b" if normalized_comp else ""
         
-        # At least 2 common words or company matches + title overlap
-        overlap = title_words.intersection(subject_words)
-        if company_in_sender and (len(overlap) >= 1 or len(job_title) < 5):
-            print(f"Matched {from_email} to job '{j['Title']}' at '{j['Company']}' via fuzzy subject match.")
-            return j
+        from_name = email_data["fromName"].lower()
+        company_in_sender = (
+            re.search(company_pattern, from_name) or 
+            re.search(company_pattern, subject) or
+            (norm_comp_pattern and (re.search(norm_comp_pattern, from_name) or re.search(norm_comp_pattern, subject)))
+        )
+        
+        if company_in_sender:
+            title_words = set(re.findall(r'\b\w{3,}\b', job_title))
+            subject_words = set(re.findall(r'\b\w{3,}\b', subject))
+            
+            overlap = title_words.intersection(subject_words)
+            if len(overlap) >= 1 or len(job_title) < 5:
+                print(f"Matched {from_email} to job '{j['Title']}' at '{j['Company']}' via fuzzy subject match.")
+                return j
             
     return None
 
@@ -571,6 +586,26 @@ def is_prefiltered_autoreply(email_data):
     
     for pat in autoreply_patterns:
         if re.search(pat, subject) or (re.search(pat, body) and ("thank you for applying" in body or "application received" in body)):
+            return True
+            
+    return False
+
+def is_prefiltered_bounce(email_data):
+    subject = email_data["subject"].lower()
+    from_name = email_data.get("fromName", "").lower()
+    from_address = email_data.get("fromAddress", "").lower()
+    
+    bounce_patterns = [
+        r"delivery\s+status\s+notification",
+        r"undeliverable",
+        r"returned\s+mail",
+        r"mail\s+delivery\s+failed",
+        r"failure\s+notice",
+        r"mailer-daemon"
+    ]
+    
+    for pat in bounce_patterns:
+        if re.search(pat, subject) or re.search(pat, from_name) or re.search(pat, from_address):
             return True
             
     return False
@@ -662,10 +697,22 @@ def process_message(msg):
         print(f"Email {msg['messageId']} already exists in database. Skipping.")
         return
         
-    # 3. Rule pre-filtering for auto-replies
+    # 3. Rule pre-filtering for auto-replies and bounces
+    is_bounce = is_prefiltered_bounce(msg)
     is_auto = is_prefiltered_autoreply(msg)
     
-    if is_auto:
+    if is_bounce:
+        classification = {
+            "is_job_offer": False,
+            "intent": "BOUNCE",
+            "confidence_score": 0.99,
+            "company_name": matched_job.get("Company") if matched_job else msg["fromName"],
+            "role_title": matched_job.get("Title") if matched_job else None,
+            "salary_mentioned": None,
+            "deadline_to_respond": None,
+            "summary": "Email Delivery Status Notification (Failure) - Recipient email address not found or mailbox full."
+        }
+    elif is_auto:
         classification = {
             "is_job_offer": False,
             "intent": "AUTO_REPLY",
@@ -686,6 +733,12 @@ def process_message(msg):
         
     intent = classification.get("intent", "OTHER_UPDATE")
     is_offer = classification.get("is_job_offer", False)
+    
+    # Discard generic newsletters and non-actionable notifications if not linked to any active job hunt record
+    if not matched_job_id and intent in ["OTHER_UPDATE", "AUTO_REPLY"]:
+        print(f"Skipping generic / unmatched email: '{msg['subject']}' from {msg['fromAddress']} (Intent: {intent})")
+        return
+        
     company_name = classification.get("company_name") or (matched_job.get("Company") if matched_job else msg["fromName"])
     role_title = classification.get("role_title") or (matched_job.get("Title") if matched_job else "Unknown Role")
     
@@ -701,6 +754,9 @@ def process_message(msg):
         color = "amber"
     elif intent == "REJECTION":
         new_status = "Rejected"
+        color = "rose"
+    elif intent == "BOUNCE":
+        new_status = "Delivery Failed"
         color = "rose"
         
     # 5. Save to received_emails collection
@@ -798,6 +854,12 @@ def process_message(msg):
                   f"🏢 <b>Company:</b> {company_name}\n" \
                   f"💼 <b>Role:</b> {role_title}\n" \
                   f"💬 <i>Summary: {classification.get('summary')}</i>"
+    elif intent == "BOUNCE":
+        tg_text = f"⚠️ <b>EMAIL DELIVERY FAILED</b> ⚠️\n\n" \
+                  f"🏢 <b>Company:</b> {company_name}\n" \
+                  f"💼 <b>Role:</b> {role_title}\n" \
+                  f"💬 <i>Summary: {classification.get('summary')}</i>\n\n" \
+                  f"Please verify the recipient's email address and re-apply!"
                   
     send_telegram_alert(tg_text)
 
