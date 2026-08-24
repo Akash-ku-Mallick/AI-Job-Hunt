@@ -101,6 +101,15 @@ export async function GET() {
         }
       }
 
+      const jobIdStr = job._id ? job._id.toString() : '';
+      const refUrl = job.ReferenceURL || job.url || '';
+      
+      // Filter out contacts that have been manually unlinked from this job
+      matchedHrs = matchedHrs.filter(hr => {
+        const unlinked = hr.unlinkedJobIds || [];
+        return !unlinked.includes(jobIdStr) && !unlinked.includes(refUrl);
+      });
+
       return {
         job,
         matchedCount: matchedHrs.length,

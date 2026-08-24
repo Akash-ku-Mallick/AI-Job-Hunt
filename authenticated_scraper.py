@@ -8,6 +8,12 @@ import re
 import shutil
 import sys
 
+try:
+    from mongo_client import get_db, normalize_company_name
+except ImportError:
+    get_db = lambda: None
+    normalize_company_name = lambda name: name.lower().strip()
+
 def get_browser_act_path():
     # 1. Check environment variable override
     env_path = os.environ.get("BROWSER_ACT_PATH")
@@ -239,6 +245,16 @@ def main():
         page_scraped_jobs = []
         seen_job_ids_on_page = set()
         
+        blacklisted_set = set()
+        try:
+            db = get_db()
+            if db is not None:
+                blacklisted_docs = db["blacklisted_companies"].find({}, {"normalized_company": 1})
+                blacklisted_set = {doc["normalized_company"] for doc in blacklisted_docs if "normalized_company" in doc}
+                print(f"Loaded {len(blacklisted_set)} blacklisted companies from database.")
+        except Exception as e:
+            print(f"Warning: Could not load blacklisted companies: {e}")
+
         for card in raw_cards:
             job_id = card.get('data-job-id') or card.get('data-occludable-job-id')
             if not job_id:
@@ -263,6 +279,10 @@ def main():
             title = re.sub(r'with verification.*', '', title, flags=re.IGNORECASE).strip()
             
             company = company_elem.get_text(strip=True) if company_elem else "Unknown Company"
+            norm_company = normalize_company_name(company)
+            if norm_company in blacklisted_set:
+                print(f"  -> Skipping blacklisted company: '{company}' (Job: '{title}')")
+                continue
             
             if job_id:
                 ref_url = f"https://www.linkedin.com/jobs/view/{job_id}/"

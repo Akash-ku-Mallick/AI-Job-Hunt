@@ -1,109 +1,92 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/app/lib/db';
+import { ObjectId } from 'mongodb';
 import fs from 'fs';
 import path from 'path';
 
-const jobsFilePath = path.join(process.cwd(), '..', 'frontend_jobs.json');
-
-function normalizeCompany(name: string): string {
-  if (!name) return '';
-  let clean = name.replace(/[\(\)\,\.\-\_]/g, ' ');
-  clean = clean.replace(/\b(pvt|ltd|limited|inc|llc|corp|corporation|private|group|services|solutions|technologies|technology|india|foundation|international)\b/gi, '');
-  return clean.replace(/\s+/g, ' ').trim().toLowerCase();
-}
-
-export async function GET() {
+export async function DELETE(request: Request) {
   try {
-    let jobs: any[] = [];
-    if (fs.existsSync(jobsFilePath)) {
-      const data = fs.readFileSync(jobsFilePath, 'utf8');
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get('id');
+    const refUrl = searchParams.get('refUrl');
+
+    if (!id && !refUrl) {
+      return NextResponse.json({ error: "Job ID or ReferenceURL is required" }, { status: 400 });
+    }
+
+    const db = await getDb();
+    if (!db) {
+      return NextResponse.json({ error: "Database not connected" }, { status: 500 });
+    }
+
+    // 1. Fetch the job details first so we can remove it from frontend_jobs.json by ReferenceURL / Title & Company
+    let jobToDelete: any = null;
+    if (id && ObjectId.isValid(id)) {
+      jobToDelete = await db.collection('jobs').findOne({ _id: new ObjectId(id) });
+    } else if (refUrl) {
+      jobToDelete = await db.collection('jobs').findOne({ ReferenceURL: refUrl });
+    }
+
+    if (!jobToDelete) {
+      return NextResponse.json({ error: "Job not found in database" }, { status: 404 });
+    }
+
+    const targetRefUrl = jobToDelete.ReferenceURL || refUrl || "";
+    const targetTitle = jobToDelete.Title || "";
+    const targetCompany = jobToDelete.Company || "";
+
+    // 2. Delete from MongoDB jobs collection
+    let deleteResult;
+    if (id && ObjectId.isValid(id)) {
+      deleteResult = await db.collection('jobs').deleteOne({ _id: new ObjectId(id) });
+    } else {
+      deleteResult = await db.collection('jobs').deleteOne({ ReferenceURL: targetRefUrl });
+    }
+
+    // 3. Sync deletion to frontend_jobs.json
+    const jobsPath = path.join(process.cwd(), '..', 'frontend_jobs.json');
+    if (fs.existsSync(jobsPath)) {
       try {
-        jobs = JSON.parse(data);
-      } catch (e) {
-        jobs = [];
+        const fileContent = fs.readFileSync(jobsPath, 'utf8');
+        const jobs = JSON.parse(fileContent);
+        
+        // Filter out the job
+        const filteredJobs = jobs.filter((j: any) => {
+          const jRef = j.ReferenceURL || j.url || "";
+          if (targetRefUrl && jRef === targetRefUrl) return false;
+          if (j.Title === targetTitle && j.Company === targetCompany) return false;
+          return true;
+        });
+
+        fs.writeFileSync(jobsPath, JSON.stringify(filteredJobs, null, 2), 'utf8');
+        console.log(`Deleted job from frontend_jobs.json. Remaining: ${filteredJobs.length}`);
+      } catch (fileErr) {
+        console.error("Failed to sync deletion to frontend_jobs.json:", fileErr);
       }
     }
 
-    const db = await getDb();
-    if (db) {
-      const mongoJobs = await db.collection('jobs').find({}).toArray();
-      if (mongoJobs.length > 0 && jobs.length === 0) {
-        jobs = mongoJobs;
-        fs.writeFileSync(jobsFilePath, JSON.stringify(jobs, null, 2), 'utf8');
-      } else if (jobs.length > 0) {
-        // Sync frontend_jobs.json -> MongoDB
-        const jobsColl = db.collection('jobs');
-        for (const j of jobs) {
-          const company = j.Company || j.company || 'Unknown';
-          const refUrl = j.ReferenceURL || j.url || j.Title || j.title || '';
-          if (refUrl) {
-            await jobsColl.updateOne(
-              { ReferenceURL: refUrl },
-              {
-                $set: {
-                  Title: j.Title || j.title || '',
-                  Company: company,
-                  normalized_company: normalizeCompany(company),
-                  Location: j.Location || j.location || '',
-                  ContactEmail: j.ContactEmail || j.contactEmail || '',
-                  ReferenceURL: refUrl,
-                  Description: j.Description || j.description || '',
-                  Score: j.Score ?? j.score ?? 0,
-                  Status: j.Status || j.status || 'Pending',
-                  updated_at: new Date()
-                }
-              },
-              { upsert: true }
-            );
-          }
-        }
-      }
-    }
+    // 4. Log into activity_logs
+    await db.collection('activity_logs').insertOne({
+      type: "JOB_DELETED",
+      title: `Job Removed: ${targetCompany}`,
+      description: `Removed job posting for '${targetTitle}' at ${targetCompany}.`,
+      metadata: {
+        company: targetCompany,
+        jobTitle: targetTitle,
+        refUrl: targetRefUrl
+      },
+      color: "slate",
+      timestamp: new Date(),
+      date_str: new Date().toISOString().split('T')[0]
+    });
 
-    return NextResponse.json(jobs);
-  } catch (error) {
-    console.error("Error reading jobs:", error);
-    return NextResponse.json({ error: "Failed to read jobs" }, { status: 500 });
-  }
-}
-
-export async function POST(request: Request) {
-  try {
-    const jobs = await request.json();
-    fs.writeFileSync(jobsFilePath, JSON.stringify(jobs, null, 2), 'utf8');
-
-    const db = await getDb();
-    if (db && Array.isArray(jobs)) {
-      const jobsColl = db.collection('jobs');
-      for (const j of jobs) {
-        const company = j.Company || j.company || 'Unknown';
-        const refUrl = j.ReferenceURL || j.url || j.Title || j.title || '';
-        if (refUrl) {
-          await jobsColl.updateOne(
-            { ReferenceURL: refUrl },
-            {
-              $set: {
-                Title: j.Title || j.title || '',
-                Company: company,
-                normalized_company: normalizeCompany(company),
-                Location: j.Location || j.location || '',
-                ContactEmail: j.ContactEmail || j.contactEmail || '',
-                ReferenceURL: refUrl,
-                Description: j.Description || j.description || '',
-                Score: j.Score ?? j.score ?? 0,
-                Status: j.Status || j.status || 'Pending',
-                updated_at: new Date()
-              }
-            },
-            { upsert: true }
-          );
-        }
-      }
-    }
-
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    console.error("Error writing jobs:", error);
-    return NextResponse.json({ error: "Failed to write jobs" }, { status: 500 });
+    return NextResponse.json({ 
+      success: true, 
+      message: "Job deleted successfully", 
+      deletedCount: deleteResult.deletedCount 
+    });
+  } catch (error: any) {
+    console.error("Error deleting job:", error);
+    return NextResponse.json({ error: error.message || "Failed to delete job" }, { status: 500 });
   }
 }

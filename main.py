@@ -285,6 +285,17 @@ def scrape_indeed_jobs(config):
         max_jobs = config.get("maxJobs", 15)
         print(f"    -> Found {len(job_cards)} Indeed job cards. Parsing up to {max_jobs}...")
         
+        blacklisted_set = set()
+        try:
+            from mongo_client import get_db, normalize_company_name
+            db = get_db()
+            if db is not None:
+                blacklisted_docs = db["blacklisted_companies"].find({}, {"normalized_company": 1})
+                blacklisted_set = {doc["normalized_company"] for doc in blacklisted_docs if "normalized_company" in doc}
+                print(f"    -> Loaded {len(blacklisted_set)} blacklisted companies from database.")
+        except Exception as e:
+            print(f"    -> Warning: Could not load blacklisted companies: {e}")
+
         for card in job_cards[:max_jobs]:
             try:
                 title_elem = card.find(['h2', 'span'], class_=re.compile(r'jobTitle'))
@@ -313,6 +324,13 @@ def scrape_indeed_jobs(config):
                     
                 title = title_elem.text.strip()
                 company = company_elem.text.strip() if company_elem else "Unknown Company"
+                
+                # Check blacklist
+                norm_company = normalize_company_name(company)
+                if norm_company in blacklisted_set:
+                    print(f"    -> [Blacklisted] Skipping job '{title}' at blacklisted company '{company}'")
+                    continue
+                    
                 job_loc = location_elem.text.strip() if location_elem else location
                 
                 ref_url = url
