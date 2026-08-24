@@ -1,5 +1,5 @@
-import ScraperRunner from '../components/ScraperRunner';
-import CustomSearchBar from '../components/CustomSearchBar';
+import ScraperRunner from '@/components/ui/ScraperRunner';
+import CustomSearchBar from '@/components/ui/CustomSearchBar';
 import { SearchCode, ShieldAlert, Sparkles, Globe, Cpu, RefreshCw } from 'lucide-react';
 
 export default function ScraperPage() {

@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { User, Mail, Phone, MapPin, RefreshCw, Save, Sparkles, UserCheck, ShieldCheck } from 'lucide-react';
-import EmailConfigurator from '../components/EmailConfigurator';
+import EmailConfigurator from '@/components/ui/EmailConfigurator';
 
 const Linkedin = ({ size = 20, className = "" }) => (
   <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`lucide lucide-linkedin ${className}`}>
@@ -27,7 +27,7 @@ export default function ProfilePage() {
     linkedin: '',
     github: ''
   });
-  
+
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState({ text: '', type: '' });
@@ -54,7 +54,7 @@ export default function ProfilePage() {
     try {
       const res = await fetch('/api/profile/extract', { method: 'POST' });
       const data = await res.json();
-      
+
       if (res.ok && !data.error) {
         setProfile(data);
         setMessage({ text: 'Profile successfully extracted from CV!', type: 'success' });
@@ -77,7 +77,7 @@ export default function ProfilePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(profile)
       });
-      
+
       if (res.ok) {
         setMessage({ text: 'Profile saved successfully!', type: 'success' });
       } else {
@@ -127,11 +127,10 @@ export default function ProfilePage() {
         </div>
 
         {message.text && (
-          <div className={`p-4 rounded-2xl border text-xs font-medium flex items-center gap-2 ${
-            message.type === 'error' ? 'bg-rose-950/80 border-rose-800 text-rose-300' :
+          <div className={`p-4 rounded-2xl border text-xs font-medium flex items-center gap-2 ${message.type === 'error' ? 'bg-rose-950/80 border-rose-800 text-rose-300' :
             message.type === 'success' ? 'bg-emerald-950/80 border-emerald-800 text-emerald-300' :
-            'bg-cyan-950/80 border-cyan-800 text-cyan-300'
-          }`}>
+              'bg-cyan-950/80 border-cyan-800 text-cyan-300'
+            }`}>
             <ShieldCheck size={16} />
             {message.text}
           </div>
@@ -141,7 +140,7 @@ export default function ProfilePage() {
         <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-6">
           <form onSubmit={handleSave} className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              
+
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">Full Name</label>
                 <div className="relative">

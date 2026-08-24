@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import Navigation from "./components/Navigation";
+import Navigation from "@/components/ui/Navigation";
 import { Toaster } from "react-hot-toast";
-import "./globals.css";
+import "../globals.css";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -31,8 +31,12 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col bg-slate-950 text-slate-100 selection:bg-indigo-500 selection:text-white font-sans">
         <Toaster position="top-right" toastOptions={{ style: { background: '#0f172a', color: '#f8fafc', border: '1px solid #334155' } }} />
-        <Navigation />
-        {children}
+        <div className="flex flex-col md:flex-row min-h-screen w-full relative">
+          <Navigation />
+          <div className="flex-1 flex flex-col min-w-0 overflow-x-hidden">
+            {children}
+          </div>
+        </div>
       </body>
     </html>
   );

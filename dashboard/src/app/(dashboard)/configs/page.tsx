@@ -1,5 +1,5 @@
-import LinkedInConfigurator from '../components/LinkedInConfigurator';
-import IndeedConfigurator from '../components/IndeedConfigurator';
+import LinkedInConfigurator from '@/components/ui/LinkedInConfigurator';
+import IndeedConfigurator from '@/components/ui/IndeedConfigurator';
 import { Settings2, Sparkles } from 'lucide-react';
 
 export default function ConfigsPage() {

@@ -1,8 +1,8 @@
 import fs from 'fs';
 import path from 'path';
-import JobClient, { Job } from '@/app/JobClient';
-import PipelineRunner from '@/app/components/PipelineRunner';
-import CustomSearchBar from '@/app/components/CustomSearchBar';
+import JobClient, { Job } from '@/components/ui/JobClient';
+import PipelineRunner from '@/components/ui/PipelineRunner';
+import CustomSearchBar from '@/components/ui/CustomSearchBar';
 import { Sparkles, Briefcase, FileText, Send, Clock, UserCheck } from 'lucide-react';
 
 export default async function Home() {
