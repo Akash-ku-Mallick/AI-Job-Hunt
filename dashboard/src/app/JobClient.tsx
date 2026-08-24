@@ -30,6 +30,8 @@ export default function JobClient({ initialJobs }: JobClientProps) {
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [emailBody, setEmailBody] = useState("");
   const [recipientEmail, setRecipientEmail] = useState("");
+  const [emailCc, setEmailCc] = useState("");
+  const [emailBcc, setEmailBcc] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [rerunningUrl, setRerunningUrl] = useState<string | null>(null);
 
@@ -73,6 +75,8 @@ export default function JobClient({ initialJobs }: JobClientProps) {
     setSelectedJob(job);
     setEmailBody(job.coverLetterText || "Template not generated yet. Run the Python pipeline first!");
     setRecipientEmail(job.contactEmail || "");
+    setEmailCc("");
+    setEmailBcc("");
   };
 
   const handleSendEmail = async () => {
@@ -86,7 +90,9 @@ export default function JobClient({ initialJobs }: JobClientProps) {
         body: JSON.stringify({
           jobTitle: selectedJob.title,
           company: selectedJob.company,
-          contactEmail: recipientEmail,
+          contactEmail: recipientEmail.trim(),
+          cc: emailCc.trim(),
+          bcc: emailBcc.trim(),
           emailBody,
           folderName: selectedJob.folderName,
           referenceUrl: selectedJob.ReferenceURL
@@ -273,26 +279,53 @@ export default function JobClient({ initialJobs }: JobClientProps) {
                   onChange={(e) => setEmailBody(e.target.value)}
                 />
 
-                <div className="space-y-1.5">
+                <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold uppercase tracking-wider text-slate-400">Recipient HR Recruiter Email</label>
+                    <label className="text-xs font-bold uppercase tracking-wider text-slate-400">Outreach Email Recipients</label>
                     {selectedJob.sent_emails && selectedJob.sent_emails.length > 0 && (
                       <span className="text-[10px] text-emerald-400 font-mono">
                         {selectedJob.sent_emails.length} contact(s) emailed
                       </span>
                     )}
                   </div>
-                  <input
-                    type="email"
-                    value={recipientEmail}
-                    onChange={(e) => setRecipientEmail(e.target.value)}
-                    placeholder="e.g. hr@company.com or recruiter@company.com"
-                    className={`w-full p-3 bg-slate-950 border rounded-xl text-slate-100 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none shadow-inner ${
-                      selectedJob.sent_emails?.includes(recipientEmail.trim().toLowerCase()) 
-                        ? 'border-amber-500/80 text-amber-200' 
-                        : 'border-slate-800'
-                    }`}
-                  />
+                  
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">To (Recipient)</label>
+                      <input
+                        type="email"
+                        value={recipientEmail}
+                        onChange={(e) => setRecipientEmail(e.target.value)}
+                        placeholder="hr@company.com"
+                        className={`w-full p-2.5 bg-slate-950 border rounded-xl text-slate-100 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none shadow-inner ${
+                          selectedJob.sent_emails?.includes(recipientEmail.trim().toLowerCase()) 
+                            ? 'border-amber-500/80 text-amber-200' 
+                            : 'border-slate-800'
+                        }`}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">CC (Optional)</label>
+                      <input
+                        type="text"
+                        value={emailCc}
+                        onChange={(e) => setEmailCc(e.target.value)}
+                        placeholder="cc@company.com"
+                        className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-slate-100 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none shadow-inner"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">BCC (Optional)</label>
+                      <input
+                        type="text"
+                        value={emailBcc}
+                        onChange={(e) => setEmailBcc(e.target.value)}
+                        placeholder="bcc@company.com"
+                        className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-slate-100 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none shadow-inner"
+                      />
+                    </div>
+                  </div>
+
                   {!recipientEmail && (
                     <p className="text-amber-400 text-xs mt-1">Provide a verified HR email to send the outreach email.</p>
                   )}

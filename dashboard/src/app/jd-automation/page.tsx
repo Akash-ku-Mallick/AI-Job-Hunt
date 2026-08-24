@@ -78,6 +78,9 @@ export default function JDAutomationPage() {
   
   // Email Customization & Sending
   const [selectedContact, setSelectedContact] = useState<HRContact | null>(null);
+  const [emailTo, setEmailTo] = useState("");
+  const [emailCc, setEmailCc] = useState("");
+  const [emailBcc, setEmailBcc] = useState("");
   const [emailSubject, setEmailSubject] = useState("");
   const [emailBody, setEmailBody] = useState("");
   const [sendingEmail, setSendingEmail] = useState(false);
@@ -130,6 +133,9 @@ export default function JDAutomationPage() {
     setProgressMsg(steps[0]);
     setResult(null);
     setSelectedContact(null);
+    setEmailTo("");
+    setEmailCc("");
+    setEmailBcc("");
 
     try {
       const res = await fetch("/api/jd-automation", {
@@ -152,16 +158,28 @@ export default function JDAutomationPage() {
         
         // Auto-select first contact if matches exist
         if (data.matchedContacts && data.matchedContacts.length > 0) {
-          setSelectedContact(data.matchedContacts[0]);
+          const firstContact = data.matchedContacts[0];
+          setSelectedContact(firstContact);
+          setEmailTo(firstContact.proEmail || firstContact.linkedinEmail || "");
+          setEmailCc("");
+          setEmailBcc("");
         } else if (data.extractedEmail) {
           // If no HR matches but we extracted email, create a pseudo-contact to select
-          setSelectedContact({
+          const pseudoContact = {
             firstName: "HR",
             lastName: "Recruiter",
             company_name: data.job?.Company || "Company",
             proEmail: data.extractedEmail,
             job_title: "Hiring/Recruiting Team"
-          });
+          };
+          setSelectedContact(pseudoContact);
+          setEmailTo(data.extractedEmail);
+          setEmailCc("");
+          setEmailBcc("");
+        } else {
+          setEmailTo("");
+          setEmailCc("");
+          setEmailBcc("");
         }
       } else {
         toast.error(data.error || "Failed to analyze job description.");
@@ -175,27 +193,24 @@ export default function JDAutomationPage() {
   };
 
   const handleSendEmail = async () => {
-    if (!selectedContact) {
-      toast.error("No contact selected for outreach");
-      return;
-    }
-    const recipient = selectedContact.proEmail || selectedContact.linkedinEmail;
-    if (!recipient) {
-      toast.error("Selected contact does not have an email address");
+    if (!emailTo.trim()) {
+      toast.error("Recipient (To) email address is required");
       return;
     }
 
     setSendingEmail(true);
     try {
-      const companyClean = result?.job?.Company || selectedContact.company_name || "Company";
-      const titleClean = result?.job?.Title || selectedContact.job_title || "Role";
+      const companyClean = result?.job?.Company || (selectedContact ? selectedContact.company_name : null) || "Company";
+      const titleClean = result?.job?.Title || (selectedContact ? selectedContact.job_title : null) || "Role";
       const folderName = `${companyClean.replace(/[^a-zA-Z0-9]/g, '_')}_${titleClean.replace(/[^a-zA-Z0-9]/g, '_')}`;
 
       const res = await fetch("/api/email", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          contactEmail: recipient,
+          contactEmail: emailTo.trim(),
+          cc: emailCc.trim(),
+          bcc: emailBcc.trim(),
           subject: emailSubject,
           emailBody,
           jobTitle: titleClean,
@@ -207,7 +222,7 @@ export default function JDAutomationPage() {
 
       const data = await res.json();
       if (res.ok && data.success) {
-        toast.success(`Outreach email successfully sent to ${recipient}!`);
+        toast.success(`Outreach email successfully sent to ${emailTo.trim()}!`);
         
         // Update local result status
         if (result && result.job) {
@@ -533,13 +548,16 @@ export default function JDAutomationPage() {
                   {/* Extracted Pseudo-Recruiter Option */}
                   {result.extractedEmail && (!result.matchedContacts || result.matchedContacts.length === 0) && (
                     <div 
-                      onClick={() => setSelectedContact({
-                        firstName: "HR",
-                        lastName: "Recruiter",
-                        company_name: result.job?.Company || "Company",
-                        proEmail: result.extractedEmail,
-                        job_title: "Hiring/Recruiting Team"
-                      })}
+                      onClick={() => {
+                        setSelectedContact({
+                          firstName: "HR",
+                          lastName: "Recruiter",
+                          company_name: result.job?.Company || "Company",
+                          proEmail: result.extractedEmail,
+                          job_title: "Hiring/Recruiting Team"
+                        });
+                        setEmailTo(result.extractedEmail || "");
+                      }}
                       className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between ${
                         selectedContact?.proEmail === result.extractedEmail
                           ? "bg-amber-600/10 border-amber-500"
@@ -568,7 +586,10 @@ export default function JDAutomationPage() {
                       return (
                         <div
                           key={i}
-                          onClick={() => setSelectedContact(contact)}
+                          onClick={() => {
+                            setSelectedContact(contact);
+                            setEmailTo(email);
+                          }}
                           className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between ${
                             isSelected
                               ? "bg-amber-600/10 border-amber-500"
@@ -623,11 +644,41 @@ export default function JDAutomationPage() {
                   <div className="flex items-center justify-between border-b border-slate-800/60 pb-3">
                     <div>
                       <h4 className="text-sm font-extrabold text-white">Tailored Outreach Draft</h4>
-                      <p className="text-[10px] text-slate-400">
-                        Sending to: <span className="font-mono text-amber-400 font-bold">{selectedContact.proEmail || selectedContact.linkedinEmail}</span>
-                      </p>
                     </div>
                     <span className="text-[9px] font-mono text-slate-500">Attachments: my_resume.pdf</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">To (Recipient)</label>
+                      <input
+                        type="email"
+                        value={emailTo}
+                        onChange={(e) => setEmailTo(e.target.value)}
+                        placeholder="hr@company.com"
+                        className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 outline-none transition-all"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">CC (Optional)</label>
+                      <input
+                        type="text"
+                        value={emailCc}
+                        onChange={(e) => setEmailCc(e.target.value)}
+                        placeholder="cc@company.com"
+                        className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 outline-none transition-all"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">BCC (Optional)</label>
+                      <input
+                        type="text"
+                        value={emailBcc}
+                        onChange={(e) => setEmailBcc(e.target.value)}
+                        placeholder="bcc@company.com"
+                        className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 outline-none transition-all"
+                      />
+                    </div>
                   </div>
 
                   <div className="space-y-4">

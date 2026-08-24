@@ -7,6 +7,8 @@ interface EmailRequestBody {
   jobTitle?: string;
   company?: string;
   contactEmail: string;
+  cc?: string;
+  bcc?: string;
   emailBody: string;
   subject?: string;
   folderName?: string;
@@ -21,6 +23,8 @@ export async function POST(request: Request) {
       jobTitle = "Software / Engineering Role", 
       company = "Company", 
       contactEmail, 
+      cc,
+      bcc,
       emailBody, 
       subject, 
       folderName = "", 
@@ -133,10 +137,15 @@ export async function POST(request: Request) {
 
     const finalSubject = subject || `Application for ${jobTitle} - Akash Kumar Mallick`;
 
+    const ccClean = cc && cc.trim() ? cc.trim() : undefined;
+    const bccClean = bcc && bcc.trim() ? bcc.trim() : undefined;
+
     // Send the email
     const info = await transporter.sendMail({
       from: `"Akash Kumar Mallick" <${config.email}>`,
       to: contactEmail,
+      cc: ccClean,
+      bcc: bccClean,
       subject: finalSubject,
       text: emailBody,
       attachments
@@ -158,7 +167,10 @@ export async function POST(request: Request) {
           messageId: info.messageId,
           sentAt: sentTimeStr,
           date: dateStr,
-          attachmentCount: attachments.length
+          attachmentCount: attachments.length,
+          to: contactEmail,
+          cc: ccClean,
+          bcc: bccClean
         };
 
         const emailClean = contactEmail.trim().toLowerCase();
@@ -170,25 +182,59 @@ export async function POST(request: Request) {
           sentEmailsHistory?: any[];
         }
 
-        // 1. Update hr_contacts
-        await db.collection<HRContactDocument>('hr_contacts').updateMany(
-          {
-            $or: [
-              { proEmail: { $regex: `^${emailClean}$`, $options: 'i' } },
-              { linkedinEmail: { $regex: `^${emailClean}$`, $options: 'i' } }
-            ]
-          },
-          {
-            $set: {
-              emailSent: "Yes",
-              lastEmailSentDate: dateStr,
-              lastEmailSentTimestamp: sentTimeStr
+        // Helper function to normalize company names
+        const normalizeCompanyName = (name: string): string => {
+          if (!name) return "";
+          let clean = name.replace(/[\(\),\.\-_]/g, ' ');
+          clean = clean.replace(/\b(pvt|ltd|limited|inc|llc|corp|corporation|private|group|services|solutions|technologies|technology|india|foundation|international)\b/gi, '');
+          return clean.trim().replace(/\s+/g, ' ').toLowerCase();
+        };
+
+        // 1. Update or Insert hr_contacts
+        const existingHR = await db.collection<HRContactDocument>('hr_contacts').findOne({
+          $or: [
+            { proEmail: { $regex: `^${emailClean}$`, $options: 'i' } },
+            { linkedinEmail: { $regex: `^${emailClean}$`, $options: 'i' } }
+          ]
+        });
+
+        if (!existingHR) {
+          const newHRContact = {
+            firstName: "HR",
+            lastName: "Recruiter",
+            company_name: company,
+            normalized_company: normalizeCompanyName(company),
+            proEmail: emailClean,
+            job_title: "Recruiting / Hiring Team",
+            status: "HR_SCANNED",
+            tags: ["EXTRACTED_FROM_JD", "AUTO_ADDED_ON_SEND"],
+            updated_at: now,
+            emailSent: "Yes",
+            lastEmailSentDate: dateStr,
+            lastEmailSentTimestamp: sentTimeStr,
+            sentEmailsHistory: [historyEntry]
+          };
+          await db.collection('hr_contacts').insertOne(newHRContact);
+        } else {
+          await db.collection<HRContactDocument>('hr_contacts').updateOne(
+            {
+              $or: [
+                { proEmail: { $regex: `^${emailClean}$`, $options: 'i' } },
+                { linkedinEmail: { $regex: `^${emailClean}$`, $options: 'i' } }
+              ]
             },
-            $push: {
-              sentEmailsHistory: historyEntry
+            {
+              $set: {
+                emailSent: "Yes",
+                lastEmailSentDate: dateStr,
+                lastEmailSentTimestamp: sentTimeStr
+              },
+              $push: {
+                sentEmailsHistory: historyEntry
+              }
             }
-          }
-        );
+          );
+        }
 
         // 2. Update jobs with sent_emails array in MongoDB
         await db.collection('jobs').updateMany(
@@ -227,13 +273,15 @@ export async function POST(request: Request) {
           }
         }
 
-        // 3. Log into activity_logs
+        // 4. Log into activity_logs
         await db.collection('activity_logs').insertOne({
           type: "EMAIL_SENT",
           title: `Email sent to ${contactEmail}`,
           description: `Sent outreach email for "${jobTitle}" at ${company}. Subject: ${finalSubject}`,
           metadata: {
             recipientEmail: contactEmail,
+            cc: ccClean,
+            bcc: bccClean,
             company,
             jobTitle,
             subject: finalSubject,
