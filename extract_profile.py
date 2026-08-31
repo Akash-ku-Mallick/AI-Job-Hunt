@@ -29,11 +29,15 @@ def main():
         print(json.dumps({"error": "Could not read CV"}))
         return
 
-    # Call groq_client directly if possible, but let's just make the request here to keep it independent
-    # or import groq_client and we can use the OLLAMA_URL
     import requests
-    OLLAMA_URL = "http://localhost:11434/api/chat"
-    DEFAULT_MODEL = "llama3.2"
+    from dotenv import load_dotenv
+    load_dotenv()
+    
+    ollama_base = os.getenv("OLLAMA_URL") or os.getenv("OLLAMA_HOST", "http://localhost:11434")
+    if not ollama_base.startswith("http://") and not ollama_base.startswith("https://"):
+        ollama_base = f"http://{ollama_base}"
+    OLLAMA_URL = ollama_base if ollama_base.endswith("/api/chat") else f"{ollama_base.rstrip('/')}/api/chat"
+    DEFAULT_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
     
     # Try loading linkedin_config.json to see if a different model is specified
     try:

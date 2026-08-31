@@ -1,9 +1,19 @@
 import os
 import json
 import requests
+from dotenv import load_dotenv
 
-DEFAULT_MODEL = "llama3.2"
-OLLAMA_URL = "http://localhost:11434/api/chat"
+load_dotenv()
+
+DEFAULT_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
+
+def get_ollama_url():
+    base = os.getenv("OLLAMA_URL") or os.getenv("OLLAMA_HOST", "http://localhost:11434")
+    if not base.startswith("http://") and not base.startswith("https://"):
+        base = f"http://{base}"
+    return base if base.endswith("/api/chat") else f"{base.rstrip('/')}/api/chat"
+
+OLLAMA_URL = get_ollama_url()
 
 def get_match_score(cv_text, job_title, job_company, job_description, model=DEFAULT_MODEL, custom_instructions=""):
     """

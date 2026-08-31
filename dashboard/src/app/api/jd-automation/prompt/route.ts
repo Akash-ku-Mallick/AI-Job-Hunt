@@ -12,7 +12,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Both context (email body) and prompt are required.' }, { status: 400 });
     }
 
-    const ollamaUrl = process.env.OLLAMA_URL || 'http://localhost:11434/api/chat';
+    let ollamaUrl = process.env.OLLAMA_URL;
+    if (!ollamaUrl) {
+      let host = process.env.OLLAMA_HOST || 'http://localhost:11434';
+      if (!host.startsWith('http://') && !host.startsWith('https://')) {
+        host = `http://${host}`;
+      }
+      ollamaUrl = host.endsWith('/api/chat') ? host : `${host.replace(/\/+$/, '')}/api/chat`;
+    }
     const ollamaModel = process.env.OLLAMA_MODEL || 'llama3.2';
 
     // Load profile config to build dynamic footer

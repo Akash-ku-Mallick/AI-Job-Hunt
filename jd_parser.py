@@ -9,6 +9,9 @@ from bs4 import BeautifulSoup
 import requests
 from pypdf import PdfReader
 
+from dotenv import load_dotenv
+load_dotenv()
+
 # Add root folder to sys.path
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
@@ -209,13 +212,16 @@ def parse_jd_with_llm(jd_text, model="llama3.2"):
     }
     
     try:
-        OLLAMA_URL = "http://localhost:11434/api/chat"
+        ollama_base = os.getenv("OLLAMA_URL") or os.getenv("OLLAMA_HOST", "http://localhost:11434")
+        if not ollama_base.startswith("http://") and not ollama_base.startswith("https://"):
+            ollama_base = f"http://{ollama_base}"
+        OLLAMA_URL = ollama_base if ollama_base.endswith("/api/chat") else f"{ollama_base.rstrip('/')}/api/chat"
         response = requests.post(OLLAMA_URL, json=payload, timeout=45)
         response.raise_for_status()
         content = response.json().get("message", {}).get("content", "").strip()
         return json.loads(content)
     except Exception as e:
-        raise Exception(f"Failed to call local Ollama model '{model}' to parse JD: {str(e)}")
+        raise Exception(f"Failed to call local Ollama model '{model}' at {OLLAMA_URL} to parse JD: {str(e)}")
 
 def make_serializable(obj):
     if isinstance(obj, dict):

@@ -3,9 +3,15 @@ import sys
 import json
 import requests
 import argparse
+from dotenv import load_dotenv
 
-OLLAMA_URL = "http://localhost:11434/api/chat"
-DEFAULT_MODEL = "llama3.2"
+load_dotenv()
+
+ollama_base = os.getenv("OLLAMA_URL") or os.getenv("OLLAMA_HOST", "http://localhost:11434")
+if not ollama_base.startswith("http://") and not ollama_base.startswith("https://"):
+    ollama_base = f"http://{ollama_base}"
+OLLAMA_URL = ollama_base if ollama_base.endswith("/api/chat") else f"{ollama_base.rstrip('/')}/api/chat"
+DEFAULT_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
 
 def refine_template(subject, body, prompt):
     system_prompt = (
