@@ -12,6 +12,10 @@ import {
   Building2, 
   MapPin, 
   Mail, 
+  Phone,
+  PhoneCall,
+  MessageSquare,
+  Copy,
   ExternalLink, 
   Send, 
   Check, 
@@ -28,6 +32,7 @@ interface Job {
   normalized_company: string;
   Location: string;
   ContactEmail: string;
+  ContactPhone?: string;
   ReferenceURL: string;
   Description: string;
   Score: number;
@@ -41,6 +46,8 @@ interface HRContact {
   job_title?: string;
   proEmail?: string;
   linkedinEmail?: string;
+  proPhone?: string;
+  phone?: string;
   linkedinUrl?: string;
   tags?: string[];
 }
@@ -62,7 +69,10 @@ interface ParseResponse {
   matchedContacts?: HRContact[];
   extractedEmail?: string;
   extractedEmailAdded?: boolean;
+  extractedPhone?: string;
+  extractedPhoneAdded?: boolean;
   emailDraft?: EmailDraft;
+  whatsappDraft?: string;
 }
 
 export default function JDAutomationPage() {
@@ -76,14 +86,27 @@ export default function JDAutomationPage() {
   // Results
   const [result, setResult] = useState<ParseResponse | null>(null);
   
-  // Email Customization & Sending
+  // Outreach tab & Contact states
+  const [activeTab, setActiveTab] = useState<"email" | "whatsapp">("email");
   const [selectedContact, setSelectedContact] = useState<HRContact | null>(null);
+  
+  // Email Customization & Sending
   const [emailTo, setEmailTo] = useState("");
   const [emailCc, setEmailCc] = useState("");
   const [emailBcc, setEmailBcc] = useState("");
   const [emailSubject, setEmailSubject] = useState("");
   const [emailBody, setEmailBody] = useState("");
   const [sendingEmail, setSendingEmail] = useState(false);
+
+  // WhatsApp / Phone Customization
+  const [phoneTo, setPhoneTo] = useState("");
+  const [whatsappBody, setWhatsappBody] = useState("");
+  const [launchingWhatsApp, setLaunchingWhatsApp] = useState(false);
+
+  // AI Refinement states
+  const [refinePrompt, setRefinePrompt] = useState("");
+  const [refining, setRefining] = useState(false);
+  const [refineStatus, setRefineStatus] = useState("");
 
   // Stepper messages for loading animation
   const steps = [
@@ -136,6 +159,8 @@ export default function JDAutomationPage() {
     setEmailTo("");
     setEmailCc("");
     setEmailBcc("");
+    setPhoneTo("");
+    setWhatsappBody("");
 
     try {
       const res = await fetch("/api/jd-automation", {
@@ -155,31 +180,47 @@ export default function JDAutomationPage() {
           setEmailSubject(data.emailDraft.subject);
           setEmailBody(data.emailDraft.body);
         }
+
+        if (data.whatsappDraft) {
+          setWhatsappBody(data.whatsappDraft);
+        }
+
+        if (data.extractedPhone) {
+          setPhoneTo(data.extractedPhone);
+          setActiveTab("whatsapp");
+        } else {
+          setActiveTab("email");
+        }
         
         // Auto-select first contact if matches exist
         if (data.matchedContacts && data.matchedContacts.length > 0) {
           const firstContact = data.matchedContacts[0];
           setSelectedContact(firstContact);
           setEmailTo(firstContact.proEmail || firstContact.linkedinEmail || "");
+          setPhoneTo(firstContact.proPhone || firstContact.phone || data.extractedPhone || "");
           setEmailCc("");
           setEmailBcc("");
-        } else if (data.extractedEmail) {
-          // If no HR matches but we extracted email, create a pseudo-contact to select
+        } else if (data.extractedEmail || data.extractedPhone) {
+          // If no HR matches but we extracted email or phone, create a pseudo-contact to select
           const pseudoContact = {
             firstName: "HR",
             lastName: "Recruiter",
             company_name: data.job?.Company || "Company",
             proEmail: data.extractedEmail,
+            proPhone: data.extractedPhone,
+            phone: data.extractedPhone,
             job_title: "Hiring/Recruiting Team"
           };
           setSelectedContact(pseudoContact);
-          setEmailTo(data.extractedEmail);
+          setEmailTo(data.extractedEmail || "");
+          setPhoneTo(data.extractedPhone || "");
           setEmailCc("");
           setEmailBcc("");
         } else {
           setEmailTo("");
           setEmailCc("");
           setEmailBcc("");
+          setPhoneTo("");
         }
       } else {
         toast.error(data.error || "Failed to analyze job description.");
@@ -189,6 +230,54 @@ export default function JDAutomationPage() {
       toast.error("An error occurred during parsing.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleLaunchWhatsApp = async () => {
+    if (!phoneTo.trim()) {
+      toast.error("Recipient phone number is required for WhatsApp outreach.");
+      return;
+    }
+
+    setLaunchingWhatsApp(true);
+    try {
+      const companyClean = result?.job?.Company || (selectedContact ? selectedContact.company_name : null) || "Company";
+      const titleClean = result?.job?.Title || (selectedContact ? selectedContact.job_title : null) || "Role";
+
+      const res = await fetch("/api/outreach/phone", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contactPhone: phoneTo.trim(),
+          messageText: whatsappBody,
+          jobTitle: titleClean,
+          company: companyClean,
+          referenceUrl: result?.job?.ReferenceURL || "",
+          channel: "whatsapp"
+        })
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        toast.success(`Opening WhatsApp Chat with ${phoneTo.trim()}...`);
+        window.open(data.waUrl, '_blank');
+
+        if (result && result.job) {
+          setResult({
+            ...result,
+            job: {
+              ...result.job,
+              Status: "Outreach Sent (WhatsApp)"
+            }
+          });
+        }
+      } else {
+        toast.error(data.error || "Failed to launch WhatsApp outreach.");
+      }
+    } catch (err: any) {
+      toast.error("Error launching WhatsApp: " + err.message);
+    } finally {
+      setLaunchingWhatsApp(false);
     }
   };
 
@@ -241,6 +330,109 @@ export default function JDAutomationPage() {
       toast.error("Error sending email: " + err.message);
     } finally {
       setSendingEmail(false);
+    }
+  };
+
+  const handleRefineEmail = async () => {
+    if (!refinePrompt.trim()) {
+      toast.error("Please enter refinement instructions");
+      return;
+    }
+    if (!emailBody.trim()) {
+      toast.error("There is no email content to refine");
+      return;
+    }
+
+    setRefining(true);
+    setRefineStatus("Initiating refinement request...");
+
+    try {
+      const res = await fetch("/api/jd-automation/prompt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          context: emailBody,
+          prompt: refinePrompt.trim()
+        })
+      });
+
+      if (!res.ok) {
+        throw new Error(`Server returned error: ${res.statusText}`);
+      }
+
+      if (!res.body) {
+        throw new Error("No response body received from server");
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let accumulated = '';
+      let hasStartedRefining = false;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          try {
+            const parsed = JSON.parse(line);
+            if (parsed.status === 'connecting') {
+              setRefineStatus(parsed.message);
+            } else if (parsed.status === 'generating') {
+              setRefineStatus(parsed.message);
+            } else if (parsed.status === 'chunk') {
+              accumulated += parsed.text;
+              if (!hasStartedRefining) {
+                hasStartedRefining = true;
+                setEmailBody(parsed.text);
+                setRefineStatus("Streaming refined email body...");
+              } else {
+                setEmailBody(accumulated);
+              }
+            } else if (parsed.status === 'done') {
+              setRefineStatus(parsed.message);
+              // Clean up markdown block wrapping if present
+              setEmailBody((currentBody) => {
+                let cleaned = currentBody.trim();
+                if (cleaned.startsWith("```")) {
+                  const firstNewLine = cleaned.indexOf("\n");
+                  if (firstNewLine !== -1) {
+                    cleaned = cleaned.substring(firstNewLine + 1);
+                  } else {
+                    cleaned = cleaned.replace(/^```[a-zA-Z]*/, "");
+                  }
+                }
+                if (cleaned.endsWith("```")) {
+                  cleaned = cleaned.substring(0, cleaned.length - 3);
+                }
+                return cleaned.trim();
+              });
+              toast.success("Email refined successfully!");
+            } else if (parsed.status === 'error') {
+              throw new Error(parsed.message);
+            }
+          } catch (e: any) {
+            console.error("Error parsing stream line:", line, e);
+            if (e.message && line.includes('"status":"error"')) {
+              throw e;
+            }
+          }
+        }
+      }
+      
+      setRefinePrompt("");
+    } catch (err: any) {
+      console.error(err);
+      setRefineStatus(`Failed: ${err.message}`);
+      toast.error(err.message || "An error occurred during refinement.");
+    } finally {
+      setRefining(false);
     }
   };
 
@@ -426,6 +618,15 @@ export default function JDAutomationPage() {
                       </span>
                     </div>
                   )}
+                  {result.job.ContactPhone && (
+                    <div className="flex items-center justify-between bg-slate-950/50 p-2.5 rounded-xl border border-slate-800/60">
+                      <span className="text-slate-500">Contact Phone / WhatsApp:</span>
+                      <span className="font-mono text-emerald-400 font-bold flex items-center gap-1">
+                        <Phone size={12} className="text-emerald-500/70" />
+                        {result.job.ContactPhone}
+                      </span>
+                    </div>
+                  )}
                   {result.job.ReferenceURL && result.job.ReferenceURL.startsWith("http") && (
                     <div className="flex items-center justify-between">
                       <span className="text-slate-500">Source Link:</span>
@@ -521,21 +722,43 @@ export default function JDAutomationPage() {
             {/* Right Column: HR Match & Outreach Draft (7 cols) */}
             <div className="lg:col-span-7 space-y-8">
               
-              {/* Alert: Extracted email add notification */}
-              {result.extractedEmail && (
-                <div className="bg-emerald-950/20 border border-emerald-900/60 rounded-2xl p-4 flex gap-3 text-xs">
-                  <CheckCircle2 className="text-emerald-400 flex-shrink-0 mt-0.5" size={16} />
-                  <div>
-                    <span className="font-bold text-white block mb-0.5">Extracted Recruiter Email Detected</span>
-                    <p className="text-slate-300">
-                      An outreach email address (<span className="font-mono text-emerald-400 font-bold">{result.extractedEmail}</span>) was parsed from the job description.
-                      {result.extractedEmailAdded 
-                        ? " This address has been registered as a new recruiter contact and synced to your database."
-                        : " This address is already saved in your HR contact pool."}
-                    </p>
+              {/* Alert Banners: Extracted Email & Phone Notifications */}
+              <div className="space-y-3">
+                {result.extractedEmail && (
+                  <div className="bg-emerald-950/20 border border-emerald-900/60 rounded-2xl p-4 flex gap-3 text-xs">
+                    <CheckCircle2 className="text-emerald-400 flex-shrink-0 mt-0.5" size={16} />
+                    <div>
+                      <span className="font-bold text-white block mb-0.5">Extracted Recruiter Email Detected</span>
+                      <p className="text-slate-300">
+                        An outreach email address (<span className="font-mono text-emerald-400 font-bold">{result.extractedEmail}</span>) was parsed from the job description.
+                        {result.extractedEmailAdded 
+                          ? " Registered as a new recruiter email in your contact pool."
+                          : " Already saved in your HR contact pool."}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
+
+                {result.extractedPhone && (
+                  <div className="bg-emerald-950/30 border border-emerald-500/40 rounded-2xl p-4 flex gap-3 text-xs shadow-lg shadow-emerald-950/30">
+                    <Phone className="text-emerald-400 flex-shrink-0 mt-0.5 animate-pulse" size={16} />
+                    <div className="flex-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-extrabold text-white block mb-0.5">Extracted Recruiter Contact / WhatsApp Number</span>
+                        <span className="text-[9px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                          WhatsApp Ready
+                        </span>
+                      </div>
+                      <p className="text-slate-300 mt-1">
+                        A direct phone number (<span className="font-mono text-emerald-400 font-bold">{result.extractedPhone}</span>) was parsed for CV sharing.
+                        {result.extractedPhoneAdded 
+                          ? " Registered as a new recruiter phone contact in your database."
+                          : " Already exists in your contact pool."}
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
 
               {/* Matched HR / Recruiter list */}
               <div className="bg-slate-900/40 backdrop-blur-md border border-slate-800/85 rounded-2xl p-6 space-y-4">
@@ -545,18 +768,19 @@ export default function JDAutomationPage() {
                 </h3>
 
                 <div className="space-y-3">
-                  {/* Extracted Pseudo-Recruiter Option */}
+                  {/* Extracted Email Pseudo-Recruiter Option */}
                   {result.extractedEmail && (!result.matchedContacts || result.matchedContacts.length === 0) && (
                     <div 
                       onClick={() => {
                         setSelectedContact({
                           firstName: "HR",
-                          lastName: "Recruiter",
+                          lastName: "Recruiter (Email)",
                           company_name: result.job?.Company || "Company",
                           proEmail: result.extractedEmail,
                           job_title: "Hiring/Recruiting Team"
                         });
                         setEmailTo(result.extractedEmail || "");
+                        setActiveTab("email");
                       }}
                       className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between ${
                         selectedContact?.proEmail === result.extractedEmail
@@ -569,11 +793,45 @@ export default function JDAutomationPage() {
                           <Mail size={14} />
                         </div>
                         <div>
-                          <div className="text-xs font-extrabold text-white">Extracted Recruiter</div>
+                          <div className="text-xs font-extrabold text-white">Extracted Email Recruiter</div>
                           <div className="text-[10px] text-slate-400 font-mono mt-0.5">{result.extractedEmail}</div>
                         </div>
                       </div>
-                      <span className="text-[10px] font-mono text-amber-400 uppercase font-bold">JD Extracted</span>
+                      <span className="text-[10px] font-mono text-amber-400 uppercase font-bold">Email Extracted</span>
+                    </div>
+                  )}
+
+                  {/* Extracted Phone Pseudo-Recruiter Option */}
+                  {result.extractedPhone && (
+                    <div 
+                      onClick={() => {
+                        setSelectedContact({
+                          firstName: "HR",
+                          lastName: "Recruiter (WhatsApp)",
+                          company_name: result.job?.Company || "Company",
+                          proPhone: result.extractedPhone,
+                          phone: result.extractedPhone,
+                          job_title: "Hiring/Recruiting Team"
+                        });
+                        setPhoneTo(result.extractedPhone || "");
+                        setActiveTab("whatsapp");
+                      }}
+                      className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between ${
+                        phoneTo === result.extractedPhone
+                          ? "bg-emerald-600/10 border-emerald-500"
+                          : "bg-slate-950/60 border-slate-800/80 hover:border-slate-700"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center border border-emerald-500/30 text-emerald-400">
+                          <Phone size={14} />
+                        </div>
+                        <div>
+                          <div className="text-xs font-extrabold text-white">Extracted WhatsApp Contact</div>
+                          <div className="text-[10px] text-slate-400 font-mono mt-0.5">{result.extractedPhone}</div>
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-mono text-emerald-400 uppercase font-bold">WhatsApp Direct</span>
                     </div>
                   )}
 
@@ -581,14 +839,17 @@ export default function JDAutomationPage() {
                   {result.matchedContacts && result.matchedContacts.length > 0 ? (
                     result.matchedContacts.map((contact, i) => {
                       const email = contact.proEmail || contact.linkedinEmail || "";
-                      const isSelected = selectedContact?.proEmail === contact.proEmail && selectedContact?.linkedinEmail === contact.linkedinEmail;
+                      const phoneNum = contact.proPhone || contact.phone || "";
+                      const isSelected = (selectedContact?.proEmail === contact.proEmail && contact.proEmail) ||
+                                         (selectedContact?.proPhone === contact.proPhone && contact.proPhone);
                       
                       return (
                         <div
                           key={i}
                           onClick={() => {
                             setSelectedContact(contact);
-                            setEmailTo(email);
+                            if (email) setEmailTo(email);
+                            if (phoneNum) setPhoneTo(phoneNum);
                           }}
                           className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between ${
                             isSelected
@@ -605,7 +866,8 @@ export default function JDAutomationPage() {
                               <div className="text-xs font-bold text-white">
                                 {contact.firstName} {contact.lastName}
                               </div>
-                              <div className="text-[10px] text-slate-400 font-mono mt-0.5">{email}</div>
+                              {email && <div className="text-[10px] text-slate-400 font-mono mt-0.5">{email}</div>}
+                              {phoneNum && <div className="text-[10px] text-emerald-400 font-mono mt-0.5">📞 {phoneNum}</div>}
                               <div className="text-[9px] font-bold text-slate-500 mt-0.5">{contact.job_title || "HR Recruiter"}</div>
                             </div>
                           </div>
@@ -629,7 +891,7 @@ export default function JDAutomationPage() {
                       );
                     })
                   ) : (
-                    !result.extractedEmail && (
+                    !result.extractedEmail && !result.extractedPhone && (
                       <div className="bg-slate-950/50 p-4 rounded-xl border border-slate-800/80 text-center text-xs text-slate-500">
                         No database HR matching contacts found for {result.job.Company}. Outreaches can still be sent if you extract or find recruiter contacts manually.
                       </div>
@@ -638,81 +900,225 @@ export default function JDAutomationPage() {
                 </div>
               </div>
 
-              {/* Outreach Email Draft Editor */}
-              {selectedContact && result.emailDraft && (
-                <div className="bg-slate-900/40 backdrop-blur-md border border-slate-800/85 rounded-2xl p-6 space-y-4">
-                  <div className="flex items-center justify-between border-b border-slate-800/60 pb-3">
-                    <div>
-                      <h4 className="text-sm font-extrabold text-white">Tailored Outreach Draft</h4>
-                    </div>
-                    <span className="text-[9px] font-mono text-slate-500">Attachments: my_resume.pdf</span>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">To (Recipient)</label>
-                      <input
-                        type="email"
-                        value={emailTo}
-                        onChange={(e) => setEmailTo(e.target.value)}
-                        placeholder="hr@company.com"
-                        className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 outline-none transition-all"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">CC (Optional)</label>
-                      <input
-                        type="text"
-                        value={emailCc}
-                        onChange={(e) => setEmailCc(e.target.value)}
-                        placeholder="cc@company.com"
-                        className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 outline-none transition-all"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">BCC (Optional)</label>
-                      <input
-                        type="text"
-                        value={emailBcc}
-                        onChange={(e) => setEmailBcc(e.target.value)}
-                        placeholder="bcc@company.com"
-                        className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 outline-none transition-all"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-4">
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Subject Line</label>
-                      <input
-                        type="text"
-                        value={emailSubject}
-                        onChange={(e) => setEmailSubject(e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 outline-none transition-all"
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Email Content Body</label>
-                      <textarea
-                        rows={12}
-                        value={emailBody}
-                        onChange={(e) => setEmailBody(e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl p-3.5 text-xs text-white placeholder-slate-500 outline-none transition-all resize-y font-sans leading-relaxed"
-                      />
-                    </div>
-
-                    <div className="flex justify-end">
+              {/* Outreach Suite Card with Channel Tabs */}
+              {(selectedContact || result.emailDraft || result.whatsappDraft) && (
+                <div className="bg-slate-900/40 backdrop-blur-md border border-slate-800/85 rounded-2xl p-6 space-y-6">
+                  
+                  {/* Channel Switcher Tabs */}
+                  <div className="flex items-center justify-between border-b border-slate-800/60 pb-4">
+                    <div className="flex gap-3">
                       <button
-                        onClick={handleSendEmail}
-                        disabled={sendingEmail}
-                        className="bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-slate-950 font-bold px-6 py-2.5 rounded-xl flex items-center gap-2 transition-all active:scale-95 disabled:opacity-50 disabled:pointer-events-none shadow-lg shadow-emerald-500/10 text-xs"
+                        onClick={() => setActiveTab("email")}
+                        className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                          activeTab === "email"
+                            ? "bg-amber-500/20 text-amber-400 border border-amber-500/40 shadow-lg shadow-amber-500/10"
+                            : "text-slate-400 hover:text-slate-200"
+                        }`}
                       >
-                        {sendingEmail ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send size={14} />}
-                        Shoot Outreach Email
+                        <Mail size={14} />
+                        Email Outreach
+                      </button>
+                      <button
+                        onClick={() => setActiveTab("whatsapp")}
+                        className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                          activeTab === "whatsapp"
+                            ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shadow-lg shadow-emerald-500/10"
+                            : "text-slate-400 hover:text-slate-200"
+                        }`}
+                      >
+                        <Phone size={14} />
+                        WhatsApp Direct Pitch
+                        {result.extractedPhone && (
+                          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                        )}
                       </button>
                     </div>
+
+                    <span className="text-[9px] font-mono text-slate-500 hidden sm:inline">CV Attachment Included</span>
                   </div>
+
+                  {/* TAB 1: EMAIL OUTREACH EDITOR */}
+                  {activeTab === "email" && (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">To (Recipient Email)</label>
+                          <input
+                            type="email"
+                            value={emailTo}
+                            onChange={(e) => setEmailTo(e.target.value)}
+                            placeholder="hr@company.com"
+                            className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 outline-none transition-all"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">CC (Optional)</label>
+                          <input
+                            type="text"
+                            value={emailCc}
+                            onChange={(e) => setEmailCc(e.target.value)}
+                            placeholder="cc@company.com"
+                            className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 outline-none transition-all"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">BCC (Optional)</label>
+                          <input
+                            type="text"
+                            value={emailBcc}
+                            onChange={(e) => setEmailBcc(e.target.value)}
+                            placeholder="bcc@company.com"
+                            className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 outline-none transition-all"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-4">
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Subject Line</label>
+                          <input
+                            type="text"
+                            value={emailSubject}
+                            onChange={(e) => setEmailSubject(e.target.value)}
+                            className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 outline-none transition-all"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Email Content Body</label>
+                          <textarea
+                            rows={12}
+                            value={emailBody}
+                            onChange={(e) => setEmailBody(e.target.value)}
+                            className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl p-3.5 text-xs text-white placeholder-slate-500 outline-none transition-all resize-y font-sans leading-relaxed"
+                          />
+                        </div>
+
+                        {/* Refine email body input */}
+                        <div className="bg-slate-900/50 border border-slate-800/80 rounded-xl p-4 space-y-3">
+                          <div className="flex items-center gap-2 text-[11px] font-bold text-amber-500 uppercase tracking-wide">
+                            <Sparkles className="w-3.5 h-3.5 animate-pulse" />
+                            <span>AI Email Refiner (Ollama)</span>
+                          </div>
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={refinePrompt}
+                              onChange={(e) => setRefinePrompt(e.target.value)}
+                              placeholder="Ask AI to refine this email (e.g., 'make it more professional', 'make it shorter')"
+                              disabled={refining}
+                              className="flex-1 bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none transition-all disabled:opacity-50"
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  handleRefineEmail();
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                handleRefineEmail();
+                              }}
+                              disabled={refining || !refinePrompt.trim()}
+                              className="bg-amber-500 hover:bg-amber-600 disabled:bg-slate-800 disabled:text-slate-650 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 transition-all active:scale-95 disabled:pointer-events-none"
+                            >
+                              {refining ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles size={12} />}
+                              Refine
+                            </button>
+                          </div>
+                          {refineStatus && (
+                            <div className="flex items-center gap-2 text-[11px] text-slate-400 bg-slate-950/50 p-2 rounded-lg border border-slate-800/40">
+                              {refining ? (
+                                <Loader2 className="w-3 h-3 text-amber-500 animate-spin" />
+                              ) : (
+                                <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                              )}
+                              <span>{refineStatus}</span>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex justify-end">
+                          <button
+                            onClick={handleSendEmail}
+                            disabled={sendingEmail}
+                            className="bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-slate-950 font-bold px-6 py-2.5 rounded-xl flex items-center gap-2 transition-all active:scale-95 disabled:opacity-50 disabled:pointer-events-none shadow-lg shadow-emerald-500/10 text-xs"
+                          >
+                            {sendingEmail ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send size={14} />}
+                            Shoot Outreach Email
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAB 2: WHATSAPP DIRECT PITCH EDITOR */}
+                  {activeTab === "whatsapp" && (
+                    <div className="space-y-4">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Contact Phone / WhatsApp Number</label>
+                        <div className="flex gap-3">
+                          <input
+                            type="text"
+                            value={phoneTo}
+                            onChange={(e) => setPhoneTo(e.target.value)}
+                            placeholder="+919876543210"
+                            className="flex-1 bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-emerald-500 rounded-xl px-3 py-2.5 text-xs text-emerald-400 font-mono font-bold placeholder-slate-500 outline-none transition-all"
+                          />
+                          {phoneTo && (
+                            <a
+                              href={`tel:${phoneTo}`}
+                              className="bg-slate-950 hover:bg-slate-900 border border-slate-800 text-slate-300 px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all"
+                              title="Direct Phone Call"
+                            >
+                              <PhoneCall size={14} className="text-emerald-400" />
+                              <span className="hidden sm:inline">Call</span>
+                            </a>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">WhatsApp Pitch Text</label>
+                        <textarea
+                          rows={8}
+                          value={whatsappBody}
+                          onChange={(e) => setWhatsappBody(e.target.value)}
+                          placeholder="Type or customize your WhatsApp pitch..."
+                          className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-emerald-500 rounded-xl p-3.5 text-xs text-white placeholder-slate-500 outline-none transition-all resize-y font-sans leading-relaxed"
+                        />
+                      </div>
+
+                      {/* Action toolbar for WhatsApp */}
+                      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!whatsappBody) return;
+                            navigator.clipboard.writeText(whatsappBody);
+                            toast.success("WhatsApp pitch copied to clipboard!");
+                          }}
+                          className="w-full sm:w-auto bg-slate-950 hover:bg-slate-900 border border-slate-800 text-slate-300 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all active:scale-95"
+                        >
+                          <Copy size={14} className="text-amber-400" />
+                          Copy Pitch Text
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleLaunchWhatsApp}
+                          disabled={launchingWhatsApp || !phoneTo.trim()}
+                          className="w-full sm:w-auto bg-gradient-to-r from-emerald-500 via-emerald-600 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-slate-950 font-bold px-6 py-2.5 rounded-xl flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-50 disabled:pointer-events-none shadow-lg shadow-emerald-500/20 text-xs"
+                        >
+                          {launchingWhatsApp ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageSquare size={14} />}
+                          Open in WhatsApp (wa.me)
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                 </div>
               )}
 

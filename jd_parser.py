@@ -136,6 +136,50 @@ def scrape_url(url):
 
     raise Exception(f"Failed to scrape URL with both browser-act and fallbacks. Error: {fallback_err}")
 
+def normalize_phone_number(raw_phone):
+    """Clean and normalize raw phone string into E.164 compliant format (e.g. +919876543210)."""
+    if not raw_phone:
+        return ""
+    clean = re.sub(r"[^\d+]", "", str(raw_phone))
+    digits = re.sub(r"\D", "", clean)
+    
+    if len(digits) == 10 and digits[0] in "6789":
+        return f"+91{digits}"
+    elif len(digits) == 11 and digits.startswith("0"):
+        return f"+91{digits[1:]}"
+    elif len(digits) == 12 and digits.startswith("91"):
+        return f"+{digits}"
+    elif clean.startswith("+") and len(digits) >= 10:
+        return clean
+    elif len(digits) >= 10:
+        return f"+{digits}"
+    return clean
+
+def extract_phone_with_regex(text):
+    """Regex fallback scanner to find Indian & international mobile/whatsapp numbers in scraped text."""
+    if not text:
+        return ""
+    tel_match = re.search(r'tel:\s*([+\d\s-]{10,18})', text, re.IGNORECASE)
+    if tel_match:
+        norm = normalize_phone_number(tel_match.group(1))
+        if len(re.sub(r"\D", "", norm)) >= 10:
+            return norm
+
+    patterns = [
+        r'(?:whatsapp|call|contact|ph|phone|mobile|cv|resume|reach\s+us|connect)[\s\:\-]*((?:\+?91[\s\-]*)?[6-9]\d{9}|\+?\d{1,3}[\s\-]*\d{3,5}[\s\-]*\d{4,6})',
+        r'(\+91[\s\-]?[6-9]\d{4}[\s\-]?\d{5})',
+        r'\b([6-9]\d{9})\b'
+    ]
+    for pattern in patterns:
+        matches = re.finditer(pattern, text, re.IGNORECASE)
+        for m in matches:
+            raw = m.group(1)
+            norm = normalize_phone_number(raw)
+            digits = re.sub(r"\D", "", norm)
+            if len(digits) >= 10:
+                return norm
+    return ""
+
 def parse_jd_with_llm(jd_text, model="llama3.2"):
     """Uses Ollama to parse job description details from raw text."""
     system_prompt = (
@@ -147,6 +191,7 @@ def parse_jd_with_llm(jd_text, model="llama3.2"):
         "- \"Location\": The job location (string, default to 'Unknown')\n"
         "- \"Description\": A cleaned-up, structured version of the core job description and requirements (string)\n"
         "- \"ContactEmail\": A single contact email address (string, or empty string if none found)\n"
+        "- \"ContactPhone\": A single contact phone number or WhatsApp number for CV submissions (string, or empty string if none found)\n"
         "Do not include any extra text, markdown formatting blocks (like ```json), or explanations outside of the JSON."
     )
     
@@ -205,13 +250,21 @@ def main():
             print(json.dumps({"success": False, "error": "Job description content is too short or could not be retrieved."}))
             sys.exit(1)
 
-        # Step 2: Load LLM model config
+        # Step 2: Load LLM model config and profile config
         model = "llama3.2"
         if os.path.exists("linkedin_config.json"):
             try:
                 with open("linkedin_config.json", "r", encoding="utf-8") as f:
                     config = json.load(f)
                     model = config.get("llmModel", "llama3.2")
+            except Exception:
+                pass
+
+        profile_config = {}
+        if os.path.exists("profile_config.json"):
+            try:
+                with open("profile_config.json", "r", encoding="utf-8") as f:
+                    profile_config = json.load(f)
             except Exception:
                 pass
 
@@ -222,12 +275,25 @@ def main():
         location = parsed_jd.get("Location", "Unknown Location")
         description = parsed_jd.get("Description", jd_text)
         contact_email = parsed_jd.get("ContactEmail", "").strip().lower()
+        
+        # Phone extraction with regex fallback
+        raw_phone = parsed_jd.get("ContactPhone", "").strip()
+        if not raw_phone:
+            raw_phone = extract_phone_with_regex(jd_text)
+        contact_phone = normalize_phone_number(raw_phone)
 
         # Step 4: Extract CV and evaluate match score
         cv_text = get_candidate_cv()
         score_data = {}
         email_draft = {"subject": "", "body": ""}
+        whatsapp_draft = ""
         
+        p_name = profile_config.get("name", "Akash Kumar Mallick")
+        p_email = profile_config.get("email")
+        p_phone = profile_config.get("phone")
+        p_linkedin = profile_config.get("linkedin")
+        p_github = profile_config.get("github")
+
         if cv_text and groq_client:
             # Score job against CV
             try:
@@ -243,16 +309,42 @@ def main():
             
             # Generate Cover Letter / Outreach Draft
             try:
-                cl_data = groq_client.generate_cover_letter(cv_text, title, company, description, model=model)
-                email_draft["subject"] = f"Application & Outreach for {title} - Akash Kumar Mallick"
+                cl_data = groq_client.generate_cover_letter(cv_text, title, company, description, profile_config=profile_config, model=model)
+                email_draft["subject"] = f"Application & Outreach for {title} - {p_name}"
                 
                 salutation = cl_data.get('salutation', 'Dear Hiring Manager,')
                 paragraphs = "\n\n".join(cl_data.get('paragraphs', []))
-                sign_off = cl_data.get('sign_off', 'Sincerely,\n\nAkash Kumar Mallick')
+                
+                # Construct sign off from profile config
+                sign_off_parts = [f"Sincerely,\n\n{p_name}"]
+                contact_line = []
+                if p_email:
+                    contact_line.append(p_email)
+                if p_phone:
+                    contact_line.append(p_phone)
+                if contact_line:
+                    sign_off_parts.append(" | ".join(contact_line))
+                if p_linkedin:
+                    sign_off_parts.append(f"LinkedIn: {p_linkedin}")
+                if p_github:
+                    sign_off_parts.append(f"GitHub: {p_github}")
+                
+                sign_off = "\n".join(sign_off_parts)
                 
                 email_draft["body"] = f"{salutation}\n\n{paragraphs}\n\n{sign_off}"
             except Exception:
                 pass
+
+        # Generate WhatsApp Pitch Draft
+        wa_parts = [
+            f"Hi! I am applying for the *{title}* position at *{company}*.",
+            f"My CV match rating for this role is *{score_data.get('match_score_pct', 85)}%* based on my background in software development.",
+            "I would love to share my CV / resume with you for review. Let me know if we can connect!",
+            f"Best regards,\n*{p_name}*"
+        ]
+        if p_linkedin:
+            wa_parts.append(f"LinkedIn: {p_linkedin}")
+        whatsapp_draft = "\n\n".join(wa_parts)
 
         # Default fallback values for scoring if CV wasn't found or scoring failed
         score_val = score_data.get("match_score_pct", 0)
@@ -267,11 +359,13 @@ def main():
             "normalized_company": normalize_company_name(company) if mongo_client else company.lower(),
             "Location": location,
             "ContactEmail": contact_email,
+            "ContactPhone": contact_phone,
             "ReferenceURL": ref_url or title + "_" + company,
             "Description": description,
             "Score": score_val,
             "Status": "Pending",
-            "sent_emails": []
+            "sent_emails": [],
+            "sent_phone_outreaches": []
         }
 
         # Save to frontend_jobs.json
@@ -313,6 +407,7 @@ def main():
                         "normalized_company": new_job_doc["normalized_company"],
                         "Location": location,
                         "ContactEmail": contact_email,
+                        "ContactPhone": contact_phone,
                         "ReferenceURL": target_ref,
                         "Description": description,
                         "Score": score_val,
@@ -347,6 +442,7 @@ def main():
                         "company_name": company,
                         "normalized_company": norm_company,
                         "proEmail": contact_email,
+                        "proPhone": contact_phone,
                         "job_title": "Recruiting / Hiring Team",
                         "status": "HR_SCANNED",
                         "tags": ["EXTRACTED_FROM_JD", "AUTO_ADDED"],
@@ -356,6 +452,35 @@ def main():
                     extracted_email_added = True
             except Exception as e:
                 print(f"MongoDB hr_contacts insert error: {e}", file=sys.stderr)
+
+        # Upsert contact phone if found in JD and not already in database
+        extracted_phone_added = False
+        if db is not None and contact_phone:
+            try:
+                hr_coll = db["hr_contacts"]
+                existing_phone = hr_coll.find_one({
+                    "$or": [
+                        {"proPhone": contact_phone},
+                        {"phone": contact_phone}
+                    ]
+                })
+                if not existing_phone:
+                    new_phone_contact = {
+                        "firstName": "HR",
+                        "lastName": "Recruiter (WhatsApp)",
+                        "company_name": company,
+                        "normalized_company": norm_company,
+                        "proPhone": contact_phone,
+                        "phone": contact_phone,
+                        "job_title": "Hiring Manager / Recruiter",
+                        "status": "HR_SCANNED",
+                        "tags": ["EXTRACTED_FROM_JD", "AUTO_ADDED_PHONE"],
+                        "updated_at": datetime.utcnow()
+                    }
+                    hr_coll.insert_one(new_phone_contact)
+                    extracted_phone_added = True
+            except Exception as e:
+                print(f"MongoDB hr_contacts phone insert error: {e}", file=sys.stderr)
 
         if db is not None and norm_company:
             try:
@@ -385,7 +510,10 @@ def main():
             "matchedContacts": matched_hrs,
             "extractedEmail": contact_email,
             "extractedEmailAdded": extracted_email_added,
-            "emailDraft": email_draft
+            "extractedPhone": contact_phone,
+            "extractedPhoneAdded": extracted_phone_added,
+            "emailDraft": email_draft,
+            "whatsappDraft": whatsapp_draft
         }
 
         print(json.dumps(make_serializable(output_result)))

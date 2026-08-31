@@ -1,6 +1,7 @@
 import LinkedInConfigurator from '@/components/ui/LinkedInConfigurator';
 import IndeedConfigurator from '@/components/ui/IndeedConfigurator';
 import TemplateConfigurator from '@/components/ui/TemplateConfigurator';
+import AIPromptConfigurator from '@/components/ui/AIPromptConfigurator';
 import OffersTracker from '@/components/ui/OffersTracker';
 import { Settings2, Sparkles } from 'lucide-react';
 
@@ -32,6 +33,7 @@ export default function ConfigsPage() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <LinkedInConfigurator />
           <IndeedConfigurator />
+          <AIPromptConfigurator />
         </div>
 
         <TemplateConfigurator />
