@@ -232,6 +232,52 @@ def make_serializable(obj):
         return obj.isoformat()
     return obj
 
+import urllib.parse
+
+def fetch_web_search_results(query):
+    """Performs a quick HTTP web search via DuckDuckGo HTML to extract snippets and target URLs."""
+    if not query or len(query.strip()) < 3:
+        return []
+    try:
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        }
+        url = f"https://html.duckduckgo.com/html/?q={requests.utils.quote(query)}"
+        resp = requests.get(url, headers=headers, timeout=8)
+        if resp.status_code == 200:
+            soup = BeautifulSoup(resp.text, 'html.parser')
+            results = []
+            for res_div in soup.find_all('div', class_=re.compile(r'result|results_links'))[:5]:
+                snippet_el = res_div.find(class_='result__snippet')
+                link_el = res_div.find('a', class_='result__a') or res_div.find('a', class_='result__url')
+                
+                if snippet_el:
+                    snippet = snippet_el.get_text().strip()
+                    title = link_el.get_text().strip() if link_el else query
+                    raw_href = link_el.get('href', '') if link_el else ''
+                    
+                    target_url = raw_href
+                    if 'uddg=' in raw_href:
+                        try:
+                            parsed_qs = urllib.parse.parse_qs(urllib.parse.urlparse(raw_href).query)
+                            if 'uddg' in parsed_qs:
+                                target_url = parsed_qs['uddg'][0]
+                        except Exception:
+                            pass
+                    if not target_url.startswith('http'):
+                        target_url = f"https://duckduckgo.com{raw_href}" if raw_href.startswith('/') else raw_href
+                        
+                    if snippet and target_url.startswith('http'):
+                        results.append({
+                            "title": title,
+                            "url": target_url,
+                            "snippet": snippet
+                        })
+            return results
+    except Exception as e:
+        print(f"DuckDuckGo search error: {e}", file=sys.stderr)
+    return []
+
 def main():
     parser = argparse.ArgumentParser(description="JD to Apply Automation Parser")
     parser.add_argument("--url", type=str, default=None, help="URL of the Job Description")
@@ -288,7 +334,45 @@ def main():
             raw_phone = extract_phone_with_regex(jd_text)
         contact_phone = normalize_phone_number(raw_phone)
 
-        # Step 4: Extract CV and evaluate match score
+        # Step 3.5: AI Company Research
+        web_results = []
+        if company and company.lower() != "unknown company":
+            search_query = f"{company} product tech stack news"
+            web_results = fetch_web_search_results(search_query)
+
+        web_snippets_text = "\n".join([f"Source ({r['title']} - {r['url']}): {r['snippet']}" for r in web_results])
+
+        company_detail = ""
+        company_research = None
+        if groq_client:
+            try:
+                res_obj = groq_client.research_company_detail(
+                    company, title, description, 
+                    web_snippets=web_snippets_text, 
+                    web_results=web_results, 
+                    ref_url=ref_url, 
+                    model=model
+                )
+                if isinstance(res_obj, dict):
+                    company_research = res_obj
+                    company_detail = res_obj.get("company_detail", "")
+                else:
+                    company_detail = str(res_obj)
+            except Exception as e:
+                print(f"Company research error: {e}", file=sys.stderr)
+
+        if not company_detail:
+            company_detail = f"building innovative full-stack solutions at {company}"
+            company_research = {
+                "company_detail": company_detail,
+                "source_type": "Scraped Job Description",
+                "research_summary": f"Standard overview fallback generated for {company}.",
+                "snippets_used": [description[:300]] if description else [],
+                "source_url": ref_url if ref_url.startswith("http") else None,
+                "source_links": [{"title": f"{company} Source", "url": ref_url}] if ref_url.startswith("http") else []
+            }
+
+        # Step 4: Extract CV and evaluate match score & outreach draft
         cv_text = get_candidate_cv()
         score_data = {}
         email_draft = {"subject": "", "body": ""}
@@ -313,33 +397,35 @@ def main():
                     "interview_prep_topics": []
                 }
             
-            # Generate Cover Letter / Outreach Draft
+            # Generate Outreach Email Draft following strict user structure
             try:
-                cl_data = groq_client.generate_cover_letter(cv_text, title, company, description, profile_config=profile_config, model=model)
-                email_draft["subject"] = f"Application & Outreach for {title} - {p_name}"
-                
-                salutation = cl_data.get('salutation', 'Dear Hiring Manager,')
-                paragraphs = "\n\n".join(cl_data.get('paragraphs', []))
-                
-                # Construct sign off from profile config
-                sign_off_parts = [f"Sincerely,\n\n{p_name}"]
-                contact_line = []
-                if p_email:
-                    contact_line.append(p_email)
-                if p_phone:
-                    contact_line.append(p_phone)
-                if contact_line:
-                    sign_off_parts.append(" | ".join(contact_line))
-                if p_linkedin:
-                    sign_off_parts.append(f"LinkedIn: {p_linkedin}")
-                if p_github:
-                    sign_off_parts.append(f"GitHub: {p_github}")
-                
-                sign_off = "\n".join(sign_off_parts)
-                
-                email_draft["body"] = f"{salutation}\n\n{paragraphs}\n\n{sign_off}"
-            except Exception:
-                pass
+                email_res = groq_client.generate_outreach_email(
+                    cv_text, title, company, description, 
+                    company_detail=company_research or company_detail, 
+                    hiring_manager_name=None, 
+                    profile_config=profile_config, 
+                    model=model
+                )
+                email_draft["subject"] = email_res["subject"]
+                email_draft["body"] = email_res["body"]
+                company_detail = email_res.get("company_detail", company_detail)
+                if email_res.get("company_research"):
+                    company_research = email_res["company_research"]
+            except Exception as e:
+                print(f"Error generating outreach email: {e}", file=sys.stderr)
+
+        # Fallback email draft if not generated
+        clean_comp_detail = company_detail.strip().rstrip(". ,;")
+        if not email_draft["subject"]:
+            email_draft["subject"] = f"{title} — {p_name}"
+        if not email_draft["body"]:
+            sal = f"Hi {company} Team,"
+            p1 = f"I'm applying for the {title} at {company} — I noticed you're {clean_comp_detail}, which lines up closely with the kind of full-stack work I've been doing."
+            p2 = "Quick context: I joined 5Bix IT Solutions as an intern and was promoted to Lead Frontend Developer within 4 months, and I now lead a team of 3–5 engineers while building full-stack products (React/Next.js frontends, NestJS/Node.js backends, MongoDB/PostgreSQL) across healthtech, fintech, and edtech. Recent work includes a DICOM-based medical imaging platform and a KYC/payments-integrated fintech product."
+            p3 = "I've attached my resume — happy to share more detail or walk through any of the projects on a quick call."
+            c_line = " | ".join([x for x in [p_phone, p_linkedin, p_github] if x])
+            so = f"Best, {p_name}\n{c_line}"
+            email_draft["body"] = f"{sal}\n\n{p1}\n\n{p2}\n\n{p3}\n\n{so}"
 
         # Generate WhatsApp Pitch Draft
         wa_parts = [
@@ -351,6 +437,7 @@ def main():
         if p_linkedin:
             wa_parts.append(f"LinkedIn: {p_linkedin}")
         whatsapp_draft = "\n\n".join(wa_parts)
+
 
         # Default fallback values for scoring if CV wasn't found or scoring failed
         score_val = score_data.get("match_score_pct", 0)
@@ -518,6 +605,8 @@ def main():
             "extractedEmailAdded": extracted_email_added,
             "extractedPhone": contact_phone,
             "extractedPhoneAdded": extracted_phone_added,
+            "companyDetail": company_detail,
+            "companyResearch": company_research,
             "emailDraft": email_draft,
             "whatsappDraft": whatsapp_draft
         }

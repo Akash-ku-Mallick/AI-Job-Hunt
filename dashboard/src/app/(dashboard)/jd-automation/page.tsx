@@ -22,6 +22,10 @@ import {
   Calendar,
   Layers,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
+  ShieldCheck,
+  Search,
   Info
 } from "lucide-react";
 import { toast, Toaster } from "react-hot-toast";
@@ -57,6 +61,26 @@ interface EmailDraft {
   body: string;
 }
 
+interface SourceLink {
+  title: string;
+  url: string;
+}
+
+interface CompanyResearch {
+  company_detail?: string;
+  companyDetail?: string;
+  source_type?: string;
+  sourceType?: string;
+  research_summary?: string;
+  researchSummary?: string;
+  snippets_used?: string[];
+  snippetsUsed?: string[];
+  source_url?: string;
+  sourceUrl?: string;
+  source_links?: SourceLink[];
+  sourceLinks?: SourceLink[];
+}
+
 interface ParseResponse {
   success: boolean;
   error?: string;
@@ -71,6 +95,8 @@ interface ParseResponse {
   extractedEmailAdded?: boolean;
   extractedPhone?: string;
   extractedPhoneAdded?: boolean;
+  companyDetail?: string;
+  companyResearch?: CompanyResearch;
   emailDraft?: EmailDraft;
   whatsappDraft?: string;
 }
@@ -85,6 +111,7 @@ export default function JDAutomationPage() {
   
   // Results
   const [result, setResult] = useState<ParseResponse | null>(null);
+  const [showSnippets, setShowSnippets] = useState(false);
   
   // Outreach tab & Contact states
   const [activeTab, setActiveTab] = useState<"email" | "whatsapp">("email");
@@ -112,9 +139,9 @@ export default function JDAutomationPage() {
   const steps = [
     "Scraping Job Description page content...",
     "Extracting structured details with Ollama (Llama 3.2)...",
-    "Matching company against your database HR contact list...",
-    "Evaluating CV match quality & generating cover letter...",
-    "Saving job to dashboard database and lists..."
+    "Researching company product, tech stack, and recent news...",
+    "Matching company against database HR contacts & evaluating CV...",
+    "Building tailored outreach email & saving job..."
   ];
 
   useEffect(() => {
@@ -722,8 +749,115 @@ export default function JDAutomationPage() {
             {/* Right Column: HR Match & Outreach Draft (7 cols) */}
             <div className="lg:col-span-7 space-y-8">
               
-              {/* Alert Banners: Extracted Email & Phone Notifications */}
+              {/* Alert Banners: Company Research, Extracted Email & Phone Notifications */}
               <div className="space-y-3">
+                {/* AI Company Research & Source Verification Card */}
+                {(result.companyResearch || result.companyDetail) && (
+                  <div className="bg-gradient-to-br from-amber-950/30 via-slate-900/60 to-slate-950 border border-amber-500/30 rounded-2xl p-5 space-y-4 shadow-xl">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <div className="p-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400">
+                          <Sparkles size={16} />
+                        </div>
+                        <h4 className="text-sm font-bold text-white tracking-wide">
+                          AI Company Research & Source Verification
+                        </h4>
+                      </div>
+                      
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-mono font-bold px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 flex items-center gap-1">
+                          <ShieldCheck size={12} className="text-amber-400" />
+                          {result.companyResearch?.sourceType || result.companyResearch?.source_type || "Scraped Job Description"}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-950/70 p-3.5 rounded-xl border border-slate-800/80 space-y-1.5">
+                      <div className="text-[10px] font-bold font-mono text-slate-500 uppercase tracking-wider">
+                        Synthesized Outreach Detail
+                      </div>
+                      <p className="text-xs text-amber-200 font-medium leading-relaxed italic">
+                        "{result.companyResearch?.companyDetail || result.companyResearch?.company_detail || result.companyDetail}"
+                      </p>
+                    </div>
+
+                    {(result.companyResearch?.researchSummary || result.companyResearch?.research_summary) && (
+                      <p className="text-xs text-slate-300 leading-normal">
+                        <strong className="text-slate-200 font-semibold">Research Summary: </strong>
+                        {result.companyResearch?.researchSummary || result.companyResearch?.research_summary}
+                      </p>
+                    )}
+
+                    {/* Primary Source Webpage Link Button */}
+                    {(result.companyResearch?.source_url || result.companyResearch?.sourceUrl || (result.job?.ReferenceURL && result.job.ReferenceURL.startsWith("http"))) && (
+                      <div className="flex items-center justify-between bg-amber-950/40 p-2.5 rounded-xl border border-amber-500/20 text-xs">
+                        <span className="text-slate-400 font-medium">Source Webpage Reference:</span>
+                        <a
+                          href={result.companyResearch?.source_url || result.companyResearch?.sourceUrl || result.job?.ReferenceURL}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-bold px-3 py-1 rounded-lg flex items-center gap-1.5 transition-all hover:underline"
+                        >
+                          Visit Source Page <ExternalLink size={13} />
+                        </a>
+                      </div>
+                    )}
+
+                    {/* Expandable Snippets Evidence & Links Section */}
+                    {((result.companyResearch?.snippetsUsed && result.companyResearch.snippetsUsed.length > 0) ||
+                      (result.companyResearch?.snippets_used && result.companyResearch.snippets_used.length > 0) ||
+                      (result.companyResearch?.source_links && result.companyResearch.source_links.length > 0)) && (
+                      <div className="pt-1 border-t border-slate-800/60">
+                        <button
+                          onClick={() => setShowSnippets(!showSnippets)}
+                          className="flex items-center justify-between w-full text-xs font-semibold text-amber-400 hover:text-amber-300 transition-colors py-1"
+                        >
+                          <span className="flex items-center gap-1.5">
+                            <Search size={13} className="text-amber-400" />
+                            View Source Excerpts & Verification Evidence ({
+                              (result.companyResearch?.snippetsUsed || result.companyResearch?.snippets_used || []).length
+                            })
+                          </span>
+                          {showSnippets ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                        </button>
+
+                        {showSnippets && (
+                          <div className="mt-2 space-y-2 max-h-56 overflow-y-auto pr-1">
+                            {/* List of Verified Source Webpage Links */}
+                            {((result.companyResearch?.source_links && result.companyResearch.source_links.length > 0) ||
+                              (result.companyResearch?.sourceLinks && result.companyResearch.sourceLinks.length > 0)) && (
+                              <div className="space-y-1.5 mb-3">
+                                <div className="text-[10px] font-bold font-mono text-slate-500 uppercase">Verified Web Source Webpages:</div>
+                                {(result.companyResearch?.source_links || result.companyResearch?.sourceLinks || []).map((link, lIdx) => (
+                                  <a
+                                    key={lIdx}
+                                    href={link.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="flex items-center justify-between p-2 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-amber-400 hover:text-amber-300 hover:border-amber-500/40 transition-all group"
+                                  >
+                                    <span className="truncate max-w-[80%] font-semibold">{link.title}</span>
+                                    <span className="flex items-center gap-1 text-[10px] font-mono text-slate-400 group-hover:text-amber-300">
+                                      Visit Page <ExternalLink size={11} />
+                                    </span>
+                                  </a>
+                                ))}
+                              </div>
+                            )}
+
+                            {(result.companyResearch?.snippetsUsed || result.companyResearch?.snippets_used || []).map((snippet, idx) => (
+                              <div key={idx} className="bg-slate-950/90 p-2.5 rounded-lg border border-slate-800/90 text-[11px] font-mono text-slate-300 leading-relaxed whitespace-pre-wrap">
+                                <span className="text-amber-400 font-bold mr-1">[{idx + 1}]</span>
+                                {snippet}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {result.extractedEmail && (
                   <div className="bg-emerald-950/20 border border-emerald-900/60 rounded-2xl p-4 flex gap-3 text-xs">
                     <CheckCircle2 className="text-emerald-400 flex-shrink-0 mt-0.5" size={16} />

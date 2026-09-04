@@ -332,3 +332,178 @@ def generate_cover_letter(cv_text, job_title, job_company, job_description, prof
             ],
             "sign_off": f"Sincerely,\n\n{p_name}"
         }
+
+def research_company_detail(company_name, job_title, job_description, web_snippets="", web_results=None, ref_url=None, model=DEFAULT_MODEL):
+    """
+    Uses Ollama to extract/synthesize ONE specific, factual detail about the company's
+    product, tech stack, or recent news to fill into outreach emails.
+    Returns a dict with:
+    - company_detail: str
+    - source_type: str ('Scraped Job Description', 'DuckDuckGo Web Search', or 'Combined Context')
+    - research_summary: str
+    - snippets_used: list of str
+    - source_url: str
+    - source_links: list of dicts [{'title': str, 'url': str}]
+    """
+    source_links = []
+    source_url = None
+
+    if ref_url and str(ref_url).startswith("http"):
+        source_url = ref_url
+        source_links.append({"title": f"{company_name} Job Description Source", "url": ref_url})
+
+    if web_results and isinstance(web_results, list):
+        for item in web_results:
+            u = item.get("url")
+            t = item.get("title", f"{company_name} Web Source")
+            if u and str(u).startswith("http"):
+                if not source_url:
+                    source_url = u
+                if not any(link["url"] == u for link in source_links):
+                    source_links.append({"title": t, "url": u})
+
+    system_prompt = (
+        "You are a technical research assistant analyzing company and job data.\n"
+        "Your task is to identify ONE specific, real detail about the company's product, tech stack, or recent news/mission.\n\n"
+        "STRICT RULES:\n"
+        "1. The detail must complete the phrase: 'I noticed you're [one real detail about their product/stack/recent news]'.\n"
+        "2. Start with an action verb ending in '-ing' (e.g., 'building...', 'scaling...', 'expanding...', 'developing...', 'architecting...').\n"
+        "3. Keep it concise (10 to 25 words).\n"
+        "4. Be specific about technologies, product domain, or key features mentioned in the input.\n"
+        "5. Output ONLY a valid JSON object with keys:\n"
+        "   - \"company_detail\": string (e.g. 'building a platform that instantly looks up company tech stacks, including ReactJS, for 600,000+ companies')\n"
+        "   - \"source_type\": string (choose ONE: 'Scraped Job Description', 'DuckDuckGo Web Search', or 'Combined Context')\n"
+        "   - \"research_summary\": a brief 1-sentence summary explaining where this insight was extracted from.\n"
+        "   - \"snippets_used\": a list of 1-3 short text snippets or sentences from the input that prove this fact.\n"
+        "Do not include markdown code fences (no ```json) or extra text."
+    )
+
+    user_message = (
+        f"Company: {company_name}\n"
+        f"Role Title: {job_title}\n"
+        f"Job Description:\n{job_description[:4000]}\n"
+    )
+    if web_snippets:
+        user_message += f"\nWeb Research Snippets:\n{web_snippets[:3000]}\n"
+
+    source_default = "DuckDuckGo Web Search" if (web_snippets and len(job_description) < 300) else "Scraped Job Description"
+
+    try:
+        payload = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_message}
+            ],
+            "format": "json",
+            "stream": False,
+            "options": {
+                "temperature": 0.2
+            }
+        }
+        response = requests.post(OLLAMA_URL, json=payload, timeout=30)
+        response.raise_for_status()
+        content = response.json().get("message", {}).get("content", "").strip()
+        data = json.loads(content)
+        detail = data.get("company_detail", "").strip().rstrip(". ,;")
+        if detail:
+            snippets = data.get("snippets_used", [])
+            if not snippets and web_snippets:
+                snippets = [web_snippets[:300]]
+            elif not snippets:
+                snippets = [job_description[:300]]
+            return {
+                "company_detail": detail,
+                "source_type": data.get("source_type", source_default),
+                "research_summary": data.get("research_summary", f"Synthesized from {source_default} context."),
+                "snippets_used": snippets,
+                "source_url": source_url,
+                "source_links": source_links
+            }
+    except Exception as e:
+        print(f"Error extracting company detail via Ollama: {e}")
+
+    # Fallback default if extraction fails
+    fallback_detail = f"building innovative full-stack solutions at {company_name}"
+    return {
+        "company_detail": fallback_detail,
+        "source_type": source_default,
+        "research_summary": f"Fallback overview generated for {company_name}.",
+        "snippets_used": [job_description[:300]] if job_description else [],
+        "source_url": source_url,
+        "source_links": source_links
+    }
+
+def generate_outreach_email(cv_text, job_title, job_company, job_description, company_detail=None, hiring_manager_name=None, profile_config=None, model=DEFAULT_MODEL):
+    """
+    Generates a structured outreach email following the exact requested format:
+    Subject: [exact role title] — [Candidate Name]
+    Hi [Hiring Manager Name / Team],
+    Para 1: I'm applying for... noticed you're [company_detail]...
+    Para 2: Quick context...
+    Para 3: Attached my resume...
+    Sign-off: Best, [Name] | [Phone] | [LinkedIn] | [GitHub]
+    """
+    if not profile_config:
+        profile_config = {}
+
+    p_name = profile_config.get("name", "Akash Kumar Mallick")
+    p_phone = profile_config.get("phone", "+91 7978961978")
+    p_linkedin = profile_config.get("linkedin", "https://www.linkedin.com/in/akash-mallick/")
+    p_github = profile_config.get("github", "https://github.com/Akash-ku-Mallick")
+
+    company_research_obj = None
+    if isinstance(company_detail, dict):
+        company_research_obj = company_detail
+        company_detail_str = company_detail.get("company_detail", "")
+    elif isinstance(company_detail, str) and company_detail:
+        company_detail_str = company_detail
+    else:
+        company_research_obj = research_company_detail(job_company, job_title, job_description, model=model)
+        company_detail_str = company_research_obj.get("company_detail", "")
+
+    # Clean up company_detail to prevent double "building/noticed you're" prefix & double punctuation
+    clean_detail = company_detail_str.strip().rstrip(". ,;")
+    if clean_detail.lower().startswith("i noticed you're "):
+        clean_detail = clean_detail[17:].strip().rstrip(". ,;")
+    if clean_detail.lower().startswith("noticed you're "):
+        clean_detail = clean_detail[15:].strip().rstrip(". ,;")
+
+    if company_research_obj:
+        company_research_obj["company_detail"] = clean_detail
+
+    salutation_target = hiring_manager_name if hiring_manager_name else f"{job_company} Team"
+    salutation = f"Hi {salutation_target},"
+
+    # Determine subject title
+    subject_title = job_title.strip()
+    if not subject_title or subject_title.lower() == "unknown role":
+        subject_title = "Full Stack Developer (React/Next.js/MERN)"
+    subject = f"{subject_title} — {p_name}"
+
+    para1 = f"I'm applying for the {job_title} at {job_company} — I noticed you're {clean_detail}, which lines up closely with the kind of full-stack work I've been doing."
+
+    para2 = "Quick context: I joined 5Bix IT Solutions as an intern and was promoted to Lead Frontend Developer within 4 months, and I now lead a team of 3–5 engineers while building full-stack products (React/Next.js frontends, NestJS/Node.js backends, MongoDB/PostgreSQL) across healthtech, fintech, and edtech. Recent work includes a DICOM-based medical imaging platform and a KYC/payments-integrated fintech product."
+
+    para3 = "I've attached my resume — happy to share more detail or walk through any of the projects on a quick call."
+
+    contact_parts = []
+    if p_phone:
+        contact_parts.append(p_phone)
+    if p_linkedin:
+        contact_parts.append(p_linkedin)
+    if p_github:
+        contact_parts.append(p_github)
+    
+    contact_line = " | ".join(contact_parts)
+    sign_off = f"Best, {p_name}\n{contact_line}"
+
+    body = f"{salutation}\n\n{para1}\n\n{para2}\n\n{para3}\n\n{sign_off}"
+
+    return {
+        "subject": subject,
+        "body": body,
+        "company_detail": clean_detail,
+        "company_research": company_research_obj
+    }
+
