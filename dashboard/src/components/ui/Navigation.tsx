@@ -11,6 +11,7 @@ import {
   Calendar,
   Sparkles,
   Database,
+  Globe,
   Menu,
   X,
   ChevronLeft,
@@ -51,6 +52,7 @@ export default function Navigation() {
 
   const navItems = [
     { href: "/", label: "Jobs", icon: Briefcase, activeColor: "bg-indigo-600/20 text-indigo-400 border-indigo-500/40" },
+    { href: "/integrations", label: "Portals & Accounts", icon: Globe, activeColor: "bg-indigo-600/20 text-indigo-400 border-indigo-500/40" },
     { href: "/profile", label: "Profile", icon: User, activeColor: "bg-cyan-600/20 text-cyan-400 border-cyan-500/40" },
     { href: "/configs", label: "Configs", icon: Settings2, activeColor: "bg-slate-700/60 text-slate-200 border-slate-600" },
     { href: "/scraper", label: "Scraper", icon: SearchCode, activeColor: "bg-blue-600/20 text-blue-400 border-blue-500/40" },
