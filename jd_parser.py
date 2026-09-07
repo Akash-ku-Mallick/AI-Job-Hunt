@@ -247,12 +247,17 @@ def fetch_web_search_results(query):
         if resp.status_code == 200:
             soup = BeautifulSoup(resp.text, 'html.parser')
             results = []
-            for res_div in soup.find_all('div', class_=re.compile(r'result|results_links'))[:5]:
+            seen_snippets = set()
+            for res_div in soup.find_all('div', class_=re.compile(r'result|results_links'))[:10]:
                 snippet_el = res_div.find(class_='result__snippet')
                 link_el = res_div.find('a', class_='result__a') or res_div.find('a', class_='result__url')
                 
                 if snippet_el:
                     snippet = snippet_el.get_text().strip()
+                    if not snippet or snippet in seen_snippets:
+                        continue
+                    seen_snippets.add(snippet)
+                    
                     title = link_el.get_text().strip() if link_el else query
                     raw_href = link_el.get('href', '') if link_el else ''
                     
@@ -273,6 +278,8 @@ def fetch_web_search_results(query):
                             "url": target_url,
                             "snippet": snippet
                         })
+                        if len(results) >= 5:
+                            break
             return results
     except Exception as e:
         print(f"DuckDuckGo search error: {e}", file=sys.stderr)

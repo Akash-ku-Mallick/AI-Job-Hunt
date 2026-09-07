@@ -364,14 +364,15 @@ def research_company_detail(company_name, job_title, job_description, web_snippe
 
     system_prompt = (
         "You are a technical research assistant analyzing company and job data.\n"
-        "Your task is to identify ONE specific, real detail about the company's product, tech stack, or recent news/mission.\n\n"
-        "STRICT RULES:\n"
-        "1. The detail must complete the phrase: 'I noticed you're [one real detail about their product/stack/recent news]'.\n"
-        "2. Start with an action verb ending in '-ing' (e.g., 'building...', 'scaling...', 'expanding...', 'developing...', 'architecting...').\n"
-        "3. Keep it concise (10 to 25 words).\n"
-        "4. Be specific about technologies, product domain, or key features mentioned in the input.\n"
-        "5. Output ONLY a valid JSON object with keys:\n"
-        "   - \"company_detail\": string (e.g. 'building a platform that instantly looks up company tech stacks, including ReactJS, for 600,000+ companies')\n"
+        "Your task is to extract ONE specific, real detail about what the company builds, their products, or tech stack from the provided Job Description and Web Research Snippets.\n\n"
+        "CRITICAL INSTRUCTIONS:\n"
+        "1. You MUST extract real facts ONLY from the user-provided text below. DO NOT make up facts or reuse any example text.\n"
+        "2. The 'company_detail' field MUST complete the sentence 'I noticed you're [company_detail]'.\n"
+        "3. It MUST start with an action verb ending in '-ing' (e.g., 'building', 'scaling', 'developing', 'architecting', 'connecting').\n"
+        "4. Keep it concise (10 to 25 words) and specific to the company's real domain/products/technologies mentioned in the input.\n"
+        "5. If the input text does not mention specific products, summarize what the company does based strictly on their name or industry (e.g., 'developing modern web and mobile applications'). NEVER mention tech stack lookup platforms or 600,000+ companies unless the input text explicitly states it.\n\n"
+        "Output ONLY a valid JSON object with keys:\n"
+        "   - \"company_detail\": string starting with an -ing verb describing real product/tech stack detail strictly from input\n"
         "   - \"source_type\": string (choose ONE: 'Scraped Job Description', 'DuckDuckGo Web Search', or 'Combined Context')\n"
         "   - \"research_summary\": a brief 1-sentence summary explaining where this insight was extracted from.\n"
         "   - \"snippets_used\": a list of 1-3 short text snippets or sentences from the input that prove this fact.\n"
@@ -398,7 +399,7 @@ def research_company_detail(company_name, job_title, job_description, web_snippe
             "format": "json",
             "stream": False,
             "options": {
-                "temperature": 0.2
+                "temperature": 0.1
             }
         }
         response = requests.post(OLLAMA_URL, json=payload, timeout=30)
@@ -406,6 +407,11 @@ def research_company_detail(company_name, job_title, job_description, web_snippe
         content = response.json().get("message", {}).get("content", "").strip()
         data = json.loads(content)
         detail = data.get("company_detail", "").strip().rstrip(". ,;")
+        
+        # Safeguard: reject hallucinated legacy prompt example
+        if "instantly looks up company tech stacks" in detail.lower() or "600,000+ companies" in detail.lower():
+            detail = ""
+
         if detail:
             snippets = data.get("snippets_used", [])
             if not snippets and web_snippets:
