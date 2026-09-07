@@ -1,0 +1,91 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-light-bronze-50: #faf1eb;
+  --color-light-bronze-100: #f4e2d7;
+  --color-light-bronze-200: #eac5ae;
+  --color-light-bronze-300: #dfa886;
+  --color-light-bronze-400: #d48b5e;
+  --color-light-bronze-500: #c96e36;
+  --color-light-bronze-600: #a1582b;
+  --color-light-bronze-700: #794220;
+  --color-light-bronze-800: #512c15;
+  --color-light-bronze-900: #28160b;
+  --color-light-bronze-950: #1c0f07;
+
+  /* Aliases */
+  --color-nature-forest: #28160b;
+  --color-nature-canopy: #c96e36;
+  --color-nature-sage: #dfa886;
+  --color-nature-flora: #d48b5e;
+  --color-nature-darkest: #faf1eb;
+  --color-nature-surface: rgba(244, 226, 215, 0.75);
+  --color-nature-border: rgba(212, 139, 94, 0.25);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+@layer base {
+  body {
+    background-color: var(--color-light-bronze-50);
+    color: var(--color-light-bronze-900);
+    overflow-x: hidden;
+  }
+}
+
+/* Warm Light Bronze Glassmorphism & Card Styles */
+.glass-bronze {
+  background: rgba(250, 241, 235, 0.85);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(234, 197, 174, 0.6);
+}
+
+.glass-card {
+  background: rgba(244, 226, 215, 0.55);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(212, 139, 94, 0.25);
+  box-shadow: 0 4px 20px -2px rgba(81, 44, 21, 0.05);
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.glass-card:hover {
+  background: rgba(244, 226, 215, 0.85);
+  border-color: rgba(201, 110, 54, 0.45);
+  box-shadow: 0 12px 30px -5px rgba(81, 44, 21, 0.12);
+  transform: translateY(-2px);
+}
+
+/* Gradients matching the reference photo */
+.gradient-bronze-card {
+  background: linear-gradient(135deg, #dfa886 0%, #c96e36 100%);
+  color: #faf1eb;
+}
+
+.gradient-bronze-subtle {
+  background: linear-gradient(180deg, #faf1eb 0%, #f4e2d7 100%);
+}
+
+.gradient-bronze-hero {
+  background: radial-gradient(circle at top center, rgba(234, 197, 174, 0.45) 0%, rgba(250, 241, 235, 0) 70%);
+}
+
+/* Custom Bronze Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #faf1eb;
+}
+::-webkit-scrollbar-thumb {
+  background: #d48b5e;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #c96e36;
+}
