@@ -164,13 +164,15 @@ export async function POST(request: Request) {
           jobTitle,
           company,
           subject: finalSubject,
+          body: emailBody,
           messageId: info.messageId,
           sentAt: sentTimeStr,
           date: dateStr,
           attachmentCount: attachments.length,
           to: contactEmail,
           cc: ccClean,
-          bcc: bccClean
+          bcc: bccClean,
+          channel: "email"
         };
 
         const emailClean = contactEmail.trim().toLowerCase();
@@ -236,7 +238,7 @@ export async function POST(request: Request) {
           );
         }
 
-        // 2. Update jobs with sent_emails array in MongoDB
+        // 2. Update jobs with sent_emails array and outreach_history in MongoDB
         await db.collection('jobs').updateMany(
           {
             $or: [
@@ -246,8 +248,11 @@ export async function POST(request: Request) {
             ]
           },
           { 
-            $addToSet: { sent_emails: emailClean },
-            $set: { lastOutreachDate: dateStr, status: "Outreach Sent" } 
+            $addToSet: { 
+              sent_emails: emailClean,
+              outreach_history: historyEntry
+            },
+            $set: { lastOutreachDate: dateStr, Status: "Outreach Sent" } 
           }
         );
 
@@ -259,10 +264,13 @@ export async function POST(request: Request) {
             for (const j of jobsData) {
               if ((referenceUrl && (j.ReferenceURL === referenceUrl || j.url === referenceUrl)) || (j.Title === jobTitle && j.Company === company)) {
                 if (!Array.isArray(j.sent_emails)) j.sent_emails = [];
+                if (!Array.isArray(j.outreach_history)) j.outreach_history = [];
                 if (!j.sent_emails.includes(emailClean)) {
                   j.sent_emails.push(emailClean);
-                  updated = true;
                 }
+                j.outreach_history.push(historyEntry);
+                j.Status = "Outreach Sent";
+                updated = true;
               }
             }
             if (updated) {

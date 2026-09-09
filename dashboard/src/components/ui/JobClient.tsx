@@ -118,8 +118,8 @@ export default function JobClient({ initialJobs }: JobClientProps) {
 
       // Local state update for immediate UI feedback
       const updatedSent = Array.from(new Set([...(selectedJob.sent_emails || []), cleanEmail]));
-      setSelectedJob({ ...selectedJob, sent_emails: updatedSent });
-      setJobs(jobs.map(j => (j.ReferenceURL === selectedJob.ReferenceURL || (j.title === selectedJob.title && j.company === selectedJob.company)) ? { ...j, sent_emails: updatedSent } : j));
+      setSelectedJob({ ...selectedJob, sent_emails: updatedSent, Status: "Outreach Sent" });
+      setJobs(jobs.map(j => (j.ReferenceURL === selectedJob.ReferenceURL || (j.title === selectedJob.title && j.company === selectedJob.company)) ? { ...j, sent_emails: updatedSent, Status: "Outreach Sent" } : j));
 
       toast.success("Application sent successfully!");
     } catch (err) {
@@ -183,7 +183,12 @@ export default function JobClient({ initialJobs }: JobClientProps) {
 
                   {/* Job Status & Tags */}
                   <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
-                    {job.Status === "Completed" ? (
+                    {job.Status === "Outreach Sent" || (job.sent_emails && job.sent_emails.length > 0) ? (
+                      <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-emerald-950 text-emerald-300 border border-emerald-800 inline-flex items-center gap-1">
+                        <CheckCircle size={8} />
+                        OUTREACH SENT
+                      </span>
+                    ) : job.Status === "Completed" ? (
                       <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-emerald-950 text-emerald-300 border border-emerald-800 inline-flex items-center gap-1">
                         <CheckCircle size={8} />
                         COMPLETED {job.Score ? `(${job.Score}%)` : ''}

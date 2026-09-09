@@ -59,7 +59,16 @@ export async function POST(request: Request) {
               sent_phone_outreaches: {
                 phone: cleanPhone,
                 channel,
+                messageText,
                 sent_at: new Date()
+              },
+              outreach_history: {
+                jobTitle,
+                company,
+                to: cleanPhone,
+                body: messageText,
+                channel,
+                sentAt: new Date().toISOString()
               }
             }
           }
@@ -80,10 +89,20 @@ export async function POST(request: Request) {
           if (jRef === referenceUrl || (j.Title === jobTitle && j.Company === company)) {
             j.Status = "Outreach Sent (WhatsApp)";
             if (!j.sent_phone_outreaches) j.sent_phone_outreaches = [];
+            if (!j.outreach_history) j.outreach_history = [];
             j.sent_phone_outreaches.push({
               phone: cleanPhone,
               channel,
+              messageText,
               sent_at: new Date().toISOString()
+            });
+            j.outreach_history.push({
+              jobTitle,
+              company,
+              to: cleanPhone,
+              body: messageText,
+              channel,
+              sentAt: new Date().toISOString()
             });
             updated = true;
             break;

@@ -463,9 +463,18 @@ def main():
             "ReferenceURL": ref_url or title + "_" + company,
             "Description": description,
             "Score": score_val,
+            "cvEvaluated": bool(cv_text),
+            "reasoning": reasoning,
+            "acceptanceChance": acceptance_chance,
+            "prepTopics": prep_topics,
+            "companyDetail": company_detail,
+            "companyResearch": company_research,
+            "emailDraft": email_draft,
+            "whatsappDraft": whatsapp_draft,
             "Status": "Pending",
             "sent_emails": [],
-            "sent_phone_outreaches": []
+            "sent_phone_outreaches": [],
+            "outreach_history": []
         }
 
         # Save to frontend_jobs.json
@@ -511,7 +520,14 @@ def main():
                         "ReferenceURL": target_ref,
                         "Description": description,
                         "Score": score_val,
-                        "Status": "Pending",
+                        "cvEvaluated": bool(cv_text),
+                        "reasoning": reasoning,
+                        "acceptanceChance": acceptance_chance,
+                        "prepTopics": prep_topics,
+                        "companyDetail": company_detail,
+                        "companyResearch": company_research,
+                        "emailDraft": email_draft,
+                        "whatsappDraft": whatsapp_draft,
                         "updated_at": datetime.utcnow()
                     }},
                     upsert=True
