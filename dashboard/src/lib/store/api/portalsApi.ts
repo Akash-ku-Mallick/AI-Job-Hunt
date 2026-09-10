@@ -71,6 +71,25 @@ export const portalsApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
+      async onQueryStarted(body, { dispatch, queryFulfilled }) {
+        const patchResult = dispatch(
+          portalsApi.util.updateQueryData('getPortals', undefined, (draft) => {
+            if (draft && Array.isArray(draft.portals)) {
+              const target = draft.portals.find((p) => p.portal_id === body.portal_id);
+              if (target) {
+                if (body.user_status) target.user_status = body.user_status;
+                if (body.email_used !== undefined) target.email_used = body.email_used;
+                if (body.notes !== undefined) target.notes = body.notes;
+              }
+            }
+          })
+        );
+        try {
+          await queryFulfilled;
+        } catch {
+          patchResult.undo();
+        }
+      },
       invalidatesTags: ['Portals', 'Activities'],
     }),
 
@@ -83,6 +102,26 @@ export const portalsApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
+      async onQueryStarted(body, { dispatch, queryFulfilled }) {
+        const patchResult = dispatch(
+          portalsApi.util.updateQueryData('getPortals', undefined, (draft) => {
+            if (draft && Array.isArray(draft.portals)) {
+              const idSet = new Set(body.portal_ids);
+              draft.portals.forEach((p) => {
+                if (idSet.has(p.portal_id)) {
+                  if (body.user_status) p.user_status = body.user_status;
+                  if (body.notes !== undefined) p.notes = body.notes;
+                }
+              });
+            }
+          })
+        );
+        try {
+          await queryFulfilled;
+        } catch {
+          patchResult.undo();
+        }
+      },
       invalidatesTags: ['Portals', 'Activities'],
     }),
   }),

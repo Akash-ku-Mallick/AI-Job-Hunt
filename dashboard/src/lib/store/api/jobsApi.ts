@@ -59,6 +59,25 @@ export const jobsApi = baseApi.injectEndpoints({
           method: 'DELETE',
         };
       },
+      async onQueryStarted({ id, refUrl }, { dispatch, queryFulfilled }) {
+        const patchResult = dispatch(
+          jobsApi.util.updateQueryData('getJobs', undefined, (draft) => {
+            if (draft && draft.jobs) {
+              draft.jobs = draft.jobs.filter((j) => {
+                if (id && j._id === id) return false;
+                if (refUrl && (j.ReferenceURL === refUrl || j.url === refUrl)) return false;
+                return true;
+              });
+              draft.total = Math.max(0, draft.jobs.length);
+            }
+          })
+        );
+        try {
+          await queryFulfilled;
+        } catch {
+          patchResult.undo();
+        }
+      },
       invalidatesTags: [{ type: 'Jobs', id: 'LIST' }, 'Activities'],
     }),
 

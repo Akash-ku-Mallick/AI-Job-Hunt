@@ -1,4 +1,5 @@
 import { baseApi } from './baseApi';
+import { jobsApi } from './jobsApi';
 
 export interface SendPhoneOutreachRequest {
   jobTitle?: string;
@@ -78,6 +79,38 @@ export const outreachApi = baseApi.injectEndpoints({
           reason: body.reason,
         },
       }),
+      async onQueryStarted(arg, { dispatch, queryFulfilled }) {
+        const targetComp = (arg.companyName || arg.company || '').trim().toLowerCase();
+        const patchBlacklist = dispatch(
+          outreachApi.util.updateQueryData('getBlacklist', undefined, (draft) => {
+            if (draft && Array.isArray(draft.blacklist)) {
+              draft.blacklist.push({
+                _id: 'temp-' + Date.now(),
+                companyName: arg.companyName || arg.company,
+                reason: arg.reason || 'Manual blacklist',
+                dateAdded: new Date().toISOString(),
+              });
+            }
+          })
+        );
+        const patchJobs = dispatch(
+          jobsApi.util.updateQueryData('getJobs', undefined, (draft) => {
+            if (draft && Array.isArray(draft.jobs) && targetComp) {
+              draft.jobs = draft.jobs.filter((j) => {
+                const comp = (j.company || j.Company || '').trim().toLowerCase();
+                return comp !== targetComp;
+              });
+              draft.total = draft.jobs.length;
+            }
+          })
+        );
+        try {
+          await queryFulfilled;
+        } catch {
+          patchBlacklist.undo();
+          patchJobs.undo();
+        }
+      },
       invalidatesTags: ['Jobs', 'HRContacts', 'Activities'],
     }),
 
@@ -94,6 +127,20 @@ export const outreachApi = baseApi.injectEndpoints({
         url: `/jobs/blacklist?id=${encodeURIComponent(id)}`,
         method: 'DELETE',
       }),
+      async onQueryStarted({ id }, { dispatch, queryFulfilled }) {
+        const patchResult = dispatch(
+          outreachApi.util.updateQueryData('getBlacklist', undefined, (draft) => {
+            if (draft && Array.isArray(draft.blacklist)) {
+              draft.blacklist = draft.blacklist.filter((b) => b._id !== id);
+            }
+          })
+        );
+        try {
+          await queryFulfilled;
+        } catch {
+          patchResult.undo();
+        }
+      },
       invalidatesTags: ['Jobs', 'HRContacts', 'Activities'],
     }),
   }),

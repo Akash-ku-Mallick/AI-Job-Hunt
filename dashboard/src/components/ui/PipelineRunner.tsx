@@ -12,8 +12,11 @@ import {
 import { useGetEmailConfigQuery } from "@/lib/store/api/emailConfigApi";
 
 export default function PipelineRunner() {
+  const currentStatus = (useGetPipelineStatusQuery(undefined, { skip: true }).data)?.status || "Idle";
+  const pollRate = currentStatus === "Running" ? 1000 : 5000;
+
   const { data: pipelineData, refetch: refetchStatus } = useGetPipelineStatusQuery(undefined, {
-    pollingInterval: 2000,
+    pollingInterval: pollRate,
   });
 
   const { data: emailConfigData } = useGetEmailConfigQuery();

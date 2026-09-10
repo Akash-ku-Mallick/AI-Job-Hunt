@@ -67,6 +67,23 @@ export const hrContactsApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
+      async onQueryStarted({ contactId }, { dispatch, queryFulfilled }) {
+        const patchResult = dispatch(
+          hrContactsApi.util.updateQueryData('getHrContacts', undefined, (draft) => {
+            if (draft && Array.isArray(draft.contacts)) {
+              draft.contacts = draft.contacts.filter((c) => c._id !== contactId);
+              if (draft.pagination) {
+                draft.pagination.total = Math.max(0, draft.pagination.total - 1);
+              }
+            }
+          })
+        );
+        try {
+          await queryFulfilled;
+        } catch {
+          patchResult.undo();
+        }
+      },
       invalidatesTags: ['HRContacts', 'Activities'],
     }),
 
