@@ -10,11 +10,14 @@ import JdParsedResult from "./components/JdParsedResult";
 import OutreachSuite from "./components/OutreachSuite";
 import JdHistoryTab from "./components/JdHistoryTab";
 
+import { useAnalyzeJdMutation } from "@/lib/store/api/jdAutomationApi";
+
 export default function JDAutomationPage() {
   const [topTab, setTopTab] = useState<"analyze" | "history">("analyze");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<ParseResponse | null>(null);
   const [selectedContact, setSelectedContact] = useState<HRContact | null>(null);
+  const [analyzeJd] = useAnalyzeJdMutation();
 
   const handleAnalyze = async (payload: { url?: string; text?: string }) => {
     setLoading(true);
@@ -22,15 +25,9 @@ export default function JDAutomationPage() {
     setSelectedContact(null);
 
     try {
-      const res = await fetch("/api/jd-automation", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
+      const data: ParseResponse = await analyzeJd(payload).unwrap();
 
-      const data: ParseResponse = await res.json();
-
-      if (res.ok && data.success) {
+      if (data.success) {
         setResult(data);
         toast.success("Job description successfully analyzed and saved!");
 
@@ -55,7 +52,7 @@ export default function JDAutomationPage() {
       }
     } catch (err: any) {
       console.error(err);
-      toast.error("An error occurred during parsing.");
+      toast.error(err?.data?.error || "An error occurred during parsing.");
     } finally {
       setLoading(false);
     }

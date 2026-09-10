@@ -13,6 +13,15 @@ export const jdAutomationApi = baseApi.injectEndpoints({
       providesTags: ['JdHistory'],
     }),
 
+    analyzeJd: builder.mutation<any, { url?: string; text?: string }>({
+      query: (body) => ({
+        url: '/jd-automation',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['JdHistory', 'Jobs', 'HRContacts', 'Activities'],
+    }),
+
     refineEmailPrompt: builder.mutation<
       { success: boolean; result: string },
       { prompt: string; draft: { subject: string; body: string } }
@@ -28,5 +37,6 @@ export const jdAutomationApi = baseApi.injectEndpoints({
 
 export const {
   useGetJdHistoryQuery,
+  useAnalyzeJdMutation,
   useRefineEmailPromptMutation,
 } = jdAutomationApi;

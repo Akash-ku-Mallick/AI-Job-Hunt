@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { Settings, Plus, Trash2, Save, X } from "lucide-react";
 import toast from "react-hot-toast";
+import { useGetJobsQuery, useUpdateJobsMutation } from "@/lib/store/api/jobsApi";
 
 interface JobConfig {
   Title: string;
@@ -13,54 +14,28 @@ interface JobConfig {
 }
 
 export default function JobConfigurator() {
+  const { data: jobsData, isLoading } = useGetJobsQuery();
+  const [updateJobs, { isLoading: isSaving }] = useUpdateJobsMutation();
+
   const [jobs, setJobs] = useState<JobConfig[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
-  
-  // Temporary state for editing
   const [editJobs, setEditJobs] = useState<JobConfig[]>([]);
 
   useEffect(() => {
-    fetchJobs();
-  }, []);
-
-  const fetchJobs = async () => {
-    try {
-      const res = await fetch("/api/jobs");
-      if (res.ok) {
-        const data = await res.json();
-        setJobs(data);
-        setEditJobs(data);
-      }
-    } catch (error) {
-      console.error("Failed to fetch jobs config", error);
-    } finally {
-      setIsLoading(false);
+    if (jobsData?.jobs) {
+      setJobs(jobsData.jobs as any);
+      setEditJobs(jobsData.jobs as any);
     }
-  };
+  }, [jobsData]);
 
   const handleSave = async () => {
-    setIsSaving(true);
     try {
-      const res = await fetch("/api/jobs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(editJobs),
-      });
-      
-      if (res.ok) {
-        setJobs(editJobs);
-        setIsEditing(false);
-        // Refresh page to load new jobs into main client
-        window.location.reload(); 
-      } else {
-        toast.error("Failed to save jobs.");
-      }
-    } catch (error) {
-      toast.error("Error saving jobs");
-    } finally {
-      setIsSaving(false);
+      await updateJobs(editJobs).unwrap();
+      setJobs(editJobs);
+      setIsEditing(false);
+      toast.success("Jobs saved!");
+    } catch (error: any) {
+      toast.error(error?.data?.error || "Failed to save jobs.");
     }
   };
 

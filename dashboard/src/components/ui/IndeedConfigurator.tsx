@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Search, Save, X, Settings2 } from "lucide-react";
+import { Settings2, Save, X } from "lucide-react";
 import toast from "react-hot-toast";
+import { useGetIndeedConfigQuery, useUpdateIndeedConfigMutation } from "@/lib/store/api/configsApi";
 
 interface IndeedConfig {
   role: string;
@@ -18,6 +19,9 @@ interface IndeedConfig {
 }
 
 export default function IndeedConfigurator() {
+  const { data: fetchedConfig, isLoading } = useGetIndeedConfigQuery();
+  const [updateIndeedConfig, { isLoading: isSaving }] = useUpdateIndeedConfigMutation();
+
   const [config, setConfig] = useState<IndeedConfig>({
     role: "Frontend Engineer",
     location: "Remote",
@@ -31,50 +35,24 @@ export default function IndeedConfigurator() {
     resumeLink: ""
   });
 
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editConfig, setEditConfig] = useState<IndeedConfig>(config);
 
   useEffect(() => {
-    fetchConfig();
-  }, []);
-
-  const fetchConfig = async () => {
-    try {
-      const res = await fetch("/api/indeed-config");
-      if (res.ok) {
-        const data = await res.json();
-        setConfig(data);
-        setEditConfig(data);
-      }
-    } catch (error) {
-      console.error("Failed to fetch Indeed config", error);
-    } finally {
-      setIsLoading(false);
+    if (fetchedConfig) {
+      setConfig(fetchedConfig as any);
+      setEditConfig(fetchedConfig as any);
     }
-  };
+  }, [fetchedConfig]);
 
   const handleSave = async () => {
-    setIsSaving(true);
     try {
-      const res = await fetch("/api/indeed-config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(editConfig),
-      });
-
-      if (res.ok) {
-        setConfig(editConfig);
-        setIsEditing(false);
-        toast.success("Indeed config saved!");
-      } else {
-        toast.error("Failed to save configuration.");
-      }
-    } catch (error) {
-      toast.error("Error saving configuration");
-    } finally {
-      setIsSaving(false);
+      await updateIndeedConfig(editConfig as any).unwrap();
+      setConfig(editConfig);
+      setIsEditing(false);
+      toast.success("Indeed config saved!");
+    } catch (error: any) {
+      toast.error(error?.data?.error || "Failed to save configuration.");
     }
   };
 

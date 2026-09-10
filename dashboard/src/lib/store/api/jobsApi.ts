@@ -73,6 +73,15 @@ export const jobsApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: [{ type: 'Jobs', id: 'LIST' }, 'Activities'],
     }),
+
+    updateJobs: builder.mutation<{ success: boolean; message?: string }, any[]>({
+      query: (body) => ({
+        url: '/jobs',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: [{ type: 'Jobs', id: 'LIST' }, 'Activities'],
+    }),
   }),
 });
 
@@ -80,4 +89,5 @@ export const {
   useGetJobsQuery,
   useDeleteJobMutation,
   useRerunJobMutation,
+  useUpdateJobsMutation,
 } = jobsApi;

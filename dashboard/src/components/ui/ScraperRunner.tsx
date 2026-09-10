@@ -1,33 +1,26 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { SearchCode, Play, RotateCcw, AlertTriangle, CheckCircle, ShieldAlert, Square, Terminal } from "lucide-react";
 import toast from "react-hot-toast";
+import { useGetScraperStatusQuery, useStartScraperMutation, useStopScraperMutation } from "@/lib/store/api/scraperApi";
 
 export default function ScraperRunner() {
-  const [status, setStatus] = useState<string>("Idle");
-  const [logs, setLogs] = useState<string>("");
-  const [isLoading, setIsLoading] = useState(false);
+  const { data: scraperData, refetch: refetchStatus } = useGetScraperStatusQuery(undefined, {
+    pollingInterval: 2000,
+  });
+
+  const [startScraper, { isLoading }] = useStartScraperMutation();
+  const [stopScraper] = useStopScraperMutation();
+
+  const status = scraperData?.status || "Idle";
+  const logs = Array.isArray((scraperData as any)?.logs)
+    ? (scraperData as any).logs.join("\n")
+    : typeof (scraperData as any)?.logs === "string"
+    ? (scraperData as any).logs
+    : "";
+
   const logEndRef = useRef<HTMLDivElement>(null);
-
-  const fetchStatus = async () => {
-    try {
-      const res = await fetch("/api/scraper/status");
-      if (res.ok) {
-        const data = await res.json();
-        setStatus(data.status);
-        setLogs(data.logs);
-      }
-    } catch (error) {
-      console.error("Failed to fetch scraper status", error);
-    }
-  };
-
-  useEffect(() => {
-    fetchStatus();
-    const interval = setInterval(fetchStatus, 2000);
-    return () => clearInterval(interval);
-  }, []);
 
   useEffect(() => {
     if (logEndRef.current) {
@@ -36,35 +29,22 @@ export default function ScraperRunner() {
   }, [logs]);
 
   const handleStart = async () => {
-    setIsLoading(true);
     try {
-      await fetch("/api/scraper/start", {
-        method: "POST",
-      });
-      setStatus("Running");
-      setLogs("");
-      fetchStatus();
+      await startScraper().unwrap();
       toast.success("Authenticated scraper launched!");
-    } catch (error) {
-      toast.error("Failed to start scraper");
-    } finally {
-      setIsLoading(false);
+      refetchStatus();
+    } catch (error: any) {
+      toast.error(error?.data?.error || "Failed to start scraper");
     }
   };
 
   const handleStop = async () => {
-    setIsLoading(true);
     try {
-      await fetch("/api/scraper/start", {
-        method: "DELETE",
-      });
-      setStatus("Idle");
-      fetchStatus();
-      toast.success("Scraper session stopped.");
-    } catch (error) {
-      toast.error("Failed to stop scraper");
-    } finally {
-      setIsLoading(false);
+      await stopScraper().unwrap();
+      toast.success("Scraper engine stop requested!");
+      refetchStatus();
+    } catch (error: any) {
+      toast.error(error?.data?.error || "Failed to stop scraper");
     }
   };
 

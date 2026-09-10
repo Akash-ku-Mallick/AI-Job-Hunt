@@ -17,6 +17,9 @@ import {
 import { toast } from "react-hot-toast";
 import { HRContact, ParseResponse } from "../types";
 
+import { useSendOutreachEmailMutation } from "@/lib/store/api/emailConfigApi";
+import { useSendPhoneOutreachMutation } from "@/lib/store/api/outreachApi";
+
 interface OutreachSuiteProps {
   result: ParseResponse;
   selectedContact: HRContact | null;
@@ -31,6 +34,9 @@ export default function OutreachSuite({
   onJobStatusUpdate
 }: OutreachSuiteProps) {
   const [activeTab, setActiveTab] = useState<"email" | "whatsapp">("email");
+
+  const [sendOutreachEmail] = useSendOutreachEmailMutation();
+  const [sendPhoneOutreach] = useSendPhoneOutreachMutation();
 
   // Email state
   const [emailTo, setEmailTo] = useState(
@@ -66,31 +72,26 @@ export default function OutreachSuite({
       const titleClean = result?.job?.Title || (selectedContact ? selectedContact.job_title : null) || "Role";
       const folderName = `${companyClean.replace(/[^a-zA-Z0-9]/g, '_')}_${titleClean.replace(/[^a-zA-Z0-9]/g, '_')}`;
 
-      const res = await fetch("/api/email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contactEmail: emailTo.trim(),
-          cc: emailCc.trim(),
-          bcc: emailBcc.trim(),
-          subject: emailSubject,
-          emailBody,
-          jobTitle: titleClean,
-          company: companyClean,
-          folderName,
-          referenceUrl: result?.job?.ReferenceURL || ""
-        })
-      });
+      const res = await sendOutreachEmail({
+        contactEmail: emailTo.trim(),
+        cc: emailCc.trim(),
+        bcc: emailBcc.trim(),
+        subject: emailSubject,
+        emailBody,
+        jobTitle: titleClean,
+        company: companyClean,
+        folderName,
+        referenceUrl: result?.job?.ReferenceURL || ""
+      }).unwrap();
 
-      const data = await res.json();
-      if (res.ok && data.success) {
+      if (res.success) {
         toast.success(`Outreach email successfully sent to ${emailTo.trim()}!`);
         if (onJobStatusUpdate) onJobStatusUpdate("Outreach Sent");
       } else {
-        toast.error(data.error || "Failed to send outreach email.");
+        toast.error("Failed to send outreach email.");
       }
     } catch (err: any) {
-      toast.error("Error sending email: " + err.message);
+      toast.error("Error sending email: " + (err?.data?.error || err.message));
     } finally {
       setSendingEmail(false);
     }
@@ -107,29 +108,24 @@ export default function OutreachSuite({
       const companyClean = result?.job?.Company || (selectedContact ? selectedContact.company_name : null) || "Company";
       const titleClean = result?.job?.Title || (selectedContact ? selectedContact.job_title : null) || "Role";
 
-      const res = await fetch("/api/outreach/phone", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contactPhone: phoneTo.trim(),
-          messageText: whatsappBody,
-          jobTitle: titleClean,
-          company: companyClean,
-          referenceUrl: result?.job?.ReferenceURL || "",
-          channel: "whatsapp"
-        })
-      });
+      const res = await sendPhoneOutreach({
+        contactPhone: phoneTo.trim(),
+        messageText: whatsappBody,
+        jobTitle: titleClean,
+        company: companyClean,
+        referenceUrl: result?.job?.ReferenceURL || "",
+        channel: "whatsapp"
+      }).unwrap();
 
-      const data = await res.json();
-      if (res.ok && data.success) {
+      if (res.success) {
         toast.success(`Opening WhatsApp Chat with ${phoneTo.trim()}...`);
-        window.open(data.waUrl, '_blank');
+        if (res.waUrl) window.open(res.waUrl, '_blank');
         if (onJobStatusUpdate) onJobStatusUpdate("Outreach Sent (WhatsApp)");
       } else {
-        toast.error(data.error || "Failed to launch WhatsApp outreach.");
+        toast.error("Failed to launch WhatsApp outreach.");
       }
     } catch (err: any) {
-      toast.error("Error launching WhatsApp: " + err.message);
+      toast.error("Error launching WhatsApp: " + (err?.data?.error || err.message));
     } finally {
       setLaunchingWhatsApp(false);
     }

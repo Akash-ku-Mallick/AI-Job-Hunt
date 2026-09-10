@@ -4,62 +4,36 @@ import { useState, useEffect } from "react";
 import { Sparkles, Save, X, Edit2, RotateCcw, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
 import { DEFAULT_SYSTEM_PROMPT } from "@/app/lib/defaultPrompt";
+import { useGetAiPromptConfigQuery, useUpdateAiPromptConfigMutation } from "@/lib/store/api/configsApi";
 
 export default function AIPromptConfigurator() {
+  const { data: configData, isLoading } = useGetAiPromptConfigQuery();
+  const [updateAiPromptConfig, { isLoading: isSaving }] = useUpdateAiPromptConfigMutation();
+
   const [prompt, setPrompt] = useState("");
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editPrompt, setEditPrompt] = useState("");
 
   useEffect(() => {
-    fetchPrompt();
-  }, []);
-
-  const fetchPrompt = async () => {
-    try {
-      const res = await fetch("/api/jd-automation/prompt/config");
-      if (res.ok) {
-        const data = await res.json();
-        setPrompt(data.prompt || DEFAULT_SYSTEM_PROMPT);
-        setEditPrompt(data.prompt || DEFAULT_SYSTEM_PROMPT);
-      } else {
-        toast.error("Failed to fetch system prompt config.");
-      }
-    } catch (error) {
-      console.error("Failed to fetch prompt config", error);
-      toast.error("Error connecting to server.");
-    } finally {
-      setIsLoading(false);
+    if (configData) {
+      const p = (configData as any).prompt || configData.systemPrompt || DEFAULT_SYSTEM_PROMPT;
+      setPrompt(p);
+      setEditPrompt(p);
     }
-  };
+  }, [configData]);
 
   const handleSave = async () => {
     if (!editPrompt.trim()) {
       toast.error("Prompt cannot be empty");
       return;
     }
-    setIsSaving(true);
     try {
-      const res = await fetch("/api/jd-automation/prompt/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: editPrompt.trim() }),
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        setPrompt(editPrompt.trim());
-        setIsEditing(false);
-        toast.success(data.message || "AI Refine prompt saved!");
-      } else {
-        const err = await res.json();
-        toast.error(err.error || "Failed to save configuration.");
-      }
-    } catch (error) {
-      toast.error("Error saving configuration");
-    } finally {
-      setIsSaving(false);
+      await updateAiPromptConfig({ systemPrompt: editPrompt.trim() } as any).unwrap();
+      setPrompt(editPrompt.trim());
+      setIsEditing(false);
+      toast.success("AI Refine prompt saved!");
+    } catch (error: any) {
+      toast.error(error?.data?.error || "Failed to save configuration.");
     }
   };
 

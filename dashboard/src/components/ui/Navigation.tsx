@@ -24,9 +24,12 @@ import { useAppSelector } from "@/lib/store/hooks";
 import { useLogoutMutation } from "@/lib/store/api/authApi";
 import toast from "react-hot-toast";
 
+import { useGetHrContactsQuery } from "@/lib/store/api/hrContactsApi";
+
 export default function Navigation() {
   const pathname = usePathname();
   const router = useRouter();
+  const { data: hrData } = useGetHrContactsQuery({ limit: 1 });
   const [dbConnected, setDbConnected] = useState<boolean>(true);
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
   const [isMobileOpen, setIsMobileOpen] = useState<boolean>(false);
@@ -41,12 +44,13 @@ export default function Navigation() {
     if (savedCollapse !== null) {
       setIsCollapsed(savedCollapse === "true");
     }
-
-    fetch("/api/hr-contacts?limit=1")
-      .then(res => res.json())
-      .then(data => setDbConnected(!!data.dbConnected))
-      .catch(() => setDbConnected(false));
   }, []);
+
+  useEffect(() => {
+    if (hrData) {
+      setDbConnected(!!hrData.dbConnected);
+    }
+  }, [hrData]);
 
   const toggleCollapse = () => {
     const nextState = !isCollapsed;

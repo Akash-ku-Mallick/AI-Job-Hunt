@@ -24,37 +24,18 @@ import {
 import { toast } from "react-hot-toast";
 import { Job } from "../types";
 
+import { useGetJdHistoryQuery } from "@/lib/store/api/jdAutomationApi";
+
 interface JdHistoryTabProps {
   onLoadJobForFollowUp: (job: Job) => void;
 }
 
 export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps) {
-  const [historyJobs, setHistoryJobs] = useState<Job[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data: historyData, isFetching: loading, refetch } = useGetJdHistoryQuery();
+  const historyJobs: Job[] = historyData?.jobs || [];
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [selectedHistoryJob, setSelectedHistoryJob] = useState<Job | null>(null);
-
-  const fetchHistory = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/jd-automation/history");
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setHistoryJobs(data.jobs || []);
-      } else {
-        toast.error(data.error || "Failed to load history");
-      }
-    } catch (err: any) {
-      toast.error("Error loading history: " + err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchHistory();
-  }, []);
 
   const filteredJobs = historyJobs.filter((j) => {
     const searchLower = searchTerm.toLowerCase();
@@ -131,7 +112,7 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
           </div>
 
           <button
-            onClick={fetchHistory}
+            onClick={() => refetch()}
             className="p-2 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 hover:text-white hover:border-slate-700 transition-all"
             title="Refresh History"
           >

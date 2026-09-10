@@ -35,8 +35,13 @@ export const activitiesApi = baseApi.injectEndpoints({
       providesTags: ['Activities'],
     }),
 
-    searchActivities: builder.query<ActivityItem[], string>({
+    searchActivities: builder.query<{ activities: ActivityItem[] }, string>({
       query: (term) => `/activities/search?q=${encodeURIComponent(term)}`,
+      providesTags: ['Activities'],
+    }),
+
+    getActivitySuggestions: builder.query<{ suggestions: any[] }, string>({
+      query: (term) => `/activities/suggestions?q=${encodeURIComponent(term)}`,
       providesTags: ['Activities'],
     }),
   }),
@@ -45,4 +50,7 @@ export const activitiesApi = baseApi.injectEndpoints({
 export const {
   useGetActivitiesQuery,
   useSearchActivitiesQuery,
+  useGetActivitySuggestionsQuery,
+  useLazyGetActivitySuggestionsQuery,
+  useLazySearchActivitiesQuery,
 } = activitiesApi;

@@ -37,13 +37,19 @@ import {
   TableCell
 } from "@/components/ui/table";
 import { Pagination } from "@/components/Pagination";
+import {
+  useGetHrContactsQuery,
+  useGetRelationsQuery,
+  useUploadHrPipelineMutation,
+  useUnlinkHrContactMutation,
+} from "@/lib/store/api/hrContactsApi";
+import { useGetEmailConfigQuery, useSendOutreachEmailMutation } from "@/lib/store/api/emailConfigApi";
+import { useDeleteJobMutation } from "@/lib/store/api/jobsApi";
+import { useBlacklistJobCompanyMutation, useManualAddContactMutation } from "@/lib/store/api/outreachApi";
 
 export default function HRPipelinePage() {
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
-  const [contacts, setContacts] = useState<any[]>([]);
-  const [relations, setRelations] = useState<any[]>([]);
-  const [dbConnected, setDbConnected] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<"contacts" | "relations">("contacts");
   const [searchTerm, setSearchTerm] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
@@ -52,9 +58,30 @@ export default function HRPipelinePage() {
   // Pagination States
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const [totalContacts, setTotalContacts] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
-  const [globalStats, setGlobalStats] = useState({ totalProspects: 0, enrichedCompanies: 0 });
+
+  // RTK Query Hooks
+  const { data: contactsData, isFetching: isFetchingContacts } = useGetHrContactsQuery({
+    page: currentPage,
+    limit: pageSize,
+    search: searchTerm,
+  });
+  const { data: relationsData } = useGetRelationsQuery();
+  const { data: emailConfigData } = useGetEmailConfigQuery();
+
+  const [uploadHrPipeline] = useUploadHrPipelineMutation();
+  const [sendOutreachEmail] = useSendOutreachEmailMutation();
+  const [deleteJob] = useDeleteJobMutation();
+  const [blacklistCompany] = useBlacklistJobCompanyMutation();
+  const [unlinkRecruiter] = useUnlinkHrContactMutation();
+  const [manualAddContact] = useManualAddContactMutation();
+
+  const contacts = contactsData?.contacts || [];
+  const relations = relationsData?.relations || [];
+  const dbConnected = !!contactsData?.dbConnected;
+  const totalContacts = contactsData?.pagination?.total || 0;
+  const totalPages = contactsData?.pagination?.totalPages || 1;
+  const globalStats = contactsData?.stats || { totalProspects: 0, enrichedCompanies: 0 };
+  const emailTemplate = emailConfigData?.template || null;
 
   // Email Preview Modal States
   const [emailModalOpen, setEmailModalOpen] = useState(false);
@@ -73,9 +100,6 @@ export default function HRPipelinePage() {
   const [newRecruiterEmail, setNewRecruiterEmail] = useState("");
   const [isScrapingRecruiter, setIsScrapingRecruiter] = useState(false);
 
-  // Email Template State
-  const [emailTemplate, setEmailTemplate] = useState<{ subject: string; body: string } | null>(null);
-
   // Custom Confirmation Modal States
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
   const [confirmModalTitle, setConfirmModalTitle] = useState("");
@@ -85,63 +109,6 @@ export default function HRPipelinePage() {
     type: "delete_job" | "blacklist_company" | "unlink_recruiter" | null;
     payload: any;
   }>({ type: null, payload: null });
-
-  useEffect(() => {
-    fetchContacts(1, pageSize, searchTerm);
-    fetchRelations();
-    fetchEmailTemplate();
-  }, []);
-
-  const fetchEmailTemplate = async () => {
-    try {
-      const res = await fetch("/api/email-config");
-      const data = await res.json();
-      if (res.ok && data.template) {
-        setEmailTemplate(data.template);
-      }
-    } catch (err) {
-      console.error("Error loading email template:", err);
-    }
-  };
-
-  const fetchContacts = async (page = currentPage, limit = pageSize, search = searchTerm) => {
-    try {
-      const queryParams = new URLSearchParams({
-        page: page.toString(),
-        limit: limit.toString(),
-        search: search
-      });
-      const res = await fetch(`/api/hr-contacts?${queryParams.toString()}`);
-      const data = await res.json();
-      if (data.contacts) {
-        setContacts(data.contacts);
-      }
-      if (data.pagination) {
-        setCurrentPage(data.pagination.page);
-        setPageSize(data.pagination.limit);
-        setTotalContacts(data.pagination.total);
-        setTotalPages(data.pagination.totalPages);
-      }
-      if (data.stats) {
-        setGlobalStats(data.stats);
-      }
-      setDbConnected(!!data.dbConnected);
-    } catch (err) {
-      console.error("Error fetching contacts:", err);
-    }
-  };
-
-  const fetchRelations = async () => {
-    try {
-      const res = await fetch("/api/relations");
-      const data = await res.json();
-      if (data.relations) {
-        setRelations(data.relations);
-      }
-    } catch (err) {
-      console.error("Error fetching relations:", err);
-    }
-  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -165,25 +132,14 @@ export default function HRPipelinePage() {
         formData.append("file", file);
       }
 
-      const res = await fetch("/api/hr-pipeline", {
-        method: "POST",
-        body: formData,
-      });
-
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const res = await uploadHrPipeline(formData).unwrap();
+      if (res.success) {
         setStatusMessage("Pipeline executed successfully!");
-        if (data.contacts) {
-          setContacts(data.contacts);
-        } else {
-          fetchContacts();
-        }
-        fetchRelations();
       } else {
-        setStatusMessage(`Pipeline failed: ${data.error || "Unknown error"}`);
+        setStatusMessage(`Pipeline failed: ${(res as any).error || "Unknown error"}`);
       }
     } catch (err: any) {
-      setStatusMessage(`Error: ${err.message || "Failed to execute pipeline"}`);
+      setStatusMessage(`Error: ${err?.data?.error || err.message || "Failed to execute pipeline"}`);
     } finally {
       setLoading(false);
     }
@@ -194,9 +150,9 @@ export default function HRPipelinePage() {
     const headers = Object.keys(contacts[0]).filter(k => k !== "_id" && k !== "normalized_company");
     const csvRows = [
       headers.join(","),
-      ...contacts.map(row =>
+      ...contacts.map((row: any) =>
         headers.map(field => {
-          const val = row[field] || "";
+          const val = (row as Record<string, any>)[field] || "";
           return `"${String(val).replace(/"/g, '""')}"`;
         }).join(",")
       )
@@ -252,60 +208,40 @@ export default function HRPipelinePage() {
     if (!type || !payload) return;
 
     if (type === "delete_job") {
-      const { jobId, refUrl, company } = payload;
+      const { jobId, refUrl } = payload;
       try {
-        const queryParams = new URLSearchParams();
-        if (jobId) queryParams.set("id", jobId);
-        if (refUrl) queryParams.set("refUrl", refUrl);
-
-        const res = await fetch(`/api/jobs?${queryParams.toString()}`, {
-          method: "DELETE"
-        });
-        const data = await res.json();
-        if (res.ok && data.success) {
+        const res = await deleteJob({ id: jobId, refUrl }).unwrap();
+        if (res.success) {
           toast.success("Job removed successfully!");
-          fetchRelations();
         } else {
-          toast.error("Failed to remove job: " + (data.error || "Unknown error"));
+          toast.error("Failed to remove job: " + (res.message || "Unknown error"));
         }
-      } catch (err) {
-        toast.error("Network error removing job");
+      } catch (err: any) {
+        toast.error(err?.data?.error || "Network error removing job");
       }
     } else if (type === "blacklist_company") {
       const { companyName } = payload;
       try {
-        const res = await fetch("/api/jobs/blacklist", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ companyName })
-        });
-        const data = await res.json();
-        if (res.ok && data.success) {
+        const res = await blacklistCompany({ companyName }).unwrap();
+        if (res.success) {
           toast.success(`'${companyName}' blacklisted successfully!`);
-          fetchRelations();
         } else {
-          toast.error("Failed to blacklist company: " + (data.error || "Unknown error"));
+          toast.error("Failed to blacklist company");
         }
-      } catch (err) {
-        toast.error("Network error blacklisting company");
+      } catch (err: any) {
+        toast.error(err?.data?.error || "Network error blacklisting company");
       }
     } else if (type === "unlink_recruiter") {
-      const { contactId, jobId, refUrl } = payload;
+      const { contactId } = payload;
       try {
-        const res = await fetch("/api/contacts/unlink", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ contactId, jobId, refUrl })
-        });
-        const data = await res.json();
-        if (res.ok && data.success) {
+        const res = await unlinkRecruiter({ contactId }).unwrap();
+        if (res.success) {
           toast.success("Recruiter unlinked successfully!");
-          fetchRelations();
         } else {
-          toast.error("Failed to unlink recruiter: " + (data.error || "Unknown error"));
+          toast.error("Failed to unlink recruiter: " + (res.message || "Unknown error"));
         }
-      } catch (err) {
-        toast.error("Network error unlinking recruiter");
+      } catch (err: any) {
+        toast.error(err?.data?.error || "Network error unlinking recruiter");
       }
     }
 
@@ -330,31 +266,24 @@ export default function HRPipelinePage() {
     const companyName = targetJobForRecruiter?.Company || "";
 
     try {
-      const res = await fetch("/api/contacts/manual", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          companyName,
-          linkedinUrl: newRecruiterLinkedinUrl,
-          email: newRecruiterEmail
-        })
-      });
-      const data = await res.json();
+      const res = await manualAddContact({
+        companyName,
+        linkedinUrl: newRecruiterLinkedinUrl,
+        email: newRecruiterEmail
+      }).unwrap();
 
-      if (res.ok && data.success) {
-        if (data.warning) {
-          toast.success("Recruiter added with default placeholders (Scrape failed: " + data.warning + ")");
+      if (res.success) {
+        if ((res as any).warning) {
+          toast.success("Recruiter added with default placeholders (Scrape failed: " + (res as any).warning + ")");
         } else {
           toast.success("Recruiter added and details scraped successfully!");
         }
         setAddRecruiterModalOpen(false);
-        fetchRelations();
-        fetchContacts(currentPage);
       } else {
-        toast.error("Failed to add recruiter: " + (data.error || "Unknown error"));
+        toast.error("Failed to add recruiter");
       }
-    } catch (err) {
-      toast.error("Network error adding recruiter");
+    } catch (err: any) {
+      toast.error(err?.data?.error || "Network error adding recruiter");
     } finally {
       setIsScrapingRecruiter(false);
     }
@@ -449,35 +378,30 @@ Email: akashkumarmallick.webdev@gmail.com`;
     const folderName = modalJob?.Company ? `${modalJob.Company.replace(/[^a-zA-Z0-9]/g, '_')}_${(modalJob.Title || '').replace(/[^a-zA-Z0-9]/g, '_')}` : "";
 
     try {
-      const res = await fetch("/api/email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contactEmail: targetEmail,
-          subject: modalSubject,
-          emailBody: modalBody,
-          jobTitle: modalJob?.Title || modalContact.job_title || "Developer",
-          company: modalContact.company_name || modalJob?.Company || "Company",
-          folderName
-        })
-      });
+      const res = await sendOutreachEmail({
+        contactEmail: targetEmail,
+        subject: modalSubject,
+        emailBody: modalBody,
+        jobTitle: modalJob?.Title || modalContact.job_title || "Developer",
+        company: modalContact.company_name || modalJob?.Company || "Company",
+        folderName
+      }).unwrap();
 
-      const data = await res.json();
-      if (res.ok && data.success) {
+      if (res.success) {
         setEmailResult({
           success: true,
-          message: `Email successfully sent to ${targetEmail}! (Message ID: ${data.messageId || 'OK'})`
+          message: `Email successfully sent to ${targetEmail}! (Message ID: ${res.messageId || 'OK'})`
         });
       } else {
         setEmailResult({
           success: false,
-          message: data.error || "Failed to send email. Please check Email Configuration in dashboard settings."
+          message: "Failed to send email. Please check Email Configuration in dashboard settings."
         });
       }
     } catch (err: any) {
       setEmailResult({
         success: false,
-        message: err.message || "Network error while sending email."
+        message: err?.data?.error || err.message || "Network error while sending email."
       });
     } finally {
       setSendingEmail(false);
@@ -669,9 +593,8 @@ Email: akashkumarmallick.webdev@gmail.com`;
               placeholder="Search by name, company, email..."
               value={searchTerm}
               onChange={(e) => {
-                const val = e.target.value;
-                setSearchTerm(val);
-                fetchContacts(1, pageSize, val);
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
               }}
               className="w-full bg-slate-800 border border-slate-700/80 rounded-xl pl-9 pr-4 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
             />
@@ -798,10 +721,10 @@ Email: akashkumarmallick.webdev@gmail.com`;
               totalPages={totalPages}
               totalItems={totalContacts}
               pageSize={pageSize}
-              onPageChange={(page) => fetchContacts(page, pageSize, searchTerm)}
+              onPageChange={(page) => setCurrentPage(page)}
               onPageSizeChange={(newSize) => {
                 setPageSize(newSize);
-                fetchContacts(1, newSize, searchTerm);
+                setCurrentPage(1);
               }}
             />
           </div>

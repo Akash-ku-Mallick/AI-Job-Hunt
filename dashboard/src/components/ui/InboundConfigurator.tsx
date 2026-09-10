@@ -3,8 +3,14 @@
 import { useState, useEffect } from "react";
 import { Mail, Save, Play, CheckCircle, AlertCircle, Key, Send, Eye, EyeOff, ShieldAlert } from "lucide-react";
 import toast from "react-hot-toast";
+import { useGetEmailConfigQuery } from "@/lib/store/api/emailConfigApi";
+import { useLazyGetTelegramChatsQuery, useTestInboundEmailMutation } from "@/lib/store/api/configsApi";
 
 export default function InboundConfigurator() {
+  const { data: emailConfigData, isLoading, refetch: refetchConfig } = useGetEmailConfigQuery();
+  const [getTelegramChats] = useLazyGetTelegramChatsQuery();
+  const [testInboundEmail] = useTestInboundEmailMutation();
+
   const [config, setConfig] = useState<any>({
     authMode: "imap",
     email: "",
@@ -20,7 +26,6 @@ export default function InboundConfigurator() {
     }
   });
 
-  const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isTestingTg, setIsTestingTg] = useState(false);
   const [isPolling, setIsPolling] = useState(false);
@@ -30,13 +35,33 @@ export default function InboundConfigurator() {
   const [isFetchingChats, setIsFetchingChats] = useState(false);
 
   useEffect(() => {
-    fetchConfig();
-    
+    if (emailConfigData) {
+      setConfig((prev: any) => ({
+        ...prev,
+        ...emailConfigData,
+        oauth2: {
+          clientId: (emailConfigData as any).oauth2?.clientId || "",
+          clientSecret: (emailConfigData as any).oauth2?.clientSecret || "",
+          accessToken: (emailConfigData as any).oauth2?.accessToken || "",
+          refreshToken: (emailConfigData as any).oauth2?.refreshToken || ""
+        },
+        telegram: {
+          botToken: (emailConfigData as any).telegram?.botToken || "",
+          chatId: (emailConfigData as any).telegram?.chatId || ""
+        }
+      }));
+
+      if ((emailConfigData as any).telegram?.botToken) {
+        fetchTelegramChats((emailConfigData as any).telegram.botToken);
+      }
+    }
+  }, [emailConfigData]);
+
+  useEffect(() => {
     // Check url search params for success/error query params from oauth redirect callbacks
     const params = new URLSearchParams(window.location.search);
     if (params.get("oauth_success")) {
       toast.success("Google Gmail OAuth connected successfully!");
-      // Clean query parameters from URL
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (params.get("oauth_error")) {
       toast.error("OAuth connection failed: " + params.get("oauth_error"));
@@ -46,10 +71,9 @@ export default function InboundConfigurator() {
 
   const fetchTelegramChats = async (token: string) => {
     try {
-      const res = await fetch(`/api/email/telegram-chats?token=${token}`);
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.chats)) {
-        setDetectedChats(data.chats);
+      const res = await getTelegramChats().unwrap();
+      if (Array.isArray(res.chats)) {
+        setDetectedChats(res.chats);
       }
     } catch (e) {}
   };
@@ -62,54 +86,19 @@ export default function InboundConfigurator() {
     
     setIsFetchingChats(true);
     try {
-      const res = await fetch(`/api/email/telegram-chats?token=${config.telegram.botToken}`);
-      const data = await res.json();
-      
-      if (res.ok && Array.isArray(data.chats)) {
-        setDetectedChats(data.chats);
-        if (data.chats.length === 0) {
+      const res = await getTelegramChats().unwrap();
+      if (Array.isArray(res.chats)) {
+        setDetectedChats(res.chats);
+        if (res.chats.length === 0) {
           toast.error("No active chats found. Please send your bot a message (e.g. 'Hi') first, then retry!");
         } else {
-          toast.success(`Discovered ${data.chats.length} active chat(s)! Select yours from the dropdown.`);
+          toast.success(`Discovered ${res.chats.length} active chat(s)! Select yours from the dropdown.`);
         }
-      } else {
-        toast.error("Failed to detect users: " + (data.error || "Unknown error"));
       }
-    } catch (e) {
-      toast.error("Network error fetching Telegram chats");
+    } catch (e: any) {
+      toast.error("Error fetching Telegram chats: " + (e?.data?.error || e?.message || "Unknown error"));
     } finally {
       setIsFetchingChats(false);
-    }
-  };
-
-  const fetchConfig = async () => {
-    try {
-      const res = await fetch("/api/email-config");
-      if (res.ok) {
-        const data = await res.json();
-        setConfig((prev: any) => ({
-          ...prev,
-          ...data,
-          oauth2: {
-            clientId: data.oauth2?.clientId || "",
-            clientSecret: data.oauth2?.clientSecret || "",
-            accessToken: data.oauth2?.accessToken || "",
-            refreshToken: data.oauth2?.refreshToken || ""
-          },
-          telegram: {
-            botToken: data.telegram?.botToken || "",
-            chatId: data.telegram?.chatId || ""
-          }
-        }));
-        
-        if (data.telegram?.botToken) {
-          fetchTelegramChats(data.telegram.botToken);
-        }
-      }
-    } catch (error) {
-      console.error("Failed to fetch email config", error);
-    } finally {
-      setIsLoading(false);
     }
   };
 
@@ -132,7 +121,7 @@ export default function InboundConfigurator() {
 
       if (res.ok) {
         toast.success("Inbound credentials saved!");
-        fetchConfig();
+        refetchConfig();
       } else {
         const errData = await res.json();
         toast.error("Failed to save credentials: " + errData.error);
@@ -186,19 +175,14 @@ export default function InboundConfigurator() {
       }
 
       // 2. Trigger test alert
-      const res = await fetch("/api/email/test-inbound", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "test_telegram", telegramMessage: tgTestMsg }),
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const data = await testInboundEmail({ action: "test_telegram", telegramMessage: tgTestMsg }).unwrap();
+      if (data.success) {
         toast.success("Telegram test message sent!");
       } else {
-        toast.error("Telegram test failed: " + (data.error || data.stderr));
+        toast.error("Telegram test failed: " + ((data as any).error || (data as any).stderr));
       }
-    } catch (e) {
-      toast.error("Network error testing telegram alert");
+    } catch (e: any) {
+      toast.error(e?.data?.error || "Network error testing telegram alert");
     } finally {
       setIsTestingTg(false);
     }
@@ -208,19 +192,14 @@ export default function InboundConfigurator() {
     setIsPolling(true);
     toast.loading("Polling inbox, checking replies, and running local LLM analysis...", { id: "polling-toast" });
     try {
-      const res = await fetch("/api/email/test-inbound", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "poll_now" }),
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const data = await testInboundEmail({ action: "poll_now" }).unwrap();
+      if (data.success) {
         toast.success("Inbox successfully polled! Processed new emails.", { id: "polling-toast" });
       } else {
-        toast.error("Inbox poll failed: " + (data.error || data.stderr), { id: "polling-toast" });
+        toast.error("Inbox poll failed: " + ((data as any).error || (data as any).stderr), { id: "polling-toast" });
       }
-    } catch (e) {
-      toast.error("Network error polling inbox", { id: "polling-toast" });
+    } catch (e: any) {
+      toast.error(e?.data?.error || "Network error polling inbox", { id: "polling-toast" });
     } finally {
       setIsPolling(false);
     }

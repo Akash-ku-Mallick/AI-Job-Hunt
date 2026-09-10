@@ -5,16 +5,24 @@ export interface HRContactItem {
   firstName?: string;
   lastName?: string;
   company_name?: string;
+  company_website?: string;
   job_title?: string;
+  occupation?: string;
   proEmail?: string;
   linkedinEmail?: string;
   linkedinUrl?: string;
+  proPhone?: string;
+  phone?: string;
   verificationStatus?: string;
+  isCatchAll?: boolean;
+  emailConfidence?: number;
   emailSent?: string;
+  lastEmailSentDate?: string;
   status?: string;
   tags?: string[];
   sentEmailsHistory?: any[];
   updated_at?: string;
+  [key: string]: any;
 }
 
 export interface HRContactsResponse {
@@ -70,6 +78,11 @@ export const hrContactsApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['HRContacts', 'Jobs', 'Activities'],
     }),
+
+    getRelations: builder.query<{ relations: any[] }, void>({
+      query: () => '/relations',
+      providesTags: ['HRContacts', 'Jobs'],
+    }),
   }),
 });
 
@@ -77,4 +90,5 @@ export const {
   useGetHrContactsQuery,
   useUnlinkHrContactMutation,
   useUploadHrPipelineMutation,
+  useGetRelationsQuery,
 } = hrContactsApi;

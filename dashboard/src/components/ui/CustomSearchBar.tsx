@@ -3,32 +3,22 @@
 import { useState } from "react";
 import { Search } from "lucide-react";
 import toast from "react-hot-toast";
+import { useSetCustomUrlMutation } from "@/lib/store/api/customSearchApi";
 
 export default function CustomSearchBar() {
   const [url, setUrl] = useState("");
-  const [isSaving, setIsSaving] = useState(false);
+  const [setCustomUrl, { isLoading: isSaving }] = useSetCustomUrlMutation();
 
   const handleSearch = async (targetUrl: string) => {
-    setIsSaving(true);
     try {
-      const response = await fetch("/api/custom-search", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ customUrl: targetUrl }),
-      });
-      if (response.ok) {
-        if (targetUrl) {
-          toast.success("Custom URL saved! Start the pipeline to begin scraping.");
-        } else {
-          toast.success("Custom URL cleared! The pipeline will use default settings.");
-        }
+      await setCustomUrl({ customUrl: targetUrl }).unwrap();
+      if (targetUrl) {
+        toast.success("Custom URL saved! Start the pipeline to begin scraping.");
       } else {
-        toast.error("Failed to update custom URL.");
+        toast.success("Custom URL cleared! The pipeline will use default settings.");
       }
-    } catch (e) {
-      toast.error("Error: " + e);
-    } finally {
-      setIsSaving(false);
+    } catch (e: any) {
+      toast.error("Error: " + (e?.data?.error || e?.message || e));
     }
   };
 

@@ -1,41 +1,22 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { 
   Briefcase, Calendar, DollarSign, Clock, ExternalLink, 
-  CheckCircle2, AlertTriangle, XCircle, ChevronDown, 
+  CheckCircle2, XCircle, ChevronDown, 
   ChevronUp, Mail, RefreshCw, MessageSquare
 } from "lucide-react";
-import toast from "react-hot-toast";
+import { useGetOffersQuery } from "@/lib/store/api/offersApi";
 
 export default function OffersTracker() {
-  const [offers, setOffers] = useState<any[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const { data: offersData, isLoading, refetch: fetchOffers } = useGetOffersQuery();
   const [filter, setFilter] = useState<string>("ALL");
   const [expandedOfferId, setExpandedOfferId] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetchOffers();
-  }, [filter]);
-
-  const fetchOffers = async () => {
-    setIsLoading(true);
-    try {
-      const url = filter === "ALL" ? "/api/offers" : `/api/offers?intent=${filter}`;
-      const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
-        setOffers(data.offers || []);
-      } else {
-        toast.error("Failed to load recruitment replies.");
-      }
-    } catch (e) {
-      console.error(e);
-      toast.error("Error loading offers.");
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const rawOffers = offersData?.offers || [];
+  const offers = filter === "ALL" 
+    ? rawOffers 
+    : rawOffers.filter((o: any) => o.classification?.intent === filter || o.status === filter);
 
   const toggleExpand = (id: string) => {
     setExpandedOfferId(expandedOfferId === id ? null : id);
@@ -138,8 +119,8 @@ export default function OffersTracker() {
         <div className="space-y-3">
           {offers.map((item) => {
             const isExpanded = expandedOfferId === item._id;
-            const intent = getIntentStyle(item.classification?.intent);
-            const formattedDate = new Date(item.dateReceived).toLocaleDateString("en-US", {
+            const intent = getIntentStyle(item.classification?.intent || "");
+            const formattedDate = new Date(item.dateReceived || item.dateAdded || Date.now()).toLocaleDateString("en-US", {
               month: "short",
               day: "numeric",
               hour: "2-digit",
@@ -154,7 +135,7 @@ export default function OffersTracker() {
                 
                 {/* Primary Card View */}
                 <div 
-                  onClick={() => toggleExpand(item._id)}
+                  onClick={() => item._id && toggleExpand(item._id)}
                   className="p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 cursor-pointer select-none"
                 >
                   

@@ -5,10 +5,12 @@ import { Mail, Save, X, Play, CheckCircle, AlertCircle } from "lucide-react";
 import toast from "react-hot-toast";
 
 import { useGetEmailConfigQuery, useUpdateEmailConfigMutation } from "@/lib/store/api/emailConfigApi";
+import { useTestEmailConfigMutation } from "@/lib/store/api/configsApi";
 
 export default function EmailConfigurator() {
   const { data: fetchedConfig, isLoading, refetch } = useGetEmailConfigQuery();
   const [updateEmailConfig, { isLoading: isSaving }] = useUpdateEmailConfigMutation();
+  const [testEmailConfig, { isLoading: isTesting }] = useTestEmailConfigMutation();
 
   const [config, setConfig] = useState({
     provider: "Gmail",
@@ -19,7 +21,6 @@ export default function EmailConfigurator() {
     testPassed: false
   });
   
-  const [isTesting, setIsTesting] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editConfig, setEditConfig] = useState(config);
 
@@ -60,22 +61,18 @@ export default function EmailConfigurator() {
   };
 
   const handleTestEmail = async () => {
-    setIsTesting(true);
     try {
-      const res = await fetch("/api/email-test", { method: "POST" });
-      const data = await res.json();
-      
-      if (res.ok && data.success) {
+      const result = await testEmailConfig({ email: config.email, password: config.password }).unwrap();
+      if (result.success) {
         toast.success("Test email sent successfully! Check your inbox.");
         refetch();
       } else {
-        toast.error("Failed to send test email: " + data.error);
+        toast.error("Failed to send test email");
         refetch();
       }
-    } catch (error) {
-      toast.error("Error sending test email");
-    } finally {
-      setIsTesting(false);
+    } catch (error: any) {
+      toast.error(error?.data?.error || "Error sending test email");
+      refetch();
     }
   };
 

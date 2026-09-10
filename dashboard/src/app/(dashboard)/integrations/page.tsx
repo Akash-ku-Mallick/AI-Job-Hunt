@@ -363,14 +363,36 @@ const PortalCard = React.memo(({
 
 PortalCard.displayName = "PortalCard";
 
+import {
+  useGetPortalsQuery,
+  useUpdatePortalMutation,
+  useBulkUpdatePortalsMutation,
+} from "@/lib/store/api/portalsApi";
+
 export default function IntegrationsPage() {
-  const [portals, setPortals] = useState<Portal[]>([]);
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
   const [search, setSearch] = useState<string>("");
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [userStatusFilter, setUserStatusFilter] = useState<string>("All");
   const [automationFilter, setAutomationFilter] = useState<string>("All");
+
+  const { data: portalsResponse, isFetching: loading, refetch: fetchPortals } = useGetPortalsQuery({
+    search: search || undefined,
+    category: selectedCategory !== "All" ? selectedCategory : undefined,
+    user_status: userStatusFilter !== "All" ? userStatusFilter : undefined,
+    automation_status: automationFilter !== "All" ? automationFilter : undefined,
+  });
+
+  const [updatePortal] = useUpdatePortalMutation();
+  const [bulkUpdatePortals] = useBulkUpdatePortalsMutation();
+
+  const portals = (portalsResponse?.portals || []) as unknown as Portal[];
+  const stats = portalsResponse?.stats ? {
+    total_portals: portalsResponse.stats.total,
+    signed_up_count: portalsResponse.stats.signed_up,
+    automated_count: portalsResponse.stats.supported_ats,
+    pending_count: portalsResponse.stats.pending,
+    category_counts: {}
+  } as Stats : null;
 
   // Track active running auto bots
   const [runningBotPortalIds, setRunningBotPortalIds] = useState<string[]>([]);
@@ -408,33 +430,7 @@ export default function IntegrationsPage() {
   const [oauthSaving, setOauthSaving] = useState<boolean>(false);
   const [scanningJoinPage, setScanningJoinPage] = useState<boolean>(false);
 
-  const fetchPortals = useCallback(async () => {
-    setLoading(true);
-    try {
-      const query = new URLSearchParams();
-      if (search) query.append("search", search);
-      if (selectedCategory && selectedCategory !== "All") query.append("category", selectedCategory);
-      if (userStatusFilter && userStatusFilter !== "All") query.append("user_status", userStatusFilter);
-      if (automationFilter && automationFilter !== "All") query.append("automation_status", automationFilter);
-
-      const res = await fetch(`/api/portals?${query.toString()}`);
-      const data = await res.json();
-
-      if (data.success) {
-        setPortals(data.portals || []);
-        setStats(data.stats || null);
-      } else {
-        toast.error(data.error || "Failed to fetch portals");
-      }
-    } catch (err: any) {
-      toast.error("Failed to connect to MongoDB backend");
-    } finally {
-      setLoading(false);
-    }
-  }, [search, selectedCategory, userStatusFilter, automationFilter]);
-
   useEffect(() => {
-    fetchPortals();
     setCurrentPage(1);
   }, [selectedCategory, userStatusFilter, automationFilter]);
 
@@ -524,31 +520,25 @@ export default function IntegrationsPage() {
     setSavingEdit(true);
 
     try {
-      const res = await fetch("/api/portals", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          portal_id: editingPortal.portal_id,
-          user_status: editStatus,
-          email_used: editEmail,
-          username: editUsername,
-          password: editPassword,
-          notes: editNotes,
-          auth_type: editAuthType,
-          oauth_provider: editOAuthProvider
-        }),
-      });
+      const res = await updatePortal({
+        portal_id: editingPortal.portal_id,
+        user_status: editStatus,
+        email_used: editEmail,
+        username: editUsername,
+        password: editPassword,
+        notes: editNotes,
+        auth_type: editAuthType,
+        oauth_provider: editOAuthProvider
+      }).unwrap();
 
-      const data = await res.json();
-      if (data.success) {
+      if (res.success) {
         toast.success(`Updated ${editingPortal.name} account status!`);
         setEditingPortal(null);
-        fetchPortals();
       } else {
-        toast.error(data.error || "Failed to update account status");
+        toast.error("Failed to update account status");
       }
     } catch (err: any) {
-      toast.error("Error saving portal status");
+      toast.error(err?.data?.error || "Error saving portal status");
     } finally {
       setSavingEdit(false);
     }
@@ -586,18 +576,6 @@ export default function IntegrationsPage() {
                 last_ats_url: data.last_ats_url || prev.last_ats_url
               }
             : prev
-        );
-        setPortals((prev) =>
-          prev.map((p) =>
-            p.portal_id === portalToScan.portal_id
-              ? {
-                  ...p,
-                  oauth_options: detected,
-                  oauth_available: detected.length > 0,
-                  last_ats_url: data.last_ats_url || p.last_ats_url
-                }
-              : p
-          )
         );
       } else {
         toast.error(data.error || "Failed to scan join page");
@@ -675,22 +653,7 @@ export default function IntegrationsPage() {
       const data = await res.json();
       if (data.success) {
         toast.success(`🎉 Recorded ${chosenProvider} OAuth sign-up in MongoDB!`);
-        setPortals((prev) =>
-          prev.map((p) =>
-            p.portal_id === oauthModalPortal.portal_id
-              ? {
-                  ...p,
-                  user_status: "SIGNED_UP",
-                  auth_type: "OAUTH",
-                  oauth_provider: chosenProvider,
-                  email_used: oauthEmail,
-                  notes: data.integration?.notes || p.notes
-                }
-              : p
-          )
-        );
         setOauthModalPortal(null);
-        fetchPortals();
       } else {
         toast.error(data.error || "Failed to save OAuth registration");
       }
@@ -727,26 +690,20 @@ export default function IntegrationsPage() {
     setBulkUpdating(true);
 
     try {
-      const res = await fetch("/api/portals/bulk", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          portal_ids: selectedPortalIds,
-          user_status: targetStatus,
-        }),
-      });
+      const res = await bulkUpdatePortals({
+        portal_ids: selectedPortalIds,
+        user_status: targetStatus,
+      }).unwrap();
 
-      const data = await res.json();
-      if (data.success) {
+      if (res.success) {
         toast.success(`Updated ${selectedPortalIds.length} portals to ${targetStatus.replace("_", " ")}`);
         setSelectedPortalIds([]);
         setMultiSelectActive(false);
-        fetchPortals();
       } else {
-        toast.error(data.error || "Bulk update failed");
+        toast.error("Bulk update failed");
       }
     } catch (err: any) {
-      toast.error("Failed to apply bulk update");
+      toast.error(err?.data?.error || "Failed to apply bulk update");
     } finally {
       setBulkUpdating(false);
     }

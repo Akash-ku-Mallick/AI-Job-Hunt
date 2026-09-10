@@ -8,34 +8,26 @@ import {
   Unlock, 
   Save, 
   RefreshCw, 
-  Info, 
-  AlertCircle 
+  Info
 } from "lucide-react";
 import { toast } from "react-hot-toast";
+import { useGetEmailConfigQuery, useUpdateEmailConfigMutation } from "@/lib/store/api/emailConfigApi";
+import { useRefineTemplateMutation } from "@/lib/store/api/configsApi";
 
 export default function TemplateConfigurator() {
-  const [config, setConfig] = useState<any>({});
+  const { data: configData, isLoading: loading, refetch: loadConfig } = useGetEmailConfigQuery();
+  const [updateEmailConfig, { isLoading: saving }] = useUpdateEmailConfigMutation();
+  const [refineTemplate, { isLoading: refining }] = useRefineTemplateMutation();
+
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [editable, setEditable] = useState(false);
   const [prompt, setPrompt] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [refining, setRefining] = useState(false);
-  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    loadConfig();
-  }, []);
-
-  const loadConfig = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/email-config");
-      const data = await res.json();
-      if (res.ok) {
-        setConfig(data);
-        setSubject(data.template?.subject || "Application & Outreach for {title} - Akash Kumar Mallick");
-        setBody(data.template?.body || `Hi {firstName},
+    if (configData) {
+      setSubject(configData.template?.subject || "Application & Outreach for {title} - Akash Kumar Mallick");
+      setBody(configData.template?.body || `Hi {firstName},
 
 I hope this message finds you well.
 
@@ -51,43 +43,24 @@ Best regards,
 Akash Kumar Mallick
 Full Stack Developer & AI Engineer
 Email: akashkumarmallick.webdev@gmail.com`);
-      }
-    } catch (e) {
-      toast.error("Failed to load email config");
-    } finally {
-      setLoading(false);
     }
-  };
+  }, [configData]);
 
   const handleSave = async () => {
-    setSaving(true);
     try {
       const updatedConfig = {
-        ...config,
+        ...(configData || {}),
         template: {
           subject,
           body
         }
       };
 
-      const res = await fetch("/api/email-config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(updatedConfig)
-      });
-      const data = await res.json();
-
-      if (res.ok && data.success) {
-        toast.success(data.message || "Email template saved successfully!");
-        setEditable(false);
-        setConfig(updatedConfig);
-      } else {
-        toast.error("Save validation failed: " + (data.error || "Unknown error"));
-      }
-    } catch (err) {
-      toast.error("Network error saving template");
-    } finally {
-      setSaving(false);
+      await updateEmailConfig(updatedConfig as any).unwrap();
+      toast.success("Email template saved successfully!");
+      setEditable(false);
+    } catch (err: any) {
+      toast.error("Save validation failed: " + (err?.data?.error || err?.message || "Unknown error"));
     }
   };
 
@@ -96,27 +69,16 @@ Email: akashkumarmallick.webdev@gmail.com`);
       toast.error("Please enter a prompt instruction for the AI.");
       return;
     }
-    setRefining(true);
     try {
-      const res = await fetch("/api/email-config/refine-template", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subject, body, prompt })
-      });
-      const data = await res.json();
-
-      if (res.ok && data.success) {
-        setSubject(data.subject);
-        setBody(data.body);
+      const data = await refineTemplate({ subject, body, prompt }).unwrap();
+      if (data.success && data.template) {
+        setSubject(data.template.subject);
+        setBody(data.template.body);
         setPrompt("");
         toast.success("Template refined successfully by AI!");
-      } else {
-        toast.error("Refinement failed: " + (data.error || "Unknown error"));
       }
-    } catch (err) {
-      toast.error("Network error refining template");
-    } finally {
-      setRefining(false);
+    } catch (err: any) {
+      toast.error("Refinement failed: " + (err?.data?.error || err?.message || "Unknown error"));
     }
   };
 

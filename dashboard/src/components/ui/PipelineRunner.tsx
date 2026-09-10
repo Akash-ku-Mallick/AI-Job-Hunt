@@ -3,39 +3,38 @@
 import { useState, useEffect, useRef } from "react";
 import { Terminal, Play, RotateCcw, AlertTriangle, CheckCircle, Pause } from "lucide-react";
 import toast from "react-hot-toast";
+import {
+  useGetPipelineStatusQuery,
+  useStartPipelineMutation,
+  usePausePipelineMutation,
+  useResumePipelineMutation,
+} from "@/lib/store/api/pipelineApi";
+import { useGetEmailConfigQuery } from "@/lib/store/api/emailConfigApi";
 
 export default function PipelineRunner() {
-  const [status, setStatus] = useState<string>("Idle");
-  const [logs, setLogs] = useState<string>("");
-  const [isLoading, setIsLoading] = useState(false);
+  const { data: pipelineData, refetch: refetchStatus } = useGetPipelineStatusQuery(undefined, {
+    pollingInterval: 2000,
+  });
+
+  const { data: emailConfigData } = useGetEmailConfigQuery();
+
+  const [startPipeline, { isLoading: isStarting }] = useStartPipelineMutation();
+  const [pausePipeline, { isLoading: isPausing }] = usePausePipelineMutation();
+  const [resumePipeline, { isLoading: isResuming }] = useResumePipelineMutation();
+
+  const status = pipelineData?.status || "Idle";
+  const logs = Array.isArray(pipelineData?.logs)
+    ? pipelineData.logs.join("\n")
+    : typeof pipelineData?.logs === "string"
+    ? pipelineData.logs
+    : "";
+
+  const isEmailConfigured = !!emailConfigData?.email && !!emailConfigData?.password;
+  const isLoading = isStarting || isPausing || isResuming;
+
   const [autoApply, setAutoApply] = useState(false);
   const [sources, setSources] = useState({ linkedin: true, indeed: false });
-  const [isEmailConfigured, setIsEmailConfigured] = useState(false);
   const logContainerRef = useRef<HTMLDivElement>(null);
-
-  const fetchStatus = async () => {
-    try {
-      const res = await fetch("/api/pipeline/status");
-      if (res.ok) {
-        const data = await res.json();
-        setStatus(data.status);
-        setLogs(data.logs);
-      }
-    } catch (error) {
-      console.error("Failed to fetch pipeline status", error);
-    }
-  };
-
-  useEffect(() => {
-    fetchStatus();
-    fetch("/api/email-config")
-      .then(res => res.json())
-      .then(data => setIsEmailConfigured(!!data.testPassed))
-      .catch(() => setIsEmailConfigured(false));
-      
-    const interval = setInterval(fetchStatus, 2000);
-    return () => clearInterval(interval);
-  }, []);
 
   useEffect(() => {
     if (logContainerRef.current) {
@@ -44,51 +43,38 @@ export default function PipelineRunner() {
   }, [logs]);
 
   const handleStart = async (clearData: boolean = false) => {
-    setIsLoading(true);
     try {
       const activeSources = Object.keys(sources).filter(s => sources[s as keyof typeof sources]);
       if (activeSources.length === 0) {
         toast.error("Please select at least one source (LinkedIn or Indeed).");
-        setIsLoading(false);
         return;
       }
 
-      await fetch("/api/pipeline/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ autoApply, clearData, sources: activeSources })
-      });
-      setStatus("Running");
-      setLogs("");
-      fetchStatus();
-    } catch (error) {
-      toast.error("Failed to start pipeline");
-    } finally {
-      setIsLoading(false);
+      await startPipeline({ config: { autoApply, clearData, sources: activeSources } }).unwrap();
+      toast.success("Pipeline started!");
+      refetchStatus();
+    } catch (error: any) {
+      toast.error(error?.data?.error || "Failed to start pipeline");
     }
   };
 
   const handlePause = async () => {
-    setIsLoading(true);
     try {
-      await fetch("/api/pipeline/pause", { method: "POST" });
-      setStatus("Paused");
-    } catch (error) {
-      toast.error("Failed to pause pipeline");
-    } finally {
-      setIsLoading(false);
+      await pausePipeline().unwrap();
+      toast.success("Pipeline paused");
+      refetchStatus();
+    } catch (error: any) {
+      toast.error(error?.data?.error || "Failed to pause pipeline");
     }
   };
 
   const handleResume = async () => {
-    setIsLoading(true);
     try {
-      await fetch("/api/pipeline/resume", { method: "POST" });
-      setStatus("Running");
-    } catch (error) {
-      toast.error("Failed to resume pipeline");
-    } finally {
-      setIsLoading(false);
+      await resumePipeline().unwrap();
+      toast.success("Pipeline resumed");
+      refetchStatus();
+    } catch (error: any) {
+      toast.error(error?.data?.error || "Failed to resume pipeline");
     }
   };
 

@@ -8,6 +8,7 @@ import { Pagination } from "@/components/Pagination";
 
 import { useRerunJobMutation } from "@/lib/store/api/jobsApi";
 import { useSendOutreachEmailMutation } from "@/lib/store/api/emailConfigApi";
+import { useUpdateSheetMutation } from "@/lib/store/api/outreachApi";
 
 export interface Job {
   title: string;
@@ -39,6 +40,7 @@ export default function JobClient({ initialJobs }: JobClientProps) {
 
   const [rerunJob] = useRerunJobMutation();
   const [sendOutreachEmail, { isLoading: isSending }] = useSendOutreachEmailMutation();
+  const [updateSheet] = useUpdateSheetMutation();
 
   // Pagination State (Default 20 items per page as requested)
   const [currentPage, setCurrentPage] = useState(1);
@@ -95,15 +97,11 @@ export default function JobClient({ initialJobs }: JobClientProps) {
       }).unwrap();
 
       // Update Google Sheet
-      await fetch("/api/sheet", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          jobTitle: selectedJob.title,
-          company: selectedJob.company,
-          status: "Emailed Manager"
-        })
-      });
+      await updateSheet({
+        jobTitle: selectedJob.title,
+        company: selectedJob.company,
+        status: "Emailed Manager"
+      }).unwrap();
 
       // Local state update for immediate UI feedback
       const updatedSent = Array.from(new Set([...(selectedJob.sent_emails || []), cleanEmail]));

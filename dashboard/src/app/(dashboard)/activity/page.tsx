@@ -21,6 +21,11 @@ import {
   Tag,
   Search
 } from "lucide-react";
+import {
+  useGetActivitiesQuery,
+  useLazyGetActivitySuggestionsQuery,
+  useLazySearchActivitiesQuery,
+} from "@/lib/store/api/activitiesApi";
 
 function getActivityTags(act: any): { label: string; colorClass: string }[] {
   const tags: { label: string; colorClass: string }[] = [];
@@ -76,10 +81,8 @@ function getActivityTags(act: any): { label: string; colorClass: string }[] {
 
 export default function ActivityCalendarPage() {
   const [currentDate, setCurrentDate] = useState(new Date());
-  const [activitiesByDate, setActivitiesByDate] = useState<Record<string, any[]>>({});
   const [selectedDateStr, setSelectedDateStr] = useState<string | null>(null);
   const [selectedDayActivities, setSelectedDayActivities] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
   const [filterType, setFilterType] = useState<string>("ALL");
 
   // Search and autocomplete suggestions state
@@ -91,6 +94,16 @@ export default function ActivityCalendarPage() {
   const [searchLoading, setSearchLoading] = useState(false);
   const [activeSearchTerm, setActiveSearchTerm] = useState("");
 
+  const year = currentDate.getFullYear();
+  const month = currentDate.getMonth(); // 0-indexed
+  const monthStr = `${year}-${String(month + 1).padStart(2, '0')}`;
+
+  const { data: activitiesData, isFetching: loading } = useGetActivitiesQuery({ month: monthStr });
+  const [triggerSuggestions] = useLazyGetActivitySuggestionsQuery();
+  const [triggerSearch] = useLazySearchActivitiesQuery();
+
+  const activitiesByDate = activitiesData?.activitiesByDate || {};
+
   // Fetch search suggestions with a 250ms debounce
   useEffect(() => {
     if (searchQuery.trim().length < 2) {
@@ -100,8 +113,7 @@ export default function ActivityCalendarPage() {
 
     const delayDebounceFn = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/activities/suggestions?q=${encodeURIComponent(searchQuery)}`);
-        const data = await res.json();
+        const data = await triggerSuggestions(searchQuery).unwrap();
         if (data.suggestions) {
           setSuggestions(data.suggestions);
         }
@@ -111,15 +123,14 @@ export default function ActivityCalendarPage() {
     }, 250);
 
     return () => clearTimeout(delayDebounceFn);
-  }, [searchQuery]);
+  }, [searchQuery, triggerSuggestions]);
 
   const handleSearch = async (term: string) => {
     if (!term.trim()) return;
     setSearchLoading(true);
     setShowSuggestions(false);
     try {
-      const res = await fetch(`/api/activities/search?q=${encodeURIComponent(term)}`);
-      const data = await res.json();
+      const data = await triggerSearch(term).unwrap();
       if (data.activities) {
         setSearchResults(data.activities);
         setHasSearched(true);
@@ -138,29 +149,6 @@ export default function ActivityCalendarPage() {
     setSearchResults([]);
     setHasSearched(false);
     setActiveSearchTerm("");
-  };
-
-  const year = currentDate.getFullYear();
-  const month = currentDate.getMonth(); // 0-indexed
-
-  useEffect(() => {
-    fetchMonthActivities();
-  }, [currentDate]);
-
-  const fetchMonthActivities = async () => {
-    setLoading(true);
-    const monthStr = `${year}-${String(month + 1).padStart(2, '0')}`;
-    try {
-      const res = await fetch(`/api/activities?month=${monthStr}`);
-      const data = await res.json();
-      if (data.activitiesByDate) {
-        setActivitiesByDate(data.activitiesByDate);
-      }
-    } catch (err) {
-      console.error("Error fetching activities:", err);
-    } finally {
-      setLoading(false);
-    }
   };
 
   const prevMonth = () => {
