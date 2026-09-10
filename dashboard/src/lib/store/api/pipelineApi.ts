@@ -14,6 +14,31 @@ export const pipelineApi = baseApi.injectEndpoints({
     getPipelineStatus: builder.query<PipelineStatusResponse, void>({
       query: () => '/pipeline/status',
       providesTags: ['Activities'],
+      async onCacheEntryAdded(arg, { updateCachedData, cacheDataLoaded, cacheEntryRemoved }) {
+        if (typeof window === 'undefined') return;
+        let eventSource: EventSource | null = null;
+        try {
+          await cacheDataLoaded;
+          eventSource = new EventSource('/api/pipeline/events');
+          eventSource.onmessage = (event) => {
+            try {
+              const data = JSON.parse(event.data);
+              updateCachedData((draft) => {
+                if (data.status) draft.status = data.status;
+                if (data.logs !== undefined) draft.logs = data.logs;
+              });
+            } catch (err) {
+              console.error('Error parsing SSE pipeline event:', err);
+            }
+          };
+        } catch {
+          // SSE fallback
+        }
+        await cacheEntryRemoved;
+        if (eventSource) {
+          eventSource.close();
+        }
+      },
     }),
 
     startPipeline: builder.mutation<

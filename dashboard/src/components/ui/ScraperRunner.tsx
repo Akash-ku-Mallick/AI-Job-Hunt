@@ -6,12 +6,7 @@ import toast from "react-hot-toast";
 import { useGetScraperStatusQuery, useStartScraperMutation, useStopScraperMutation } from "@/lib/store/api/scraperApi";
 
 export default function ScraperRunner() {
-  const currentStatus = (useGetScraperStatusQuery(undefined, { skip: true }).data)?.status || "Idle";
-  const pollRate = currentStatus === "Running" ? 1000 : 5000;
-
-  const { data: scraperData, refetch: refetchStatus } = useGetScraperStatusQuery(undefined, {
-    pollingInterval: pollRate,
-  });
+  const { data: scraperData, refetch: refetchStatus } = useGetScraperStatusQuery();
 
   const [startScraper, { isLoading }] = useStartScraperMutation();
   const [stopScraper] = useStopScraperMutation();
