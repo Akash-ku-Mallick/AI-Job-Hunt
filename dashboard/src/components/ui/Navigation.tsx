@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { 
-  Briefcase, 
-  Settings2, 
-  User, 
-  SearchCode, 
-  Users, 
+import {
+  Briefcase,
+  Settings2,
+  User,
+  SearchCode,
+  Users,
   Calendar,
   Sparkles,
   Database,
@@ -95,10 +95,10 @@ export default function Navigation() {
             AI Job Hunt Agent
           </span>
         </Link>
-        
+
         <div className="flex items-center gap-3">
           <span className={`w-2 h-2 rounded-full ${dbConnected ? "bg-emerald-500 animate-pulse" : "bg-amber-500"}`} />
-          <button 
+          <button
             onClick={() => setIsMobileOpen(!isMobileOpen)}
             className="p-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 hover:text-white transition-colors cursor-pointer"
           >
@@ -109,17 +109,16 @@ export default function Navigation() {
 
       {/* ---------------- MOBILE DRAWER OVERLAY ---------------- */}
       {isMobileOpen && (
-        <div 
+        <div
           onClick={closeMobileSidebar}
           className="md:hidden fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-sm transition-opacity duration-300"
         />
       )}
 
       {/* ---------------- MOBILE DRAWER MENU ---------------- */}
-      <aside 
-        className={`md:hidden fixed top-0 bottom-0 left-0 z-50 w-64 bg-slate-900/95 border-r border-slate-800/80 flex flex-col p-5 shadow-2xl transition-transform duration-300 transform ${
-          isMobileOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
+      <aside
+        className={`md:hidden fixed top-0 bottom-0 left-0 z-50 w-64 bg-slate-900/95 border-r border-slate-800/80 flex flex-col p-5 shadow-2xl transition-transform duration-300 transform ${isMobileOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
       >
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-2">
@@ -167,11 +166,10 @@ export default function Navigation() {
                 key={item.href}
                 href={item.href}
                 onClick={closeMobileSidebar}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 ${
-                  isActive
-                    ? `${item.activeColor} border shadow-md font-bold`
-                    : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent"
-                }`}
+                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 ${isActive
+                  ? `${item.activeColor} border shadow-md font-bold`
+                  : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent"
+                  }`}
               >
                 <Icon size={18} />
                 <span>{item.label}</span>
@@ -191,7 +189,7 @@ export default function Navigation() {
       </aside>
 
       {/* ---------------- DESKTOP SIDEBAR ---------------- */}
-      <aside 
+      <aside
         className={`hidden md:flex flex-col flex-shrink-0 min-h-screen bg-slate-900/60 border-r border-slate-800/80 p-4 transition-all duration-300 relative group z-30 ${sidebarWidthClass}`}
       >
         {/* Toggle Collapse Button */}
@@ -211,10 +209,9 @@ export default function Navigation() {
                 <Sparkles className="w-5 h-5 text-indigo-400" />
               </div>
             </div>
-            
-            <div className={`transition-all duration-300 ${
-              mounted && isCollapsed ? "opacity-0 max-w-0 pointer-events-none translate-x-4" : "opacity-100 max-w-xs translate-x-0"
-            }`}>
+
+            <div className={`transition-all duration-300 ${mounted && isCollapsed ? "opacity-0 max-w-0 pointer-events-none translate-x-4" : "opacity-100 max-w-xs translate-x-0"
+              }`}>
               <span className="font-extrabold text-white text-base tracking-tight whitespace-nowrap block">
                 AI Job Hunt
               </span>
@@ -231,27 +228,24 @@ export default function Navigation() {
             const Icon = item.icon;
             const isActive = pathname === item.href;
             const collapsedState = mounted && isCollapsed;
-            
+
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`relative group flex items-center rounded-xl text-sm font-semibold transition-all duration-200 active:scale-95 ${
-                  collapsedState ? "justify-center px-0 gap-0" : "px-3 gap-3.5"
-                } ${
-                  isActive
+                className={`relative group flex items-center rounded-xl text-sm font-semibold transition-all duration-200 active:scale-95 ${collapsedState ? "justify-center px-0 gap-0" : "px-3 gap-3.5"
+                  } ${isActive
                     ? `${item.activeColor} border shadow-md font-bold`
                     : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent"
-                }`}
+                  }`}
               >
                 <div className="flex-shrink-0 py-2.5">
                   <Icon size={18} />
                 </div>
-                
+
                 {/* Item Label Text (hidden when collapsed) */}
-                <span className={`transition-all duration-200 whitespace-nowrap ${
-                  collapsedState ? "opacity-0 max-w-0 pointer-events-none -translate-x-4" : "opacity-100 max-w-xs translate-x-0"
-                }`}>
+                <span className={`transition-all duration-200 whitespace-nowrap ${collapsedState ? "opacity-0 max-w-0 pointer-events-none -translate-x-4" : "opacity-100 max-w-xs translate-x-0"
+                  }`}>
                   {item.label}
                 </span>
 
@@ -309,24 +303,22 @@ export default function Navigation() {
         <div className="border-t border-slate-800/80 pt-3">
           {mounted && isCollapsed ? (
             <div className="group relative flex justify-center">
-              <span className={`flex items-center justify-center w-9 h-9 rounded-xl border ${
-                dbConnected
-                  ? "bg-emerald-950/80 text-emerald-400 border-emerald-800/80 animate-pulse"
-                  : "bg-amber-950/80 text-amber-400 border-amber-800/80"
-              }`}>
+              <span className={`flex items-center justify-center w-9 h-9 rounded-xl border ${dbConnected
+                ? "bg-emerald-950/80 text-emerald-400 border-emerald-800/80 animate-pulse"
+                : "bg-amber-950/80 text-amber-400 border-amber-800/80"
+                }`}>
                 <Database size={16} />
               </span>
-              
+
               <div className="absolute bottom-2 left-full ml-3 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs font-semibold text-white shadow-xl opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap pointer-events-none z-50">
                 System: {dbConnected ? "MongoDB Active" : "Fallback Local"}
               </div>
             </div>
           ) : (
-            <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border font-mono text-xs ${
-              dbConnected
-                ? "bg-emerald-950/80 text-emerald-400 border-emerald-800/80"
-                : "bg-amber-950/80 text-amber-400 border-amber-800/80"
-            }`}>
+            <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border font-mono text-xs ${dbConnected
+              ? "bg-emerald-950/80 text-emerald-400 border-emerald-800/80"
+              : "bg-amber-950/80 text-amber-400 border-amber-800/80"
+              }`}>
               <Database size={13} className="flex-shrink-0" />
               <span className="whitespace-nowrap transition-all duration-300 text-[11px]">
                 {dbConnected ? "MongoDB Active" : "Fallback Local"}
