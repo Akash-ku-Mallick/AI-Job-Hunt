@@ -7,7 +7,7 @@ This document details the system architecture, database schema, data persistence
 ## 1. System Overview & Architecture
 
 The application is built with a dual architecture:
-- **Frontend Dashboard**: Next.js 16 (App Router with Turbopack), React 19, Tailwind CSS, Lucide icons, and React Hot Toast.
+- **Frontend Dashboard**: Next.js 16 (App Router with Turbopack), React 19, Redux Toolkit Query (RTK Query), Tailwind CSS, Lucide icons, and React Hot Toast. Standardized API slice structure, optimistic cache updates (`onQueryStarted`), and Server-Sent Events (SSE) log streaming specifications are documented in [`docs/RTK_QUERY_API_STANDARDS.md`](file:///e:/Personal%20Projects/AI-Job-Hunt-Agent/docs/RTK_QUERY_API_STANDARDS.md).
 - **Backend Automation Core**: Python 3.10+ scripts (`jd_parser.py`, `authenticated_scraper.py`, `mongo_client.py`) powered by Ollama (Llama 3.2 local AI), Groq API, and `browser-act` CLI for headless/headed browser stealth scraping.
 - **Persistence Layer**: Dual storage system using MongoDB Atlas / local MongoDB (`jobs`, `hr_contacts`, `activity_logs`) with fallback to local JSON (`frontend_jobs.json`, `email_config.json`).
 
