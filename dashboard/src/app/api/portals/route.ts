@@ -20,8 +20,11 @@ export async function GET(request: Request) {
     const portalsColl = db.collection('portals');
     const integrationsColl = db.collection('user_integrations');
 
+    const authUser = await (await import('@/app/lib/auth')).getAuthUser(request);
+    const userIntegrationFilter = authUser ? { userId: new (await import('mongodb')).ObjectId(authUser.userId) } : {};
+
     // 1. Fetch user integrations map
-    const userIntegrationsList = await integrationsColl.find({}).toArray();
+    const userIntegrationsList = await integrationsColl.find(userIntegrationFilter).toArray();
     const integrationMap = new Map<string, any>();
     userIntegrationsList.forEach((item) => {
       integrationMap.set(item.portal_id, item);
@@ -141,7 +144,13 @@ export async function POST(request: Request) {
     }
 
     const integrationsColl = db.collection('user_integrations');
-    const existing = await integrationsColl.findOne({ portal_id });
+    const authUser = await (await import('@/app/lib/auth')).getAuthUser(request);
+    const userIdObj = authUser ? new (await import('mongodb')).ObjectId(authUser.userId) : undefined;
+    const lookupQuery: any = { portal_id };
+    if (userIdObj) {
+      lookupQuery.userId = userIdObj;
+    }
+    const existing = await integrationsColl.findOne(lookupQuery);
 
     const updateDoc: any = {
       portal_id,
@@ -152,6 +161,10 @@ export async function POST(request: Request) {
       notes: notes || '',
       updated_at: new Date()
     };
+
+    if (userIdObj) {
+      updateDoc.userId = userIdObj;
+    }
 
     if (auth_type) {
       updateDoc.auth_type = auth_type;
@@ -167,7 +180,7 @@ export async function POST(request: Request) {
     }
 
     await integrationsColl.updateOne(
-      { portal_id },
+      lookupQuery,
       { $set: updateDoc },
       { upsert: true }
     );

@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server';
+import { ObjectId } from 'mongodb';
 import { getDb } from '@/app/lib/db';
+import { getAuthUser } from '@/app/lib/auth';
 
 export async function GET(request: Request) {
   try {
+    const authUser = await getAuthUser(request);
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search') || '';
     const company = searchParams.get('company') || '';
@@ -20,6 +23,10 @@ export async function GET(request: Request) {
     }
 
     const query: any = {};
+    if (authUser) {
+      query.userId = new ObjectId(authUser.userId);
+    }
+
     if (company) {
       query.company_name = { $regex: company, $options: 'i' };
     }
@@ -37,8 +44,9 @@ export async function GET(request: Request) {
 
     const collection = db.collection('hr_contacts');
     const total = await collection.countDocuments(query);
-    const totalAllContacts = await collection.countDocuments({});
-    const distinctCompanies = await collection.distinct('company_name', { company_name: { $exists: true, $ne: '' } });
+    const userScope = authUser ? { userId: new ObjectId(authUser.userId) } : {};
+    const totalAllContacts = await collection.countDocuments(userScope);
+    const distinctCompanies = await collection.distinct('company_name', { ...userScope, company_name: { $exists: true, $ne: '' } });
     
     const totalPages = Math.ceil(total / limit) || 1;
     const skip = (page - 1) * limit;

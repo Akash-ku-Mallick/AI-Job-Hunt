@@ -48,8 +48,19 @@ function validateTemplate(subject: string, body: string): { valid: boolean; erro
   return { valid: true };
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const authUser = await (await import('@/app/lib/auth')).getAuthUser(request);
+    if (authUser) {
+      const db = await (await import('@/app/lib/db')).getDb();
+      if (db) {
+        const user = await db.collection('users').findOne({ _id: new (await import('mongodb')).ObjectId(authUser.userId) });
+        if (user && user.emailConfig) {
+          return NextResponse.json(user.emailConfig);
+        }
+      }
+    }
+
     if (!fs.existsSync(configFilePath)) {
       return NextResponse.json({
         provider: "Gmail",
@@ -70,6 +81,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const config = await request.json();
+    const authUser = await (await import('@/app/lib/auth')).getAuthUser(request);
     
     // Validate email template if present
     if (config.template) {
@@ -79,8 +91,22 @@ export async function POST(request: Request) {
       }
     }
 
-    fs.writeFileSync(configFilePath, JSON.stringify(config, null, 2), 'utf8');
-    return NextResponse.json({ success: true, message: "Email template saved successfully!" });
+    if (authUser) {
+      const db = await (await import('@/app/lib/db')).getDb();
+      if (db) {
+        await db.collection('users').updateOne(
+          { _id: new (await import('mongodb')).ObjectId(authUser.userId) },
+          { $set: { emailConfig: config, updatedAt: new Date() } }
+        );
+      }
+    }
+
+    // Sync to email_config.json for CLI compatibility
+    try {
+      fs.writeFileSync(configFilePath, JSON.stringify(config, null, 2), 'utf8');
+    } catch (e) {}
+
+    return NextResponse.json({ success: true, message: "Email configuration saved successfully!" });
   } catch (error) {
     console.error("Error writing email config:", error);
     return NextResponse.json({ error: "Failed to write config" }, { status: 500 });

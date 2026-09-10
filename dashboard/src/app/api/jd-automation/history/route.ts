@@ -2,17 +2,21 @@ import { NextResponse } from 'next/server';
 import { getDb } from '@/app/lib/db';
 import fs from 'fs';
 import path from 'path';
-
-export async function GET() {
+export async function GET(request: Request) {
   try {
     let jobsList: any[] = [];
+    const authUser = await (await import('@/app/lib/auth')).getAuthUser(request);
+    const query: any = {};
+    if (authUser) {
+      query.userId = new (await import('mongodb')).ObjectId(authUser.userId);
+    }
 
     // 1. Try fetching from MongoDB first
     try {
       const db = await getDb();
       if (db) {
         jobsList = await db.collection('jobs')
-          .find({})
+          .find(query)
           .sort({ updated_at: -1, _id: -1 })
           .toArray();
       }

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { 
   Briefcase, 
   Settings2, 
@@ -15,20 +15,28 @@ import {
   Menu,
   X,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  LogOut,
+  ShieldCheck
 } from "lucide-react";
 import { useState, useEffect } from "react";
+import { useAppSelector } from "@/lib/store/hooks";
+import { useLogoutMutation } from "@/lib/store/api/authApi";
+import toast from "react-hot-toast";
 
 export default function Navigation() {
   const pathname = usePathname();
+  const router = useRouter();
   const [dbConnected, setDbConnected] = useState<boolean>(true);
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
   const [isMobileOpen, setIsMobileOpen] = useState<boolean>(false);
   const [mounted, setMounted] = useState<boolean>(false);
 
+  const { user } = useAppSelector((state) => state.auth);
+  const [logoutApi] = useLogoutMutation();
+
   useEffect(() => {
     setMounted(true);
-    // Load collapse state from localStorage
     const savedCollapse = localStorage.getItem("sidebar-collapsed");
     if (savedCollapse !== null) {
       setIsCollapsed(savedCollapse === "true");
@@ -50,6 +58,16 @@ export default function Navigation() {
     setIsMobileOpen(false);
   };
 
+  const handleLogout = async () => {
+    try {
+      await logoutApi().unwrap();
+      toast.success("Logged out successfully");
+      router.push("/login");
+    } catch (e) {
+      router.push("/login");
+    }
+  };
+
   const navItems = [
     { href: "/", label: "Jobs", icon: Briefcase, activeColor: "bg-indigo-600/20 text-indigo-400 border-indigo-500/40" },
     { href: "/integrations", label: "Portals & Accounts", icon: Globe, activeColor: "bg-indigo-600/20 text-indigo-400 border-indigo-500/40" },
@@ -61,7 +79,6 @@ export default function Navigation() {
     { href: "/jd-automation", label: "JD Automation", icon: Sparkles, activeColor: "bg-amber-600/20 text-amber-400 border-amber-500/40" },
   ];
 
-  // Render expanded width before mounting to minimize layout shift
   const sidebarWidthClass = mounted && isCollapsed ? "w-20" : "w-64";
 
   return (
@@ -104,7 +121,7 @@ export default function Navigation() {
           isMobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="flex items-center justify-between mb-8">
+        <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-indigo-600 via-blue-600 to-emerald-500 p-0.5">
               <div className="w-full h-full bg-slate-900 rounded-[6px] flex items-center justify-center">
@@ -113,15 +130,35 @@ export default function Navigation() {
             </div>
             <span className="font-extrabold text-white text-sm tracking-tight">AI Job Hunt</span>
           </div>
-          <button 
-            onClick={closeMobileSidebar}
-            className="p-1 rounded-md text-slate-400 hover:text-white cursor-pointer"
-          >
+          <button onClick={closeMobileSidebar} className="text-slate-400 hover:text-white p-1">
             <X size={18} />
           </button>
         </div>
 
-        <nav className="flex-1 flex flex-col gap-1.5">
+        {/* User Card (Mobile) */}
+        {user && (
+          <div className="mb-4 p-3 rounded-2xl bg-slate-950/80 border border-slate-800 flex items-center justify-between">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-cyan-600 to-indigo-600 flex items-center justify-center font-bold text-white text-xs flex-shrink-0">
+                {user.name ? user.name.charAt(0).toUpperCase() : "U"}
+              </div>
+              <div className="truncate">
+                <p className="text-xs font-bold text-slate-200 truncate">{user.name || "User"}</p>
+                <p className="text-[10px] text-cyan-400 font-mono">userType: {user.userType || "user"}</p>
+              </div>
+            </div>
+            <button
+              onClick={handleLogout}
+              className="p-1.5 text-rose-400 hover:bg-rose-950/40 rounded-lg transition-colors cursor-pointer"
+              title="Logout"
+            >
+              <LogOut size={16} />
+            </button>
+          </div>
+        )}
+
+        {/* Navigation Items (Mobile) */}
+        <nav className="flex-1 flex flex-col gap-2 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;
@@ -130,10 +167,10 @@ export default function Navigation() {
                 key={item.href}
                 href={item.href}
                 onClick={closeMobileSidebar}
-                className={`flex items-center gap-3.5 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 ${
+                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 ${
                   isActive
                     ? `${item.activeColor} border shadow-md font-bold`
-                    : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/55 border border-transparent"
+                    : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent"
                 }`}
               >
                 <Icon size={18} />
@@ -143,39 +180,35 @@ export default function Navigation() {
           })}
         </nav>
 
-        <div className="mt-auto border-t border-slate-800/85 pt-4">
-          <span className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border font-mono w-full ${
-            dbConnected
-              ? "bg-emerald-950/80 text-emerald-400 border-emerald-800/80"
-              : "bg-amber-950/80 text-amber-400 border-amber-800/80"
-          }`}>
-            <Database size={12} />
-            {dbConnected ? "MongoDB Active" : "Fallback Local"}
+        {/* Mobile Footer Status */}
+        <div className="border-t border-slate-800/80 pt-4 mt-auto flex items-center justify-between text-xs font-mono text-slate-400">
+          <span className="flex items-center gap-2">
+            <span className={`w-2 h-2 rounded-full ${dbConnected ? "bg-emerald-500" : "bg-amber-500"}`} />
+            {dbConnected ? "MongoDB Active" : "Offline / Local"}
           </span>
+          <span className="text-[10px] text-slate-500">v2.0 M3</span>
         </div>
       </aside>
 
       {/* ---------------- DESKTOP SIDEBAR ---------------- */}
       <aside 
-        className={`hidden md:flex flex-col h-screen sticky top-0 left-0 bg-slate-900/90 border-r border-slate-800/80 backdrop-blur-md p-4 transition-all duration-300 ease-in-out select-none flex-shrink-0 z-30 ${sidebarWidthClass}`}
+        className={`hidden md:flex flex-col flex-shrink-0 min-h-screen bg-slate-900/60 border-r border-slate-800/80 p-4 transition-all duration-300 relative group z-30 ${sidebarWidthClass}`}
       >
-        {/* Toggle Button hovering over border */}
-        <button 
+        {/* Toggle Collapse Button */}
+        <button
           onClick={toggleCollapse}
-          className="absolute top-8 -right-3 w-6 h-6 rounded-full bg-slate-800 border border-slate-700 text-slate-400 hover:text-slate-200 flex items-center justify-center shadow-md transition-transform duration-200 hover:scale-110 active:scale-95 z-50 cursor-pointer"
-          title={isCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
+          className="absolute -right-3 top-7 w-6 h-6 rounded-full bg-slate-800 border border-slate-700 text-slate-400 hover:text-white flex items-center justify-center shadow-lg transition-transform hover:scale-110 active:scale-95 cursor-pointer z-50"
+          title={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
           {mounted && isCollapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
         </button>
 
-        {/* Brand Header */}
-        <div className="flex items-center mb-8 mt-2 relative">
-          <Link href="/" className={`flex items-center group overflow-hidden ${
-            mounted && isCollapsed ? "justify-center gap-0 w-full" : "gap-2.5"
-          }`}>
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 via-blue-600 to-emerald-500 p-0.5 shadow-md shadow-indigo-600/30 group-hover:scale-105 transition-transform flex-shrink-0">
+        {/* Logo & App Brand */}
+        <div className="flex items-center gap-3 px-1 py-2 mb-4">
+          <Link href="/" className="flex items-center gap-3 overflow-hidden">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 via-blue-600 to-emerald-500 p-0.5 shadow-lg shadow-indigo-600/30 flex-shrink-0">
               <div className="w-full h-full bg-slate-900 rounded-[10px] flex items-center justify-center">
-                <Sparkles className="w-5 h-5 text-indigo-400 group-hover:rotate-12 transition-transform" />
+                <Sparkles className="w-5 h-5 text-indigo-400" />
               </div>
             </div>
             
@@ -185,15 +218,15 @@ export default function Navigation() {
               <span className="font-extrabold text-white text-base tracking-tight whitespace-nowrap block">
                 AI Job Hunt
               </span>
-              <span className="text-[9px] font-mono text-slate-500 block px-1 py-0.5 rounded bg-slate-800 border border-slate-700/60 w-fit mt-0.5">
-                v2.0 M3
+              <span className="text-[9px] font-mono text-cyan-400 block px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700/60 w-fit mt-0.5 font-bold uppercase">
+                userType: {user?.userType || "user"}
               </span>
             </div>
           </Link>
         </div>
 
         {/* Navigation Items */}
-        <nav className="flex-1 flex flex-col gap-2 mt-4">
+        <nav className="flex-1 flex flex-col gap-2 mt-2">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;
@@ -222,7 +255,7 @@ export default function Navigation() {
                   {item.label}
                 </span>
 
-                {/* CSS Tooltip on hover when collapsed */}
+                {/* Tooltip on hover when collapsed */}
                 {collapsedState && (
                   <div className="absolute left-full ml-3 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs font-semibold text-white shadow-xl opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap pointer-events-none z-50">
                     {item.label}
@@ -233,8 +266,47 @@ export default function Navigation() {
           })}
         </nav>
 
+        {/* User Card & Logout Button */}
+        {user && (
+          <div className="border-t border-slate-800/80 pt-3 pb-2 mt-auto">
+            {mounted && isCollapsed ? (
+              <div className="group relative flex justify-center">
+                <button
+                  onClick={handleLogout}
+                  className="w-9 h-9 rounded-xl bg-slate-800 border border-slate-700 text-rose-400 hover:text-rose-300 hover:bg-rose-950/40 flex items-center justify-center transition-colors cursor-pointer"
+                  title="Logout"
+                >
+                  <LogOut size={16} />
+                </button>
+                <div className="absolute bottom-2 left-full ml-3 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs font-semibold text-white shadow-xl opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap pointer-events-none z-50">
+                  Logout ({user.email})
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between p-2 rounded-xl bg-slate-950/70 border border-slate-800">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-cyan-600 to-indigo-600 flex items-center justify-center font-extrabold text-white text-xs flex-shrink-0">
+                    {user.name ? user.name.charAt(0).toUpperCase() : "U"}
+                  </div>
+                  <div className="truncate min-w-0">
+                    <p className="text-xs font-bold text-slate-200 truncate">{user.name || "User"}</p>
+                    <p className="text-[10px] text-slate-400 truncate">{user.email}</p>
+                  </div>
+                </div>
+                <button
+                  onClick={handleLogout}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 transition-colors cursor-pointer"
+                  title="Logout"
+                >
+                  <LogOut size={15} />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* System Status Footer */}
-        <div className="border-t border-slate-800/80 pt-4 mt-auto">
+        <div className="border-t border-slate-800/80 pt-3">
           {mounted && isCollapsed ? (
             <div className="group relative flex justify-center">
               <span className={`flex items-center justify-center w-9 h-9 rounded-xl border ${
@@ -245,19 +317,18 @@ export default function Navigation() {
                 <Database size={16} />
               </span>
               
-              {/* Tooltip for Status when collapsed */}
               <div className="absolute bottom-2 left-full ml-3 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs font-semibold text-white shadow-xl opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap pointer-events-none z-50">
                 System: {dbConnected ? "MongoDB Active" : "Fallback Local"}
               </div>
             </div>
           ) : (
-            <div className={`flex items-center gap-2 px-3 py-2 rounded-xl border font-mono text-xs ${
+            <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border font-mono text-xs ${
               dbConnected
                 ? "bg-emerald-950/80 text-emerald-400 border-emerald-800/80"
                 : "bg-amber-950/80 text-amber-400 border-amber-800/80"
             }`}>
-              <Database size={14} className="flex-shrink-0" />
-              <span className="whitespace-nowrap transition-all duration-300">
+              <Database size={13} className="flex-shrink-0" />
+              <span className="whitespace-nowrap transition-all duration-300 text-[11px]">
                 {dbConnected ? "MongoDB Active" : "Fallback Local"}
               </span>
             </div>

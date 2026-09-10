@@ -1,0 +1,48 @@
+import { baseApi } from './baseApi';
+
+export interface ActivityItem {
+  _id: string;
+  type: string;
+  title: string;
+  description: string;
+  status?: string;
+  tags?: string[];
+  metadata?: Record<string, any>;
+  color?: string;
+  timestamp: string;
+  date_str: string;
+}
+
+export interface ActivitiesResponse {
+  activities: ActivityItem[];
+  activitiesByDate: Record<string, ActivityItem[]>;
+  total: number;
+}
+
+export const activitiesApi = baseApi.injectEndpoints({
+  endpoints: (builder) => ({
+    getActivities: builder.query<
+      ActivitiesResponse,
+      { date?: string; month?: string } | void
+    >({
+      query: (params) => {
+        const queryParams = new URLSearchParams();
+        if (params?.date) queryParams.set('date', params.date);
+        if (params?.month) queryParams.set('month', params.month);
+        const qStr = queryParams.toString();
+        return `/activities${qStr ? `?${qStr}` : ''}`;
+      },
+      providesTags: ['Activities'],
+    }),
+
+    searchActivities: builder.query<ActivityItem[], string>({
+      query: (term) => `/activities/search?q=${encodeURIComponent(term)}`,
+      providesTags: ['Activities'],
+    }),
+  }),
+});
+
+export const {
+  useGetActivitiesQuery,
+  useSearchActivitiesQuery,
+} = activitiesApi;

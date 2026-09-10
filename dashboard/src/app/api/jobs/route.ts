@@ -1,11 +1,47 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/app/lib/db';
 import { ObjectId } from 'mongodb';
+import { getAuthUser } from '@/app/lib/auth';
 import fs from 'fs';
 import path from 'path';
 
+export async function GET(request: Request) {
+  try {
+    const authUser = await getAuthUser(request);
+    const db = await getDb();
+
+    if (!db) {
+      // Fallback to reading frontend_jobs.json
+      const jobsPath = path.join(process.cwd(), '..', 'frontend_jobs.json');
+      let fileJobs: any[] = [];
+      if (fs.existsSync(jobsPath)) {
+        try {
+          fileJobs = JSON.parse(fs.readFileSync(jobsPath, 'utf8'));
+        } catch (e) {}
+      }
+      return NextResponse.json({ jobs: fileJobs, total: fileJobs.length, source: 'file' });
+    }
+
+    const query: any = {};
+    if (authUser) {
+      query.userId = new ObjectId(authUser.userId);
+    }
+
+    const jobs = await db.collection('jobs')
+      .find(query)
+      .sort({ updated_at: -1, _id: -1 })
+      .toArray();
+
+    return NextResponse.json({ jobs, total: jobs.length, source: 'mongodb' });
+  } catch (error: any) {
+    console.error("Error fetching jobs:", error);
+    return NextResponse.json({ error: error.message || "Failed to fetch jobs" }, { status: 500 });
+  }
+}
+
 export async function DELETE(request: Request) {
   try {
+    const authUser = await getAuthUser(request);
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
     const refUrl = searchParams.get('refUrl');
@@ -19,16 +55,21 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "Database not connected" }, { status: 500 });
     }
 
-    // 1. Fetch the job details first so we can remove it from frontend_jobs.json by ReferenceURL / Title & Company
-    let jobToDelete: any = null;
+    const query: any = {};
     if (id && ObjectId.isValid(id)) {
-      jobToDelete = await db.collection('jobs').findOne({ _id: new ObjectId(id) });
+      query._id = new ObjectId(id);
     } else if (refUrl) {
-      jobToDelete = await db.collection('jobs').findOne({ ReferenceURL: refUrl });
+      query.ReferenceURL = refUrl;
     }
 
+    if (authUser) {
+      query.userId = new ObjectId(authUser.userId);
+    }
+
+    // 1. Fetch the job details
+    const jobToDelete = await db.collection('jobs').findOne(query);
     if (!jobToDelete) {
-      return NextResponse.json({ error: "Job not found in database" }, { status: 404 });
+      return NextResponse.json({ error: "Job not found in database or unauthorized" }, { status: 404 });
     }
 
     const targetRefUrl = jobToDelete.ReferenceURL || refUrl || "";
@@ -36,12 +77,7 @@ export async function DELETE(request: Request) {
     const targetCompany = jobToDelete.Company || "";
 
     // 2. Delete from MongoDB jobs collection
-    let deleteResult;
-    if (id && ObjectId.isValid(id)) {
-      deleteResult = await db.collection('jobs').deleteOne({ _id: new ObjectId(id) });
-    } else {
-      deleteResult = await db.collection('jobs').deleteOne({ ReferenceURL: targetRefUrl });
-    }
+    const deleteResult = await db.collection('jobs').deleteOne({ _id: jobToDelete._id });
 
     // 3. Sync deletion to frontend_jobs.json
     const jobsPath = path.join(process.cwd(), '..', 'frontend_jobs.json');
@@ -49,24 +85,21 @@ export async function DELETE(request: Request) {
       try {
         const fileContent = fs.readFileSync(jobsPath, 'utf8');
         const jobs = JSON.parse(fileContent);
-        
-        // Filter out the job
         const filteredJobs = jobs.filter((j: any) => {
           const jRef = j.ReferenceURL || j.url || "";
           if (targetRefUrl && jRef === targetRefUrl) return false;
           if (j.Title === targetTitle && j.Company === targetCompany) return false;
           return true;
         });
-
         fs.writeFileSync(jobsPath, JSON.stringify(filteredJobs, null, 2), 'utf8');
-        console.log(`Deleted job from frontend_jobs.json. Remaining: ${filteredJobs.length}`);
       } catch (fileErr) {
         console.error("Failed to sync deletion to frontend_jobs.json:", fileErr);
       }
     }
 
-    // 4. Log into activity_logs
+    // 4. Log into activity_logs with userId
     await db.collection('activity_logs').insertOne({
+      userId: authUser ? new ObjectId(authUser.userId) : jobToDelete.userId,
       type: "JOB_DELETED",
       title: `Job Removed: ${targetCompany}`,
       description: `Removed job posting for '${targetTitle}' at ${targetCompany}.`,

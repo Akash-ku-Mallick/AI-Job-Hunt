@@ -1,0 +1,83 @@
+import { baseApi } from './baseApi';
+
+export interface JobItem {
+  _id?: string;
+  title?: string;
+  Title?: string;
+  company?: string;
+  Company?: string;
+  location?: string;
+  Location?: string;
+  contactEmail?: string;
+  ContactEmail?: string;
+  description?: string;
+  Description?: string;
+  folderName?: string;
+  coverLetterText?: string;
+  ReferenceURL?: string;
+  url?: string;
+  Status?: string;
+  Score?: number;
+  Error?: string;
+  sent_emails?: string[];
+  outreach_history?: any[];
+  updated_at?: string;
+}
+
+export interface JobsResponse {
+  jobs: JobItem[];
+  total: number;
+  source?: string;
+}
+
+export const jobsApi = baseApi.injectEndpoints({
+  endpoints: (builder) => ({
+    getJobs: builder.query<JobsResponse, void>({
+      query: () => '/jobs',
+      providesTags: (result) =>
+        result
+          ? [
+              ...result.jobs.map(({ _id, ReferenceURL }) => ({
+                type: 'Jobs' as const,
+                id: _id || ReferenceURL || 'LIST',
+              })),
+              { type: 'Jobs', id: 'LIST' },
+            ]
+          : [{ type: 'Jobs', id: 'LIST' }],
+    }),
+
+    deleteJob: builder.mutation<
+      { success: boolean; message: string; deletedCount?: number },
+      { id?: string; refUrl?: string }
+    >({
+      query: ({ id, refUrl }) => {
+        const params = new URLSearchParams();
+        if (id) params.set('id', id);
+        if (refUrl) params.set('refUrl', refUrl);
+        return {
+          url: `/jobs?${params.toString()}`,
+          method: 'DELETE',
+        };
+      },
+      invalidatesTags: [{ type: 'Jobs', id: 'LIST' }, 'Activities'],
+    }),
+
+    rerunJob: builder.mutation<
+      { success: boolean; message: string },
+      { referenceUrl: string }
+    >({
+      query: (body) => ({
+        url: '/pipeline/rerun-job',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: [{ type: 'Jobs', id: 'LIST' }, 'Activities'],
+    }),
+  }),
+});
+
+export const {
+  useGetJobsQuery,
+  useDeleteJobMutation,
+  useRerunJobMutation,
+} = jobsApi;

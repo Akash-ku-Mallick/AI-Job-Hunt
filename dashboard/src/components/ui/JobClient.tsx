@@ -6,6 +6,9 @@ import { Send, FileText, CheckCircle, RefreshCw, Building2, Tag, ExternalLink, S
 import toast from "react-hot-toast";
 import { Pagination } from "@/components/Pagination";
 
+import { useRerunJobMutation } from "@/lib/store/api/jobsApi";
+import { useSendOutreachEmailMutation } from "@/lib/store/api/emailConfigApi";
+
 export interface Job {
   title: string;
   company: string;
@@ -32,8 +35,10 @@ export default function JobClient({ initialJobs }: JobClientProps) {
   const [recipientEmail, setRecipientEmail] = useState("");
   const [emailCc, setEmailCc] = useState("");
   const [emailBcc, setEmailBcc] = useState("");
-  const [isSending, setIsSending] = useState(false);
   const [rerunningUrl, setRerunningUrl] = useState<string | null>(null);
+
+  const [rerunJob] = useRerunJobMutation();
+  const [sendOutreachEmail, { isLoading: isSending }] = useSendOutreachEmailMutation();
 
   // Pagination State (Default 20 items per page as requested)
   const [currentPage, setCurrentPage] = useState(1);
@@ -47,16 +52,11 @@ export default function JobClient({ initialJobs }: JobClientProps) {
     setRerunningUrl(url);
     toast.loading(`Triggering targeted rerun for ${job.title}...`, { id: "rerun-toast" });
     try {
-      const res = await fetch("/api/pipeline/rerun-job", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ referenceUrl: url })
-      });
-      if (!res.ok) throw new Error("Rerun request failed");
+      await rerunJob({ referenceUrl: url }).unwrap();
       toast.success(`Pipeline rerun started for ${job.title}`, { id: "rerun-toast" });
       setTimeout(() => router.refresh(), 2000);
-    } catch (err) {
-      toast.error(`Rerun error: ${err instanceof Error ? err.message : String(err)}`, { id: "rerun-toast" });
+    } catch (err: any) {
+      toast.error(`Rerun error: ${err?.data?.error || err?.message || String(err)}`, { id: "rerun-toast" });
     } finally {
       setRerunningUrl(null);
     }
@@ -82,28 +82,17 @@ export default function JobClient({ initialJobs }: JobClientProps) {
   const handleSendEmail = async () => {
     if (!selectedJob) return;
     const cleanEmail = recipientEmail.trim().toLowerCase();
-    setIsSending(true);
     try {
-      const response = await fetch("/api/email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          jobTitle: selectedJob.title,
-          company: selectedJob.company,
-          contactEmail: recipientEmail.trim(),
-          cc: emailCc.trim(),
-          bcc: emailBcc.trim(),
-          emailBody,
-          folderName: selectedJob.folderName,
-          referenceUrl: selectedJob.ReferenceURL
-        })
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || "Failed to send email");
-      }
+      await sendOutreachEmail({
+        jobTitle: selectedJob.title,
+        company: selectedJob.company,
+        contactEmail: recipientEmail.trim(),
+        cc: emailCc.trim(),
+        bcc: emailBcc.trim(),
+        emailBody,
+        folderName: selectedJob.folderName,
+        referenceUrl: selectedJob.ReferenceURL
+      }).unwrap();
 
       // Update Google Sheet
       await fetch("/api/sheet", {
@@ -124,8 +113,6 @@ export default function JobClient({ initialJobs }: JobClientProps) {
       toast.success("Application sent successfully!");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
-    } finally {
-      setIsSending(false);
     }
   };
 

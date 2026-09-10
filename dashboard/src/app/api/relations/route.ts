@@ -10,9 +10,11 @@ function normalizeCompany(name: string): string {
   return clean.replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const db = await getDb();
+    const authUser = await (await import('@/app/lib/auth')).getAuthUser(request);
+    const userFilter = authUser ? { userId: new (await import('mongodb')).ObjectId(authUser.userId) } : {};
 
     // 1. Read frontend_jobs.json
     let fileJobs: any[] = [];
@@ -29,8 +31,8 @@ export async function GET() {
     let contacts: any[] = [];
 
     if (db) {
-      contacts = await db.collection('hr_contacts').find({}).toArray();
-      mongoJobs = await db.collection('jobs').find({}).toArray();
+      contacts = await db.collection('hr_contacts').find(userFilter).toArray();
+      mongoJobs = await db.collection('jobs').find(userFilter).toArray();
 
       // If fileJobs exist, sync them to MongoDB
       if (fileJobs.length > 0) {

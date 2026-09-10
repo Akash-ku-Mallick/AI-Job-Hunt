@@ -40,20 +40,27 @@ export async function POST(request: Request) {
     const jobsFilePath = path.join(process.cwd(), '..', 'frontend_jobs.json');
 
     // Duplicate email check
+    const authUser = await (await import('@/app/lib/auth')).getAuthUser(request);
+    const userIdObj = authUser ? new (await import('mongodb')).ObjectId(authUser.userId) : undefined;
+
     if (!forceSend) {
       // 1. Check MongoDB
       try {
         const { getDb } = await import('@/app/lib/db');
         const db = await getDb();
         if (db) {
-          const existingJob = await db.collection('jobs').findOne({
+          const matchQuery: any = {
             $or: [
               { ReferenceURL: referenceUrl },
               { url: referenceUrl },
               { Title: jobTitle, Company: company }
             ],
             sent_emails: emailClean
-          });
+          };
+          if (userIdObj) {
+            matchQuery.userId = userIdObj;
+          }
+          const existingJob = await db.collection('jobs').findOne(matchQuery);
           if (existingJob) {
             return NextResponse.json({ 
               error: `An email has already been sent to ${contactEmail} for this position (${jobTitle} at ${company}).`, 
@@ -79,16 +86,34 @@ export async function POST(request: Request) {
               alreadySent: true 
             }, { status: 400 });
           }
-        } catch (e) {}
+        } catch (jsonErr) {
+          console.error("Error checking frontend_jobs.json for duplicates:", jsonErr);
+        }
       }
     }
 
-    const configFilePath = path.join(process.cwd(), '..', 'email_config.json');
-    if (!fs.existsSync(configFilePath)) {
-      return NextResponse.json({ error: "Email configuration not found. Please configure it in the dashboard settings." }, { status: 400 });
+    // Resolve Email Config (User DB config first, then fallback to email_config.json)
+    let config: any = null;
+    if (authUser) {
+      try {
+        const { getDb } = await import('@/app/lib/db');
+        const db = await getDb();
+        if (db) {
+          const userDoc = await db.collection('users').findOne({ _id: userIdObj });
+          if (userDoc && userDoc.emailConfig && userDoc.emailConfig.email) {
+            config = userDoc.emailConfig;
+          }
+        }
+      } catch (e) {}
     }
 
-    const config = JSON.parse(fs.readFileSync(configFilePath, 'utf8'));
+    if (!config) {
+      const configFilePath = path.join(process.cwd(), '..', 'email_config.json');
+      if (!fs.existsSync(configFilePath)) {
+        return NextResponse.json({ error: "Email configuration not found. Please configure it in the dashboard settings." }, { status: 400 });
+      }
+      config = JSON.parse(fs.readFileSync(configFilePath, 'utf8'));
+    }
 
     if (!config.email || !config.password) {
       return NextResponse.json({ error: "Email credentials not configured in dashboard settings." }, { status: 400 });
@@ -210,6 +235,7 @@ export async function POST(request: Request) {
             job_title: "Recruiting / Hiring Team",
             status: "HR_SCANNED",
             tags: ["EXTRACTED_FROM_JD", "AUTO_ADDED_ON_SEND"],
+            userId: userIdObj,
             updated_at: now,
             emailSent: "Yes",
             lastEmailSentDate: dateStr,
@@ -283,6 +309,7 @@ export async function POST(request: Request) {
 
         // 4. Log into activity_logs
         await db.collection('activity_logs').insertOne({
+          userId: userIdObj,
           type: "EMAIL_SENT",
           title: `Email sent to ${contactEmail}`,
           description: `Sent outreach email for "${jobTitle}" at ${company}. Subject: ${finalSubject}`,

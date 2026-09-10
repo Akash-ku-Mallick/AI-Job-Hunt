@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server';
+import { ObjectId } from 'mongodb';
 import { getDb } from '@/app/lib/db';
+import { getAuthUser } from '@/app/lib/auth';
 
 export async function GET(request: Request) {
   try {
+    const authUser = await getAuthUser(request);
     const { searchParams } = new URL(request.url);
     const month = searchParams.get('month'); // e.g. "2026-08"
     const date = searchParams.get('date');   // e.g. "2026-08-10"
@@ -13,6 +16,9 @@ export async function GET(request: Request) {
     }
 
     const query: any = {};
+    if (authUser) {
+      query.userId = new ObjectId(authUser.userId);
+    }
     if (date) {
       query.date_str = date;
     } else if (month) {

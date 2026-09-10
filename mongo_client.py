@@ -37,6 +37,20 @@ def get_db():
         return client[DB_NAME]
     return None
 
+def get_primary_user_id(db=None):
+    """Retrieves the primary user ObjectId from users collection."""
+    if db is None:
+        db = get_db()
+    if db is None:
+        return None
+    try:
+        user = db["users"].find_one({}, {"_id": 1})
+        if user:
+            return user["_id"]
+    except Exception:
+        pass
+    return None
+
 def normalize_company_name(name):
     if not name:
         return ""
@@ -45,12 +59,15 @@ def normalize_company_name(name):
     clean = ' '.join(clean.split()).lower()
     return clean
 
-def sync_jobs_from_json(json_file_path="frontend_jobs.json"):
+def sync_jobs_from_json(json_file_path="frontend_jobs.json", user_id=None):
     """Syncs frontend_jobs.json into MongoDB jobs collection."""
     db = get_db()
     if db is None or not os.path.exists(json_file_path):
         return 0
     
+    if user_id is None:
+        user_id = get_primary_user_id(db)
+
     try:
         with open(json_file_path, "r", encoding="utf-8") as f:
             jobs = json.load(f)
@@ -77,8 +94,14 @@ def sync_jobs_from_json(json_file_path="frontend_jobs.json"):
                 "Status": job.get("Status", "Pending"),
                 "updated_at": datetime.utcnow()
             }
+            if user_id:
+                doc["userId"] = user_id
             
-            jobs_coll.update_one({"ReferenceURL": ref_url}, {"$set": doc}, upsert=True)
+            filter_query = {"ReferenceURL": ref_url}
+            if user_id:
+                filter_query["userId"] = user_id
+
+            jobs_coll.update_one(filter_query, {"$set": doc}, upsert=True)
             count += 1
             
         print(f"Synced {count} jobs into MongoDB collection 'jobs'.")
@@ -194,12 +217,15 @@ def is_email_already_sent(ref_url, email_address, jobs_file_path="frontend_jobs.
             
     return False
 
-def upsert_hr_contacts(contacts_list):
+def upsert_hr_contacts(contacts_list, user_id=None):
     """Upserts HR contacts into hr_contacts collection without dropping any valid record."""
     db = get_db()
     if db is None or not contacts_list:
         return 0
     
+    if user_id is None:
+        user_id = get_primary_user_id(db)
+
     contacts_coll = db["hr_contacts"]
     count = 0
     for contact in contacts_list:
@@ -214,21 +240,30 @@ def upsert_hr_contacts(contacts_list):
         
         # Build query priority to find existing contact or insert new record
         query = {}
+        if user_id:
+            query["userId"] = user_id
+            contact["userId"] = user_id
+
         if linkedin_url:
-            query = {"linkedinUrl": linkedin_url}
+            query["linkedinUrl"] = linkedin_url
         elif pro_email:
-            query = {"proEmail": pro_email}
+            query["proEmail"] = pro_email
         elif linkedin_email:
-            query = {"linkedinEmail": linkedin_email}
+            query["linkedinEmail"] = linkedin_email
         elif first_name and company:
-            query = {"firstName": first_name, "company_name": company}
+            query["firstName"] = first_name
+            query["company_name"] = company
         elif company and job_title:
-            query = {"company_name": company, "job_title": job_title}
+            query["company_name"] = company
+            query["job_title"] = job_title
         elif first_name or last_name:
-            query = {"firstName": first_name, "lastName": last_name}
+            query["firstName"] = first_name
+            query["lastName"] = last_name
         else:
             # Fallback query so 100% of records are preserved in MongoDB
-            query = {"company_name": company, "firstName": first_name, "proEmail": pro_email}
+            query["company_name"] = company
+            query["firstName"] = first_name
+            query["proEmail"] = pro_email
             
         if not contact.get("status"):
             contact["status"] = "OUTREACH_SENT" if contact.get("emailSent") == "Yes" else "HR_SCANNED"
@@ -327,12 +362,15 @@ def get_job_hr_relations():
         
     return relations
 
-def log_activity(activity_type, title, description, metadata=None, color="emerald", tags=None):
+def log_activity(activity_type, title, description, metadata=None, color="emerald", tags=None, user_id=None):
     """Logs an activity event to activity_logs collection with explicit status and tags."""
     db = get_db()
     if db is None:
         return None
     
+    if user_id is None:
+        user_id = get_primary_user_id(db)
+
     now = datetime.utcnow()
     date_str = now.strftime("%Y-%m-%d")
     
@@ -361,6 +399,8 @@ def log_activity(activity_type, title, description, metadata=None, color="emeral
         "timestamp": now,
         "date_str": date_str
     }
+    if user_id:
+        doc["userId"] = user_id
     
     res = db["activity_logs"].insert_one(doc)
     return str(res.inserted_id)

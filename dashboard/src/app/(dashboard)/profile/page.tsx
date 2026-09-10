@@ -19,7 +19,13 @@ const Github = ({ size = 20, className = "" }) => (
   </svg>
 );
 
+import { useGetProfileQuery, useUpdateProfileMutation, useExtractProfileFromPdfMutation } from '@/lib/store/api/profileApi';
+
 export default function ProfilePage() {
+  const { data: initialProfile, isLoading: isFetchingProfile } = useGetProfileQuery();
+  const [updateProfile, { isLoading: isSaving }] = useUpdateProfileMutation();
+  const [extractProfile, { isLoading: isExtracting }] = useExtractProfileFromPdfMutation();
+
   const [profile, setProfile] = useState({
     name: '',
     email: '',
@@ -29,65 +35,48 @@ export default function ProfilePage() {
     github: ''
   });
 
-  const [isLoading, setIsLoading] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState({ text: '', type: '' });
 
   useEffect(() => {
-    fetchProfile();
-  }, []);
-
-  const fetchProfile = async () => {
-    try {
-      const res = await fetch('/api/profile');
-      if (res.ok) {
-        const data = await res.json();
-        setProfile(data);
-      }
-    } catch (error) {
-      console.error('Error fetching profile:', error);
+    if (initialProfile) {
+      setProfile({
+        name: initialProfile.name || '',
+        email: initialProfile.email || '',
+        phone: initialProfile.phone || '',
+        location: initialProfile.location || '',
+        linkedin: initialProfile.linkedin || '',
+        github: initialProfile.github || ''
+      });
     }
-  };
+  }, [initialProfile]);
 
   const handleExtract = async () => {
-    setIsLoading(true);
-    setMessage({ text: 'Extracting candidate details from my_resume.pdf (this may take a few seconds)...', type: 'info' });
+    setMessage({ text: 'Extracting candidate details from my_resume.pdf...', type: 'info' });
     try {
-      const res = await fetch('/api/profile/extract', { method: 'POST' });
-      const data = await res.json();
-
-      if (res.ok && !data.error) {
-        setProfile(data);
-        setMessage({ text: 'Profile successfully extracted from CV!', type: 'success' });
-      } else {
-        setMessage({ text: data.error || 'Extraction failed', type: 'error' });
-      }
-    } catch (error) {
-      setMessage({ text: 'Extraction failed due to network error.', type: 'error' });
+      const data = await extractProfile().unwrap();
+      setProfile({
+        name: data.name || '',
+        email: data.email || '',
+        phone: data.phone || '',
+        location: data.location || '',
+        linkedin: data.linkedin || '',
+        github: data.github || ''
+      });
+      setMessage({ text: 'Profile successfully extracted from CV!', type: 'success' });
+    } catch (error: any) {
+      setMessage({ text: error?.data?.error || 'Extraction failed.', type: 'error' });
     }
-    setIsLoading(false);
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSaving(true);
     setMessage({ text: '', type: '' });
     try {
-      const res = await fetch('/api/profile', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(profile)
-      });
-
-      if (res.ok) {
-        setMessage({ text: 'Profile saved successfully!', type: 'success' });
-      } else {
-        setMessage({ text: 'Failed to save profile.', type: 'error' });
-      }
-    } catch (error) {
-      setMessage({ text: 'Failed to save profile due to network error.', type: 'error' });
+      await updateProfile(profile).unwrap();
+      setMessage({ text: 'Profile saved successfully!', type: 'success' });
+    } catch (error: any) {
+      setMessage({ text: error?.data?.error || 'Failed to save profile.', type: 'error' });
     }
-    setIsSaving(false);
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -119,11 +108,11 @@ export default function ProfilePage() {
 
           <button
             onClick={handleExtract}
-            disabled={isLoading}
+            disabled={isExtracting}
             className="px-4 py-2 rounded-full bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold uppercase tracking-wider shadow-lg shadow-cyan-600/30 flex items-center gap-2 transition-all active:scale-95 self-end md:self-center disabled:opacity-50"
           >
-            <RefreshCw size={14} className={isLoading ? "animate-spin" : ""} />
-            {isLoading ? 'Extracting...' : 'Extract from CV PDF'}
+            <RefreshCw size={14} className={isExtracting ? "animate-spin" : ""} />
+            {isExtracting ? 'Extracting...' : 'Extract from CV PDF'}
           </button>
         </div>
 

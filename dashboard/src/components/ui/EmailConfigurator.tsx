@@ -4,7 +4,12 @@ import { useState, useEffect } from "react";
 import { Mail, Save, X, Play, CheckCircle, AlertCircle } from "lucide-react";
 import toast from "react-hot-toast";
 
+import { useGetEmailConfigQuery, useUpdateEmailConfigMutation } from "@/lib/store/api/emailConfigApi";
+
 export default function EmailConfigurator() {
+  const { data: fetchedConfig, isLoading, refetch } = useGetEmailConfigQuery();
+  const [updateEmailConfig, { isLoading: isSaving }] = useUpdateEmailConfigMutation();
+
   const [config, setConfig] = useState({
     provider: "Gmail",
     host: "smtp.gmail.com",
@@ -14,30 +19,24 @@ export default function EmailConfigurator() {
     testPassed: false
   });
   
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editConfig, setEditConfig] = useState(config);
 
   useEffect(() => {
-    fetchConfig();
-  }, []);
-
-  const fetchConfig = async () => {
-    try {
-      const res = await fetch("/api/email-config");
-      if (res.ok) {
-        const data = await res.json();
-        setConfig(data);
-        setEditConfig(data);
-      }
-    } catch (error) {
-      console.error("Failed to fetch email config", error);
-    } finally {
-      setIsLoading(false);
+    if (fetchedConfig) {
+      const merged = {
+        provider: fetchedConfig.provider || "Gmail",
+        host: fetchedConfig.host || "smtp.gmail.com",
+        port: fetchedConfig.port || "587",
+        email: fetchedConfig.email || "",
+        password: fetchedConfig.password || "",
+        testPassed: (fetchedConfig as any).testPassed || false
+      };
+      setConfig(merged);
+      setEditConfig(merged);
     }
-  };
+  }, [fetchedConfig]);
 
   const handleProviderChange = (provider: string) => {
     if (provider === "Gmail") {
@@ -50,25 +49,13 @@ export default function EmailConfigurator() {
   };
 
   const handleSave = async () => {
-    setIsSaving(true);
     try {
-      const res = await fetch("/api/email-config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(editConfig),
-      });
-      
-      if (res.ok) {
-        setConfig(editConfig);
-        setIsEditing(false);
-        toast.success("Email configuration saved!");
-      } else {
-        toast.error("Failed to save email configuration.");
-      }
-    } catch (error) {
-      toast.error("Error saving email configuration");
-    } finally {
-      setIsSaving(false);
+      await updateEmailConfig(editConfig as any).unwrap();
+      setConfig(editConfig);
+      setIsEditing(false);
+      toast.success("Email configuration saved!");
+    } catch (error: any) {
+      toast.error(error?.data?.error || "Error saving email configuration");
     }
   };
 
@@ -80,10 +67,10 @@ export default function EmailConfigurator() {
       
       if (res.ok && data.success) {
         toast.success("Test email sent successfully! Check your inbox.");
-        fetchConfig();
+        refetch();
       } else {
         toast.error("Failed to send test email: " + data.error);
-        fetchConfig();
+        refetch();
       }
     } catch (error) {
       toast.error("Error sending test email");
