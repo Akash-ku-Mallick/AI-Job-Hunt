@@ -6,10 +6,10 @@ import path from 'path';
 
 export async function POST(request: Request) {
   try {
-    const { context, prompt } = await request.json();
+    const { context, prompt, channel = 'email', mode = 'note', maxChars } = await request.json();
 
     if (!context || !prompt) {
-      return NextResponse.json({ error: 'Both context (email body) and prompt are required.' }, { status: 400 });
+      return NextResponse.json({ error: 'Both context (original message) and prompt (user instruction) are required.' }, { status: 400 });
     }
 
     let ollamaUrl = process.env.OLLAMA_URL;
@@ -22,7 +22,7 @@ export async function POST(request: Request) {
     }
     const ollamaModel = process.env.OLLAMA_MODEL || 'llama3.2';
 
-    // Load profile config to build dynamic footer
+    // Load profile config to build dynamic footer if needed
     const profilePath = path.join(process.cwd(), '..', 'profile_config.json');
     let userFooter = "Sincerely,\nAkash Kumar Mallick";
     try {
@@ -54,26 +54,74 @@ export async function POST(request: Request) {
       console.warn("Failed to load profile config for dynamic footer:", e);
     }
 
-    // Retrieve custom system prompt from MongoDB if available, otherwise use default fallback
-    let systemPrompt = DEFAULT_SYSTEM_PROMPT;
-    try {
-      const db = await getDb();
-      if (db) {
-        const configDoc = await db.collection('system_configs').findOne({ key: 'email_refine_prompt' });
-        if (configDoc && configDoc.value) {
-          systemPrompt = configDoc.value;
-        }
+    // Build channel-specific system prompts & strict character/format constraints
+    let systemPrompt = "";
+
+    if (channel === "linkedin") {
+      const isConnectionNote = mode === "note" || (maxChars && maxChars <= 300);
+      if (isConnectionNote) {
+        systemPrompt = `You are an expert AI career assistant helping a JOB APPLICANT (candidate) refine their LinkedIn networking outreach.
+
+ROLE PERSPECTIVE:
+- SENDER: The candidate (job applicant) applying for or inquiring about a position at the target company.
+- RECIPIENT: An employee, team member, or recruiter at the target company.
+- MANDATORY: Write STRICTLY from the candidate's perspective reaching out to the company contact. NEVER write as if the user is a recruiter hiring the recipient. Never say "great fit for our team".
+
+CRITICAL CONSTRAINTS:
+1. The output MUST be strictly UNDER 300 CHARACTERS total (including all spaces, text, and name).
+2. Do NOT include subject lines, formal email headers, or long signatures.
+3. Keep the candidate's direct tone, enthusiasm for the target company role, and call to connect.
+4. Output ONLY the raw pitch text. Do NOT wrap output in markdown code blocks or quotes.`;
+      } else {
+        systemPrompt = `You are an expert AI career assistant helping a JOB APPLICANT (candidate) refine their LinkedIn InMail / Direct Message.
+
+ROLE PERSPECTIVE:
+- SENDER: The candidate (job applicant) applying for or inquiring about a position at the target company.
+- RECIPIENT: An employee, hiring manager, or recruiter at the target company.
+- MANDATORY: Write STRICTLY from the candidate's perspective. NEVER write as if the user is a recruiter hiring the recipient.
+
+CONSTRAINTS:
+1. Keep the message professional, relevant to the target role, and under 1200 characters.
+2. Do NOT include email headers or subject lines.
+3. Output ONLY the raw pitch text. Do NOT wrap output in markdown code blocks or quotes.`;
       }
-    } catch (err) {
-      console.warn("Failed to load email refine system prompt from MongoDB, using fallback.", err);
+    } else if (channel === "whatsapp") {
+      systemPrompt = `You are an expert AI career assistant helping a JOB APPLICANT (candidate) refine their WhatsApp pitch.
+
+ROLE PERSPECTIVE:
+- SENDER: The candidate (job applicant) reaching out regarding a job opening.
+- RECIPIENT: An employee, hiring contact, or recruiter at the target company.
+- MANDATORY: Write STRICTLY from the candidate's perspective. NEVER write as if the user is a recruiter hiring the recipient.
+
+CONSTRAINTS:
+1. Keep the pitch concise, punchy, conversational, and direct.
+2. Use markdown bold (*text*) where appropriate for WhatsApp formatting.
+3. Do NOT include subject lines or formal email sign-offs.
+4. Output ONLY the raw message text. Do NOT wrap in markdown code blocks or quotes.`;
+    } else {
+      // Default: Email Channel
+      systemPrompt = DEFAULT_SYSTEM_PROMPT;
+      try {
+        const db = await getDb();
+        if (db) {
+          const configDoc = await db.collection('system_configs').findOne({ key: 'email_refine_prompt' });
+          if (configDoc && configDoc.value) {
+            systemPrompt = configDoc.value;
+          }
+        }
+      } catch (err) {
+        console.warn("Failed to load email refine system prompt from MongoDB, using fallback.", err);
+      }
+
+      systemPrompt = `ROLE PERSPECTIVE: The sender is a JOB APPLICANT applying for a position at the target company. Never write from a recruiter perspective.\n\n` + systemPrompt;
+
+      // Inject dynamic user signature into prompt rules for email
+      systemPrompt = systemPrompt
+        .replace(/{user_signature}/g, userFooter)
+        .replace(/Sincerely,\s*Akash Kumar Mallick/g, userFooter);
     }
 
-    // Inject dynamic user signature into prompt rules
-    systemPrompt = systemPrompt
-      .replace(/{user_signature}/g, userFooter)
-      .replace(/Sincerely,\s*Akash Kumar Mallick/g, userFooter);
-
-    const userMessage = `Original Email Draft:\n${context}\n\nUser Instruction Prompt:\n${prompt}`;
+    const userMessage = `Candidate's Original Draft:\n${context}\n\nCandidate's Refinement Instruction:\n${prompt}`;
 
     const encoder = new TextEncoder();
 
@@ -109,7 +157,14 @@ export async function POST(request: Request) {
           }
 
           // Step 2: Send status - generating
-          controller.enqueue(encoder.encode(JSON.stringify({ status: 'generating', message: 'Ollama is refining the email...' }) + '\n'));
+          controller.enqueue(
+            encoder.encode(
+              JSON.stringify({
+                status: 'generating',
+                message: `Ollama is refining the ${channel} pitch...`,
+              }) + '\n'
+            )
+          );
 
           const reader = response.body.getReader();
           let buffer = '';

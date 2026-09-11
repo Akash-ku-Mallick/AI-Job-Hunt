@@ -32,6 +32,18 @@ export const jdAutomationApi = baseApi.injectEndpoints({
         body,
       }),
     }),
+
+    recordJdOutreach: builder.mutation<
+      { success: boolean; message: string; job?: any },
+      { referenceUrl: string; channel: "email" | "whatsapp" | "linkedin" | "sms" | "call"; to?: string; subject?: string; body: string }
+    >({
+      query: (body) => ({
+        url: '/jd-automation/outreach',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['JdHistory', 'Jobs', 'Activities'],
+    }),
   }),
 });
 
@@ -39,4 +51,5 @@ export const {
   useGetJdHistoryQuery,
   useAnalyzeJdMutation,
   useRefineEmailPromptMutation,
+  useRecordJdOutreachMutation,
 } = jdAutomationApi;

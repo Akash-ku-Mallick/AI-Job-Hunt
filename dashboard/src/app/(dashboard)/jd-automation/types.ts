@@ -17,6 +17,7 @@ export interface Job {
   companyResearch?: CompanyResearch;
   emailDraft?: EmailDraft;
   whatsappDraft?: string;
+  linkedinDraft?: string;
   sent_emails?: string[];
   sent_phone_outreaches?: any[];
   outreach_history?: OutreachHistoryEntry[];
@@ -72,7 +73,7 @@ export interface OutreachHistoryEntry {
   to?: string;
   cc?: string;
   bcc?: string;
-  channel?: "email" | "whatsapp" | "sms" | "call";
+  channel?: "email" | "whatsapp" | "linkedin" | "sms" | "call";
 }
 
 export interface ParseResponse {
@@ -93,4 +94,5 @@ export interface ParseResponse {
   companyResearch?: CompanyResearch;
   emailDraft?: EmailDraft;
   whatsappDraft?: string;
+  linkedinDraft?: string;
 }
