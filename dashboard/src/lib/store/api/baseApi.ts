@@ -93,7 +93,8 @@ export const baseApi = createApi({
     'Portals',
     'EmailConfig',
     'JdHistory',
-    'Offers'
+    'Offers',
+    'ReferralHistory'
   ],
   endpoints: () => ({}),
 });
