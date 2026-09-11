@@ -8,6 +8,7 @@ import {
   User,
   SearchCode,
   Users,
+  UserPlus,
   Calendar,
   Sparkles,
   Database,
@@ -74,14 +75,14 @@ export default function Navigation() {
 
   const navItems = [
     { href: "/", label: "Jobs", icon: Briefcase, activeColor: "bg-indigo-600/20 text-indigo-400 border-indigo-500/40" },
-    { href: "/integrations", label: "Portals & Accounts", icon: Globe, activeColor: "bg-indigo-600/20 text-indigo-400 border-indigo-500/40" },
-    { href: "/profile", label: "Profile", icon: User, activeColor: "bg-cyan-600/20 text-cyan-400 border-cyan-500/40" },
-    { href: "/configs", label: "Configs", icon: Settings2, activeColor: "bg-slate-700/60 text-slate-200 border-slate-600" },
     { href: "/scraper", label: "Scraper", icon: SearchCode, activeColor: "bg-blue-600/20 text-blue-400 border-blue-500/40" },
-    { href: "/hr-pipeline", label: "HR Pipeline", icon: Users, activeColor: "bg-emerald-600/20 text-emerald-400 border-emerald-500/40" },
-    { href: "/activity", label: "Activity Calendar", icon: Calendar, activeColor: "bg-purple-600/20 text-purple-400 border-purple-500/40" },
     { href: "/jd-automation", label: "JD Automation", icon: Sparkles, activeColor: "bg-amber-600/20 text-amber-400 border-amber-500/40" },
-    { href: "/referral-program", label: "Referral Program", icon: Users, activeColor: "bg-teal-600/20 text-teal-400 border-teal-500/40" },
+    { href: "/hr-pipeline", label: "HR Pipeline", icon: Users, activeColor: "bg-emerald-600/20 text-emerald-400 border-emerald-500/40" },
+    { href: "/referral-program", label: "Referral Program", icon: UserPlus, activeColor: "bg-teal-600/20 text-teal-400 border-teal-500/40" },
+    { href: "/activity", label: "Activity Calendar", icon: Calendar, activeColor: "bg-purple-600/20 text-purple-400 border-purple-500/40" },
+    { href: "/profile", label: "Profile", icon: User, activeColor: "bg-cyan-600/20 text-cyan-400 border-cyan-500/40" },
+    { href: "/integrations", label: "Portals & Accounts", icon: Globe, activeColor: "bg-indigo-600/20 text-indigo-400 border-indigo-500/40" },
+    { href: "/configs", label: "Configs", icon: Settings2, activeColor: "bg-slate-700/60 text-slate-200 border-slate-600" },
   ];
 
   const sidebarWidthClass = mounted && isCollapsed ? "w-20" : "w-64";
