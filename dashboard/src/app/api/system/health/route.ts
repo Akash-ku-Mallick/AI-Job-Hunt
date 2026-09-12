@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import { execSync } from 'child_process';
-import { getDb } from '@/app/lib/db';
+import { getDb, getLastMongoError } from '@/app/lib/db';
 import { cloudinary } from '@/app/lib/cloudinary';
 
 export interface HealthCheckItem {
@@ -36,14 +36,34 @@ export async function GET() {
     } else {
       const db = await getDb();
       if (!db) {
+        const lastErr = getLastMongoError();
+        const errStr = (lastErr?.message || '').toLowerCase();
+
+        let errorExplanation = 'Could not connect to MongoDB Atlas database.';
+        let fixSuggestion = 'Check if your password contains special characters (URL encode @ as %40) and verify that IP 0.0.0.0/0 is allowed in MongoDB Atlas Network Access.';
+
+        if (errStr.includes('querysrv') || errStr.includes('enotfound') || errStr.includes('etimeout')) {
+          errorExplanation = `DNS SRV lookup failed for Atlas: ${lastErr?.message}`;
+          fixSuggestion = 'Your local Wi-Fi router / ISP DNS is dropping or timing out on DNS SRV queries. Fix: Change your PC network DNS to 8.8.8.8 (Google) or 1.1.1.1 (Cloudflare), or disconnect from a restrictive VPN/hotspot.';
+        } else if (errStr.includes('timed out') || errStr.includes('serverselection') || errStr.includes('connection timed out')) {
+          errorExplanation = `Connection timed out after 15s: ${lastErr?.message}`;
+          fixSuggestion = 'Atlas server did not respond in time. Verify that 0.0.0.0/0 is added in MongoDB Atlas -> Network Access, and outbound port 27017 is not blocked by your firewall.';
+        } else if (errStr.includes('auth') || errStr.includes('bad auth') || errStr.includes('credential')) {
+          errorExplanation = `Authentication failed: ${lastErr?.message}`;
+          fixSuggestion = 'Atlas rejected the username/password. Verify the password in .env and ensure special characters are URL-encoded.';
+        } else if (lastErr) {
+          errorExplanation = `Database connection failed: ${lastErr.message}`;
+        }
+
         checks.push({
           id: 'mongodb',
           name: 'MongoDB Atlas Connection',
           category: 'DATABASE',
           status: 'FAIL',
           required: true,
-          message: 'Could not connect to MongoDB Atlas database.',
-          fixGuide: 'Check if your password contains special characters (URL encode @ as %40) and verify that IP 0.0.0.0/0 is allowed in MongoDB Atlas Network Access.'
+          message: errorExplanation,
+          details: lastErr ? `${lastErr.name}: ${lastErr.message}` : undefined,
+          fixGuide: fixSuggestion
         });
       } else {
         await db.command({ ping: 1 });
