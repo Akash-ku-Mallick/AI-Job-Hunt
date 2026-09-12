@@ -4,14 +4,14 @@ import fs from 'fs';
 import dotenv from 'dotenv';
 import dns from 'dns';
 
-// Ensure Node.js uses reliable DNS resolvers (Google + Cloudflare + system defaults)
-// Many local Wi-Fi routers (e.g. 192.168.1.1) refuse or drop UDP DNS SRV queries (_mongodb._tcp)
+// Ensure Node.js uses reliable DNS resolvers (Google + Cloudflare) and prioritizes IPv4 over IPv6
+// Wi-Fi routers & virtual network adapters (e.g. OpenVPN/Wintun) often fail IPv6 DNS SRV queries (_mongodb._tcp)
 // causing querySrv ECONNREFUSED when resolving MongoDB Atlas clusters.
 try {
-  const currentServers = dns.getServers();
-  const reliableServers = ['8.8.8.8', '1.1.1.1', '8.8.4.4'];
-  const merged = Array.from(new Set([...reliableServers, ...currentServers]));
-  dns.setServers(merged);
+  if (typeof (dns as any).setDefaultResultOrder === 'function') {
+    (dns as any).setDefaultResultOrder('ipv4first');
+  }
+  dns.setServers(['8.8.8.8', '1.1.1.1', '8.8.4.4']);
 } catch (dnsErr) {
   // If setServers is restricted or fails, proceed with system defaults
 }
