@@ -80,36 +80,134 @@ export async function POST(request: Request) {
     }
 
     const normalizedCompany = normalizeCompany(companyName);
+    const authUser = await (await import('@/app/lib/auth')).getAuthUser(request);
+    const { ObjectId } = await import('mongodb');
 
-    // 4. Save to hr_contacts collection
-    const recruiterDoc = {
-      firstName,
-      lastName,
-      company_name: companyName,
-      normalized_company: normalizedCompany,
-      proEmail: email || "",
-      linkedinEmail: email || "",
-      linkedinUrl: linkedinUrl,
-      job_title: occupation,
-      occupation: occupation,
-      status: "HR_SCANNED",
-      tags: ["MANUAL_ADD", "HR_SCANNED"],
-      updated_at: new Date()
-    };
+    const emailClean = (email || "").trim().toLowerCase();
+    const newEmailItem: any = emailClean ? {
+      email: emailClean,
+      type: 'work',
+      source: 'USER_PROVIDED',
+      validationStatus: 'pending_validation',
+      emailConfidence: 65,
+      isPrimary: true,
+      validVotes: 0,
+      bounceReports: 0,
+      addedBy: authUser ? { userId: new ObjectId(authUser.userId), userEmail: authUser.email } : undefined,
+      createdAt: new Date()
+    } : null;
 
-    const insertRes = await db.collection('hr_contacts').insertOne(recruiterDoc);
+    // Check if recruiter already exists in shared pool by linkedinUrl or email
+    const existingRecruiter = await db.collection('hr_contacts').findOne({
+      $or: [
+        ...(linkedinUrl ? [{ linkedinUrl }] : []),
+        ...(emailClean ? [
+          { proEmail: { $regex: `^${emailClean}$`, $options: 'i' } },
+          { linkedinEmail: { $regex: `^${emailClean}$`, $options: 'i' } },
+          { "emails.email": { $regex: `^${emailClean}$`, $options: 'i' } }
+        ] : []),
+        ...(normalizedCompany && firstName && lastName ? [{
+          normalized_company: normalizedCompany,
+          firstName: { $regex: `^${firstName}$`, $options: 'i' },
+          lastName: { $regex: `^${lastName}$`, $options: 'i' }
+        }] : [])
+      ]
+    });
+
+    let savedContactId: string;
+    let finalDoc: any;
+
+    if (existingRecruiter) {
+      savedContactId = existingRecruiter._id.toString();
+      const updates: any = {
+        updated_at: new Date()
+      };
+      
+      if (authUser) {
+        updates.$addToSet = {
+          contributors: new ObjectId(authUser.userId)
+        };
+      }
+
+      // Add email if not present
+      if (newEmailItem) {
+        const existingEmails = existingRecruiter.emails || [];
+        const hasEmail = existingEmails.some((e: any) => e.email.toLowerCase() === emailClean);
+        if (!hasEmail) {
+          if (!updates.$push) updates.$push = {};
+          updates.$push.emails = newEmailItem;
+          if (!existingRecruiter.proEmail) {
+            updates.proEmail = emailClean;
+          }
+        }
+      }
+
+      await db.collection('hr_contacts').updateOne(
+        { _id: existingRecruiter._id },
+        {
+          $set: {
+            updated_at: new Date(),
+            ...(newEmailItem && !existingRecruiter.proEmail ? { proEmail: emailClean } : {})
+          },
+          ...(authUser ? { $addToSet: { contributors: new ObjectId(authUser.userId) } } : {}),
+          ...(newEmailItem && !(existingRecruiter.emails || []).some((e: any) => e.email.toLowerCase() === emailClean)
+            ? { $push: { emails: newEmailItem } as any }
+            : {})
+        }
+      );
+      finalDoc = { ...existingRecruiter, ...updates };
+    } else {
+      // 4. Save new to shared hr_contacts collection
+      const recruiterDoc = {
+        firstName,
+        lastName,
+        company_name: companyName,
+        normalized_company: normalizedCompany,
+        proEmail: emailClean,
+        linkedinEmail: emailClean,
+        linkedinUrl: linkedinUrl,
+        job_title: occupation,
+        occupation: occupation,
+        emails: newEmailItem ? [newEmailItem] : [],
+        emailSource: emailClean ? "USER_PROVIDED" : "SYSTEM_PREDICTED",
+        validationStatus: emailClean ? "pending_validation" : "deliverable",
+        emailConfidence: emailClean ? 65 : 75,
+        status: "HR_SCANNED",
+        tags: ["MANUAL_ADD", "HR_SCANNED", "SHARED_POOL"],
+        contributedBy: authUser ? {
+          userId: new ObjectId(authUser.userId),
+          userEmail: authUser.email
+        } : undefined,
+        contributors: authUser ? [new ObjectId(authUser.userId)] : [],
+        feedbackMetrics: {
+          validVotes: 0,
+          invalidVotes: 0,
+          bounceCount: 0
+        },
+        updated_at: new Date(),
+        created_at: new Date()
+      };
+
+      const insertRes = await db.collection('hr_contacts').insertOne(recruiterDoc);
+      savedContactId = insertRes.insertedId.toString();
+      finalDoc = { _id: savedContactId, ...recruiterDoc };
+    }
 
     // 5. Log activity
     await db.collection('activity_logs').insertOne({
       type: "CONTACT_ADDED",
       title: `Recruiter Added: ${firstName} ${lastName}`,
-      description: `Manually added HR recruiter at ${companyName}. LinkedIn: ${linkedinUrl}`,
+      description: `Added HR recruiter at ${companyName} to shared enrichment pool. LinkedIn: ${linkedinUrl}`,
       metadata: {
+        contactId: savedContactId,
         company: companyName,
         recruiterName: `${firstName} ${lastName}`,
         linkedinUrl,
-        scraped: !!(scrapeResult && scrapeResult.success)
+        email: emailClean,
+        scraped: !!(scrapeResult && scrapeResult.success),
+        isSharedPool: true
       },
+      userId: authUser ? new ObjectId(authUser.userId) : undefined,
       color: "emerald",
       timestamp: new Date(),
       date_str: new Date().toISOString().split('T')[0]
@@ -118,13 +216,10 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       message: scrapeResult && scrapeResult.success 
-        ? "Recruiter added and scraped successfully!" 
+        ? "Recruiter added and scraped successfully into shared pool!" 
         : "Recruiter added with default placeholders (Scrape failed)",
       warning: scrapeWarning,
-      contact: {
-        _id: insertRes.insertedId.toString(),
-        ...recruiterDoc
-      }
+      contact: finalDoc
     });
   } catch (error: any) {
     console.error("Error manually adding recruiter contact:", error);

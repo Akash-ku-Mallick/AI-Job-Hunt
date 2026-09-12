@@ -24,7 +24,15 @@ import {
   Tag,
   UserPlus,
   ShieldAlert,
-  Trash2
+  Trash2,
+  ThumbsUp,
+  ThumbsDown,
+  Flag,
+  Plus,
+  ShieldCheck,
+  Users,
+  Check,
+  Layers
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 
@@ -42,6 +50,8 @@ import {
   useGetRelationsQuery,
   useUploadHrPipelineMutation,
   useUnlinkHrContactMutation,
+  useSubmitEmailFeedbackMutation,
+  useAddHrEmailMutation,
 } from "@/lib/store/api/hrContactsApi";
 import { useGetEmailConfigQuery, useSendOutreachEmailMutation } from "@/lib/store/api/emailConfigApi";
 import { useDeleteJobMutation } from "@/lib/store/api/jobsApi";
@@ -74,6 +84,8 @@ export default function HRPipelinePage() {
   const [blacklistCompany] = useBlacklistJobCompanyMutation();
   const [unlinkRecruiter] = useUnlinkHrContactMutation();
   const [manualAddContact] = useManualAddContactMutation();
+  const [submitEmailFeedback] = useSubmitEmailFeedbackMutation();
+  const [addHrEmail] = useAddHrEmailMutation();
 
   const contacts = contactsData?.contacts || [];
   const relations = relationsData?.relations || [];
@@ -99,6 +111,20 @@ export default function HRPipelinePage() {
   const [newRecruiterLinkedinUrl, setNewRecruiterLinkedinUrl] = useState("");
   const [newRecruiterEmail, setNewRecruiterEmail] = useState("");
   const [isScrapingRecruiter, setIsScrapingRecruiter] = useState(false);
+
+  // Add Additional Email Modal States
+  const [addEmailModalOpen, setAddEmailModalOpen] = useState(false);
+  const [targetContactForEmail, setTargetContactForEmail] = useState<any>(null);
+  const [newAdditionalEmail, setNewAdditionalEmail] = useState("");
+  const [newAdditionalEmailType, setNewAdditionalEmailType] = useState<"work" | "personal" | "linkedin" | "other">("work");
+  const [isAddingEmail, setIsAddingEmail] = useState(false);
+
+  // Report Bounce / Validity Feedback Modal States
+  const [bounceModalOpen, setBounceModalOpen] = useState(false);
+  const [bouncePayload, setBouncePayload] = useState<{ contactId: string; email: string; contactName: string; company: string } | null>(null);
+  const [bounceReason, setBounceReason] = useState<"BOUNCED" | "WRONG_PERSON">("BOUNCED");
+  const [bounceComment, setBounceComment] = useState("");
+  const [isSubmittingBounce, setIsSubmittingBounce] = useState(false);
 
   // Custom Confirmation Modal States
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
@@ -316,12 +342,69 @@ export default function HRPipelinePage() {
     return clean || 'Full Stack Web Developer';
   }
 
-  const openEmailModal = (contact: any, job?: any) => {
+  function getEmailBadgeConfig(
+    status?: string,
+    confidence?: number,
+    isCatchAll?: boolean,
+    bounceReports?: number
+  ) {
+    if (status === 'admin_approved') {
+      return {
+        label: `Admin Approved (${confidence || 95}%)`,
+        classes: 'bg-emerald-950/80 text-emerald-300 border-emerald-800'
+      };
+    }
+    if (status === 'pending_admin_review') {
+      return {
+        label: `⚠️ Under Review (${bounceReports || 2} reports)`,
+        classes: 'bg-rose-950/90 text-rose-300 border-rose-800 animate-pulse font-bold'
+      };
+    }
+    if (status === 'pending_validation') {
+      return {
+        label: `User Provided (${confidence || 65}%)`,
+        classes: 'bg-amber-950/80 text-amber-300 border-amber-800'
+      };
+    }
+    if (status === 'user_reported_invalid' || status === 'undeliverable') {
+      return {
+        label: `Flagged Bounced (${confidence || 0}%)`,
+        classes: 'bg-red-950/80 text-red-300 border-red-800'
+      };
+    }
+    if (isCatchAll || status === 'catch_all') {
+      return {
+        label: `Catch-All (${confidence || 75}%)`,
+        classes: 'bg-amber-950/80 text-amber-300 border-amber-800'
+      };
+    }
+    if (status === 'deliverable') {
+      return {
+        label: `SMTP Verified (${confidence || 90}%)`,
+        classes: 'bg-emerald-950/80 text-emerald-300 border-emerald-800'
+      };
+    }
+    return {
+      label: `Predicted (${confidence || 75}%)`,
+      classes: 'bg-slate-800 text-slate-300 border-slate-700'
+    };
+  }
+
+  const openEmailModal = (contact: any, job?: any, emailOverride?: string) => {
     setModalContact(contact);
     setModalJob(job || null);
     
-    const initialEmails = [contact.proEmail, contact.linkedinEmail].filter(Boolean).join(", ");
-    setModalRecipientEmail(initialEmails);
+    // Choose primary or override email
+    let chosenEmail = emailOverride || "";
+    if (!chosenEmail) {
+      if (Array.isArray(contact.emails) && contact.emails.length > 0) {
+        const primary = contact.emails.find((e: any) => e.isPrimary) || contact.emails[0];
+        chosenEmail = primary.email;
+      } else {
+        chosenEmail = contact.proEmail || contact.linkedinEmail || "";
+      }
+    }
+    setModalRecipientEmail(chosenEmail);
 
     const firstName = contact.firstName ? contact.firstName.trim() : "there";
     const rawCompany = job?.Company || contact.company_name || "";
@@ -366,6 +449,82 @@ Email: akashkumarmallick.webdev@gmail.com`;
     setModalBody(initialBody);
     setEmailResult(null);
     setEmailModalOpen(true);
+  };
+
+  const handleQuickFeedback = async (contactId: string, email: string, status: 'VALID' | 'BOUNCED' | 'WRONG_PERSON', comment?: string) => {
+    try {
+      const res = await submitEmailFeedback({ contactId, email, status, comment }).unwrap();
+      if (res.success) {
+        toast.success(res.message);
+      } else {
+        toast.error("Failed to submit feedback");
+      }
+    } catch (err: any) {
+      toast.error(err?.data?.error || "Error recording email feedback");
+    }
+  };
+
+  const openAddEmailModal = (contact: any) => {
+    setTargetContactForEmail(contact);
+    setNewAdditionalEmail("");
+    setNewAdditionalEmailType("work");
+    setAddEmailModalOpen(true);
+  };
+
+  const handleAddEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!targetContactForEmail || !newAdditionalEmail.trim()) return;
+
+    setIsAddingEmail(true);
+    try {
+      const res = await addHrEmail({
+        contactId: targetContactForEmail._id,
+        email: newAdditionalEmail.trim(),
+        type: newAdditionalEmailType
+      }).unwrap();
+
+      if (res.success) {
+        toast.success(res.message);
+        setAddEmailModalOpen(false);
+      } else {
+        toast.error("Failed to add email: " + (res.message || "Unknown error"));
+      }
+    } catch (err: any) {
+      toast.error(err?.data?.error || "Error adding email");
+    } finally {
+      setIsAddingEmail(false);
+    }
+  };
+
+  const openReportBounceModal = (contactId: string, email: string, contactName: string, company: string) => {
+    setBouncePayload({ contactId, email, contactName, company });
+    setBounceReason("BOUNCED");
+    setBounceComment("");
+    setBounceModalOpen(true);
+  };
+
+  const handleConfirmBounceSubmit = async () => {
+    if (!bouncePayload) return;
+    setIsSubmittingBounce(true);
+    try {
+      const res = await submitEmailFeedback({
+        contactId: bouncePayload.contactId,
+        email: bouncePayload.email,
+        status: bounceReason,
+        comment: bounceComment.trim()
+      }).unwrap();
+
+      if (res.success) {
+        toast.success(res.message);
+        setBounceModalOpen(false);
+      } else {
+        toast.error("Failed to report bounce");
+      }
+    } catch (err: any) {
+      toast.error(err?.data?.error || "Error submitting bounce report");
+    } finally {
+      setIsSubmittingBounce(false);
+    }
   };
 
   const handleSendEmail = async () => {
@@ -647,23 +806,115 @@ Email: akashkumarmallick.webdev@gmail.com`;
                       )}
                     </TableCell>
                     <TableCell>
-                      {c.proEmail || c.linkedinEmail ? (
+                      {c.emails && c.emails.length > 0 ? (
+                        <div className="flex flex-col gap-1.5">
+                          {c.emails.map((em: any, emIdx: number) => {
+                            const badge = getEmailBadgeConfig(em.validationStatus, em.emailConfidence, em.isCatchAll, em.bounceReports);
+                            const feedbackKey = (em.email || '').toLowerCase().replace(/\./g, '_');
+                            const myVote = c.myEmailFeedback?.[feedbackKey];
+
+                            return (
+                              <div key={emIdx} className="flex flex-col gap-1 p-1.5 rounded-lg bg-slate-950/40 border border-slate-800/80">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="inline-flex items-center gap-1 text-emerald-400 text-xs font-mono font-semibold truncate max-w-[190px]">
+                                    <Mail size={11} className="shrink-0 text-slate-400" />
+                                    {em.email}
+                                  </span>
+
+                                  {/* Quick Feedback Buttons */}
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleQuickFeedback(c._id, em.email, 'VALID')}
+                                      className={`p-1 rounded transition-all cursor-pointer ${
+                                        myVote === 'VALID'
+                                          ? 'bg-emerald-600 text-white'
+                                          : 'hover:bg-slate-800 text-slate-400 hover:text-emerald-400'
+                                      }`}
+                                      title="Confirm email is valid"
+                                    >
+                                      <ThumbsUp size={11} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => openReportBounceModal(c._id, em.email, `${c.firstName} ${c.lastName}`, c.company_name || '')}
+                                      className={`p-1 rounded transition-all cursor-pointer ${
+                                        myVote === 'BOUNCED'
+                                          ? 'bg-rose-600 text-white'
+                                          : 'hover:bg-slate-800 text-slate-400 hover:text-rose-400'
+                                      }`}
+                                      title="Report as bounced / invalid"
+                                    >
+                                      <Flag size={11} />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-1 flex-wrap">
+                                  <span className={`text-[9px] w-fit px-1.5 py-0.5 rounded font-mono font-bold border ${badge.classes}`}>
+                                    {badge.label}
+                                  </span>
+                                  {em.source === 'USER_PROVIDED' && (
+                                    <span className="text-[9px] px-1 py-0.2 rounded bg-indigo-950/60 text-indigo-300 border border-indigo-800 font-mono">
+                                      USER
+                                    </span>
+                                  )}
+                                  {em.validVotes > 0 && (
+                                    <span className="text-[9px] text-emerald-400 font-mono inline-flex items-center gap-0.5" title={`${em.validVotes} users confirmed valid`}>
+                                      👍 {em.validVotes}
+                                    </span>
+                                  )}
+                                  {em.bounceReports > 0 && (
+                                    <span className="text-[9px] text-rose-400 font-mono inline-flex items-center gap-0.5" title={`${em.bounceReports} bounce reports`}>
+                                      ⚠️ {em.bounceReports}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                          <button
+                            type="button"
+                            onClick={() => openAddEmailModal(c)}
+                            className="text-[10px] text-indigo-400 hover:text-indigo-300 font-semibold inline-flex items-center gap-1 w-fit mt-0.5 cursor-pointer"
+                          >
+                            <Plus size={10} />
+                            Add another email
+                          </button>
+                        </div>
+                      ) : c.proEmail || c.linkedinEmail ? (
                         <div className="flex flex-col gap-1">
                           <span className="inline-flex items-center gap-1 text-emerald-400 text-xs font-mono font-semibold">
                             <Mail size={12} />
                             {c.proEmail || c.linkedinEmail}
                           </span>
-                          <span className={`text-[10px] w-fit px-1.5 py-0.5 rounded font-mono font-bold border ${c.verificationStatus === "deliverable"
-                              ? "bg-emerald-950/80 text-emerald-300 border-emerald-800"
-                              : c.isCatchAll || c.verificationStatus === "catch_all"
-                                ? "bg-amber-950/80 text-amber-300 border-amber-800"
-                                : "bg-slate-800 text-slate-300 border-slate-700"
-                            }`}>
-                            {c.verificationStatus === "deliverable" ? "SMTP Verified" : c.isCatchAll || c.verificationStatus === "catch_all" ? "Catch-All" : "Predicted"} ({c.emailConfidence !== undefined ? c.emailConfidence : 75}%)
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() => openAddEmailModal(c)}
+                            className="text-[10px] text-indigo-400 hover:text-indigo-300 font-semibold inline-flex items-center gap-1 w-fit mt-0.5 cursor-pointer"
+                          >
+                            <Plus size={10} />
+                            Add email
+                          </button>
                         </div>
                       ) : (
-                        <span className="text-slate-500 italic">None</span>
+                        <div className="flex flex-col gap-1">
+                          <span className="text-slate-500 italic text-xs">None</span>
+                          <button
+                            type="button"
+                            onClick={() => openAddEmailModal(c)}
+                            className="text-[10px] text-indigo-400 hover:text-indigo-300 font-semibold inline-flex items-center gap-1 w-fit cursor-pointer"
+                          >
+                            <Plus size={10} />
+                            Add email
+                          </button>
+                        </div>
+                      )}
+                      {c.contributedBy?.userEmail && (
+                        <span className="text-[9px] text-slate-500 mt-1 block">
+                          Contributed by @{c.contributedBy.userEmail.split('@')[0]}
+                        </span>
                       )}
                     </TableCell>
                     <TableCell className="max-w-xs truncate text-slate-300 text-xs" title={c.job_title || c.occupation}>
@@ -834,11 +1085,98 @@ Email: akashkumarmallick.webdev@gmail.com`;
                         <div>
                           <h4 className="font-semibold text-white text-sm">{hr.firstName} {hr.lastName}</h4>
                           <p className="text-xs text-slate-400 mt-0.5 line-clamp-1">{hr.job_title || hr.occupation || "HR Recruiter"}</p>
-                          {(hr.proEmail || hr.linkedinEmail) && (
-                            <p className="text-xs text-emerald-400 font-mono mt-1 flex items-center gap-1">
-                              <Mail size={12} />
-                              {hr.proEmail || hr.linkedinEmail}
-                            </p>
+                          
+                          {/* Emails List for this HR Contact */}
+                          {hr.emails && hr.emails.length > 0 ? (
+                            <div className="mt-2 space-y-1.5">
+                              {hr.emails.map((em: any, emIdx: number) => {
+                                const badge = getEmailBadgeConfig(em.validationStatus, em.emailConfidence, em.isCatchAll, em.bounceReports);
+                                const feedbackKey = (em.email || '').toLowerCase().replace(/\./g, '_');
+                                const myVote = hr.myEmailFeedback?.[feedbackKey];
+
+                                return (
+                                  <div key={emIdx} className="p-1.5 rounded-lg bg-slate-950/50 border border-slate-800 text-xs">
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span className="font-mono text-emerald-400 text-[11px] truncate max-w-[150px] font-semibold flex items-center gap-1">
+                                        <Mail size={10} className="text-slate-400 shrink-0" />
+                                        {em.email}
+                                      </span>
+                                      <div className="flex items-center gap-0.5 shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleQuickFeedback(hr._id, em.email, 'VALID')}
+                                          className={`p-0.5 rounded transition-all cursor-pointer ${
+                                            myVote === 'VALID' ? 'text-emerald-400 font-bold' : 'text-slate-500 hover:text-emerald-400'
+                                          }`}
+                                          title="Confirm valid"
+                                        >
+                                          <ThumbsUp size={10} />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => openReportBounceModal(hr._id, em.email, `${hr.firstName} ${hr.lastName}`, rel.job?.Company || hr.company_name || '')}
+                                          className={`p-0.5 rounded transition-all cursor-pointer ${
+                                            myVote === 'BOUNCED' ? 'text-rose-400 font-bold' : 'text-slate-500 hover:text-rose-400'
+                                          }`}
+                                          title="Report bounce / invalid"
+                                        >
+                                          <Flag size={10} />
+                                        </button>
+                                      </div>
+                                    </div>
+
+                                    <div className="flex items-center gap-1 mt-1">
+                                      <span className={`text-[8px] px-1 py-0.2 rounded font-mono font-semibold border ${badge.classes}`}>
+                                        {badge.label}
+                                      </span>
+                                      {em.validVotes > 0 && (
+                                        <span className="text-[8px] text-emerald-400 font-mono">
+                                          👍{em.validVotes}
+                                        </span>
+                                      )}
+                                      {em.bounceReports > 0 && (
+                                        <span className="text-[8px] text-rose-400 font-mono">
+                                          ⚠️{em.bounceReports}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                              
+                              <button
+                                type="button"
+                                onClick={() => openAddEmailModal(hr)}
+                                className="text-[10px] text-indigo-400 hover:text-indigo-300 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Plus size={10} />
+                                Add email
+                              </button>
+                            </div>
+                          ) : (hr.proEmail || hr.linkedinEmail) ? (
+                            <div className="mt-2">
+                              <p className="text-xs text-emerald-400 font-mono flex items-center gap-1">
+                                <Mail size={12} />
+                                {hr.proEmail || hr.linkedinEmail}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => openAddEmailModal(hr)}
+                                className="text-[10px] text-indigo-400 hover:text-indigo-300 font-semibold inline-flex items-center gap-1 mt-1 cursor-pointer"
+                              >
+                                <Plus size={10} />
+                                Add email
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openAddEmailModal(hr)}
+                              className="text-[10px] text-indigo-400 hover:text-indigo-300 font-semibold inline-flex items-center gap-1 mt-2 cursor-pointer"
+                            >
+                              <Plus size={10} />
+                              Add email
+                            </button>
                           )}
                         </div>
 
@@ -918,6 +1256,54 @@ Email: akashkumarmallick.webdev@gmail.com`;
 
             {/* Modal Form Fields */}
             <div className="space-y-4 text-sm">
+              {/* Multi-Email Selection for HR Entity */}
+              {modalContact?.emails && modalContact.emails.length > 1 && (
+                <div className="space-y-1.5 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold uppercase tracking-wider text-indigo-300 flex items-center gap-1.5">
+                      <Layers size={13} />
+                      Choose Destination Email ({modalContact.emails.length} Available):
+                    </label>
+                    <span className="text-[10px] text-slate-500">Click to select recipient</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-1.5">
+                    {modalContact.emails.map((em: any, emIdx: number) => {
+                      const isSelected = modalRecipientEmail.trim().toLowerCase() === (em.email || '').toLowerCase();
+                      const badge = getEmailBadgeConfig(em.validationStatus, em.emailConfidence, em.isCatchAll, em.bounceReports);
+                      return (
+                        <button
+                          key={emIdx}
+                          type="button"
+                          onClick={() => setModalRecipientEmail(em.email)}
+                          className={`flex flex-col items-start p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                            isSelected
+                              ? "bg-indigo-950/80 border-indigo-500 shadow-md ring-1 ring-indigo-500/50"
+                              : "bg-slate-800/60 border-slate-700/60 hover:border-slate-600 hover:bg-slate-800"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between w-full">
+                            <span className="font-mono text-xs font-semibold text-white truncate max-w-[190px]">
+                              {em.email}
+                            </span>
+                            {isSelected && <Check size={13} className="text-indigo-400 shrink-0 ml-1" />}
+                          </div>
+                          <div className="flex items-center gap-1 mt-1 flex-wrap">
+                            <span className={`text-[8px] px-1.5 py-0.5 rounded font-mono font-semibold border ${badge.classes}`}>
+                              {badge.label}
+                            </span>
+                            {em.type && (
+                              <span className="text-[8px] px-1 py-0.2 rounded bg-slate-800 text-slate-400 border border-slate-700 uppercase font-mono">
+                                {em.type}
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Recipient */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
@@ -1158,6 +1544,203 @@ Email: akashkumarmallick.webdev@gmail.com`;
               </button>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {/* Add Additional Email Modal */}
+      {addEmailModalOpen && targetContactForEmail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-md p-6 shadow-2xl space-y-5 animate-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+              <div>
+                <h3 className="text-base font-bold text-white tracking-wide flex items-center gap-2">
+                  <Mail className="text-indigo-400 w-5 h-5" />
+                  Add Email to Profile
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Associate another email to {targetContactForEmail.firstName} {targetContactForEmail.lastName} ({targetContactForEmail.company_name})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddEmailModalOpen(false)}
+                disabled={isAddingEmail}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddEmailSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
+                  Email Address <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="email"
+                  required
+                  placeholder="e.g. name@company.com"
+                  value={newAdditionalEmail}
+                  onChange={(e) => setNewAdditionalEmail(e.target.value)}
+                  disabled={isAddingEmail}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-100 font-mono focus:outline-none focus:border-indigo-500 transition-colors placeholder:text-slate-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
+                  Email Category / Type
+                </label>
+                <select
+                  value={newAdditionalEmailType}
+                  onChange={(e: any) => setNewAdditionalEmailType(e.target.value)}
+                  disabled={isAddingEmail}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 font-sans focus:outline-none focus:border-indigo-500 cursor-pointer"
+                >
+                  <option value="work">Work / Corporate Email</option>
+                  <option value="personal">Personal Mailbox</option>
+                  <option value="linkedin">LinkedIn Direct Mail</option>
+                  <option value="other">Other / Alternate</option>
+                </select>
+              </div>
+
+              <div className="bg-indigo-950/40 border border-indigo-900/60 rounded-xl p-3 text-[11px] text-indigo-300 leading-relaxed">
+                ℹ️ User-provided emails are stored with <span className="font-semibold text-white">Pending Validation</span> status and contributed to the shared pool.
+              </div>
+
+              <div className="flex items-center justify-end gap-3 border-t border-slate-800 pt-4 mt-6">
+                <button
+                  type="button"
+                  onClick={() => setAddEmailModalOpen(false)}
+                  disabled={isAddingEmail}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={isAddingEmail}
+                  className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-2.5 rounded-xl text-xs font-semibold shadow-lg shadow-indigo-600/20 transition-all disabled:opacity-50 cursor-pointer"
+                >
+                  {isAddingEmail ? <RefreshCw className="animate-spin w-4 h-4" /> : <Plus size={14} />}
+                  {isAddingEmail ? "Adding..." : "Add to Shared Pool"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Report Bounce / Validity Review Modal */}
+      {bounceModalOpen && bouncePayload && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-md p-6 shadow-2xl space-y-5 animate-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+              <div>
+                <h3 className="text-base font-bold text-white tracking-wide flex items-center gap-2">
+                  <Flag className="text-rose-400 w-5 h-5" />
+                  Report Email Issue
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Flag issue for <span className="text-white font-mono">{bouncePayload.email}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBounceModalOpen(false)}
+                disabled={isSubmittingBounce}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+                  Select Reason
+                </label>
+                <div className="space-y-2">
+                  <label className={`flex items-start gap-3 p-3 rounded-xl border transition-all cursor-pointer ${
+                    bounceReason === 'BOUNCED'
+                      ? 'bg-rose-950/40 border-rose-600/80 text-white'
+                      : 'bg-slate-950/50 border-slate-800 text-slate-400 hover:border-slate-700'
+                  }`}>
+                    <input
+                      type="radio"
+                      name="bounce_reason"
+                      value="BOUNCED"
+                      checked={bounceReason === 'BOUNCED'}
+                      onChange={() => setBounceReason('BOUNCED')}
+                      className="mt-0.5"
+                    />
+                    <div className="text-xs">
+                      <span className="font-semibold block">Mailbox Bounced (550 User Unknown)</span>
+                      <span className="text-[11px] text-slate-400">Email delivery failed or address does not exist.</span>
+                    </div>
+                  </label>
+
+                  <label className={`flex items-start gap-3 p-3 rounded-xl border transition-all cursor-pointer ${
+                    bounceReason === 'WRONG_PERSON'
+                      ? 'bg-amber-950/40 border-amber-600/80 text-white'
+                      : 'bg-slate-950/50 border-slate-800 text-slate-400 hover:border-slate-700'
+                  }`}>
+                    <input
+                      type="radio"
+                      name="bounce_reason"
+                      value="WRONG_PERSON"
+                      checked={bounceReason === 'WRONG_PERSON'}
+                      onChange={() => setBounceReason('WRONG_PERSON')}
+                      className="mt-0.5"
+                    />
+                    <div className="text-xs">
+                      <span className="font-semibold block">Wrong Person / No Longer with Company</span>
+                      <span className="text-[11px] text-slate-400">Email exists, but the person is no longer hiring or in HR.</span>
+                    </div>
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
+                  Additional Notes (Optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={bounceComment}
+                  onChange={(e) => setBounceComment(e.target.value)}
+                  placeholder="e.g. SMTP server returned 550 No such user here..."
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-slate-100 font-sans focus:outline-none focus:border-rose-500 placeholder:text-slate-600"
+                />
+              </div>
+
+              <div className="bg-amber-950/40 border border-amber-900/60 rounded-xl p-3 text-[11px] text-amber-300 leading-relaxed">
+                ⚠️ <span className="font-semibold text-white">Deliverability Safeguard:</span> If this email accumulates 2 or more reports, it is automatically escalated to <span className="font-semibold text-white">Pending Admin Review</span> to safeguard outreach domains.
+              </div>
+
+              <div className="flex items-center justify-end gap-3 border-t border-slate-800 pt-4 mt-6">
+                <button
+                  type="button"
+                  onClick={() => setBounceModalOpen(false)}
+                  disabled={isSubmittingBounce}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleConfirmBounceSubmit}
+                  disabled={isSubmittingBounce}
+                  className="flex items-center gap-2 bg-rose-600 hover:bg-rose-500 text-white px-5 py-2.5 rounded-xl text-xs font-semibold shadow-lg shadow-rose-600/20 transition-all disabled:opacity-50 cursor-pointer"
+                >
+                  {isSubmittingBounce ? <RefreshCw className="animate-spin w-4 h-4" /> : <Flag size={14} />}
+                  {isSubmittingBounce ? "Submitting..." : "Submit Report"}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
