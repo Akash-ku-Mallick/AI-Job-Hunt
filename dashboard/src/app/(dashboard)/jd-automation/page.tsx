@@ -48,18 +48,19 @@ export default function JDAutomationAnalyzePage() {
     setSelectedContact(null);
 
     try {
-      const data: ParseResponse = await analyzeJd(payload).unwrap();
+      // Step 1: Fast-path instant extraction (< 1.5s)
+      const data: ParseResponse = await analyzeJd({ ...payload, mode: 'fast' } as any).unwrap();
 
       if (data.success) {
         setResult(data);
-        toast.success("Job description successfully analyzed and saved!");
+        setLoading(false); // Release main UI loading spinner immediately!
+        toast.success("Job detected & saved! Deep AI enrichment running in background...");
 
-        // Auto-select contact if matches exist
+        // Auto-select initial contact if available
         if (data.matchedContacts && data.matchedContacts.length > 0) {
-          const firstContact = data.matchedContacts[0];
-          setSelectedContact(firstContact);
+          setSelectedContact(data.matchedContacts[0]);
         } else if (data.extractedEmail || data.extractedPhone) {
-          const pseudoContact = {
+          setSelectedContact({
             firstName: "HR",
             lastName: "Recruiter",
             company_name: data.job?.Company || "Company",
@@ -67,17 +68,69 @@ export default function JDAutomationAnalyzePage() {
             proPhone: data.extractedPhone,
             phone: data.extractedPhone,
             job_title: "Hiring/Recruiting Team",
-          };
-          setSelectedContact(pseudoContact);
+          });
         }
+
+        // Step 2: Launch Progressive Background SSE Enrichment
+        try {
+          const enrichResp = await fetch("/api/jd-automation/enrich", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              url: payload.url,
+              text: payload.text,
+              referenceUrl: data.job?.ReferenceURL,
+            }),
+          });
+
+          if (enrichResp.ok && enrichResp.body) {
+            const reader = enrichResp.body.getReader();
+            let buffer = "";
+
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+
+              buffer += new TextDecoder().decode(value);
+              const lines = buffer.split("\n");
+              buffer = lines.pop() || "";
+
+              for (const line of lines) {
+                if (!line.trim()) continue;
+                try {
+                  const ev = JSON.parse(line);
+                  if (ev.status === "complete" && ev.result) {
+                    setResult(ev.result);
+                    toast.success("AI Enrichment & Scoring complete!");
+                    if (ev.result.matchedContacts?.length > 0) {
+                      setSelectedContact(ev.result.matchedContacts[0]);
+                    }
+                  } else if (ev.status === "progress") {
+                    // Update job status indicator smoothly
+                    setResult((prev) => {
+                      if (!prev || !prev.job) return prev;
+                      return {
+                        ...prev,
+                        job: { ...prev.job, Status: `Enriching: ${ev.message}` },
+                      };
+                    });
+                  }
+                } catch (e) {}
+              }
+            }
+          }
+        } catch (enrichErr) {
+          console.warn("Background enrichment stream error:", enrichErr);
+        }
+
       } else {
+        setLoading(false);
         toast.error(data.error || "Failed to analyze job description.");
       }
     } catch (err: any) {
+      setLoading(false);
       console.error(err);
       toast.error(err?.data?.error || "An error occurred during parsing.");
-    } finally {
-      setLoading(false);
     }
   };
 

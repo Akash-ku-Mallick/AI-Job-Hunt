@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { 
   Building2, 
   Mail, 
@@ -67,6 +67,47 @@ export default function OutreachSuite({
   const [refinePrompt, setRefinePrompt] = useState("");
   const [refining, setRefining] = useState(false);
   const [refineStatus, setRefineStatus] = useState("");
+
+  // Sync state whenever result updates from background enrichment stream
+  useEffect(() => {
+    if (result.emailDraft?.subject && !emailSubject) {
+      setEmailSubject(result.emailDraft.subject);
+    } else if (result.emailDraft?.subject && emailSubject.startsWith(result.job?.Title || "") && !emailBody) {
+      setEmailSubject(result.emailDraft.subject);
+    }
+
+    if (result.emailDraft?.body && !emailBody) {
+      setEmailBody(result.emailDraft.body);
+    } else if (result.emailDraft?.body && result.emailDraft.body !== emailBody && (!emailBody || emailBody.length < 50)) {
+      setEmailBody(result.emailDraft.body);
+    }
+
+    if (result.whatsappDraft && (!whatsappBody || whatsappBody.length < 30)) {
+      setWhatsappBody(result.whatsappDraft);
+    }
+
+    if (result.extractedEmail && !emailTo) {
+      setEmailTo(result.extractedEmail);
+    }
+
+    if (result.extractedPhone && !phoneTo) {
+      setPhoneTo(result.extractedPhone);
+    }
+  }, [result]);
+
+  // Sync recipient when selected contact changes
+  useEffect(() => {
+    if (selectedContact) {
+      const email = selectedContact.proEmail || selectedContact.linkedinEmail;
+      if (email) setEmailTo(email);
+
+      const phone = selectedContact.proPhone || selectedContact.phone;
+      if (phone) setPhoneTo(phone);
+    }
+  }, [selectedContact]);
+
+  const isEmailEnriching = !emailBody && (result.fastMode || result.job?.Status?.includes("Enriching") || !result.cvEvaluated);
+  const isWhatsappEnriching = !whatsappBody && (result.fastMode || result.job?.Status?.includes("Enriching") || !result.cvEvaluated);
 
   const handleSendEmail = async () => {
     if (!emailTo.trim()) {
@@ -468,13 +509,41 @@ export default function OutreachSuite({
               </div>
 
               <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Email Content Body</label>
-                <textarea
-                  rows={12}
-                  value={emailBody}
-                  onChange={(e) => setEmailBody(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl p-3.5 text-xs text-white placeholder-slate-500 outline-none transition-all resize-y font-sans leading-relaxed"
-                />
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Email Content Body</label>
+                  {isEmailEnriching && (
+                    <span className="text-[10px] font-mono text-amber-400 flex items-center gap-1 animate-pulse">
+                      <Sparkles size={11} className="animate-spin" /> Drafting tailored pitch with Ollama...
+                    </span>
+                  )}
+                </div>
+
+                {isEmailEnriching ? (
+                  <div className="w-full bg-slate-950/80 border border-slate-800/80 rounded-xl p-5 space-y-3 animate-pulse">
+                    <div className="h-3.5 bg-slate-800/70 rounded-md w-1/4"></div>
+                    <div className="space-y-2 py-2">
+                      <div className="h-3 bg-slate-800/50 rounded-md w-full"></div>
+                      <div className="h-3 bg-slate-800/50 rounded-md w-11/12"></div>
+                      <div className="h-3 bg-slate-800/50 rounded-md w-4/5"></div>
+                    </div>
+                    <div className="space-y-2 py-2">
+                      <div className="h-3 bg-slate-800/50 rounded-md w-full"></div>
+                      <div className="h-3 bg-slate-800/50 rounded-md w-3/4"></div>
+                    </div>
+                    <div className="pt-2 flex items-center justify-between">
+                      <div className="h-3 bg-slate-800/60 rounded-md w-32"></div>
+                      <span className="text-[10px] font-mono text-slate-500">Generating pitch content...</span>
+                    </div>
+                  </div>
+                ) : (
+                  <textarea
+                    rows={12}
+                    value={emailBody}
+                    onChange={(e) => setEmailBody(e.target.value)}
+                    placeholder="Drafting tailored outreach email..."
+                    className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl p-3.5 text-xs text-white placeholder-slate-500 outline-none transition-all resize-y font-sans leading-relaxed"
+                  />
+                )}
               </div>
 
               {/* Refine email body input */}
@@ -562,14 +631,31 @@ export default function OutreachSuite({
             </div>
 
             <div className="space-y-1">
-              <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">WhatsApp Pitch Text</label>
-              <textarea
-                rows={8}
-                value={whatsappBody}
-                onChange={(e) => setWhatsappBody(e.target.value)}
-                placeholder="Type or customize your WhatsApp pitch..."
-                className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-emerald-500 rounded-xl p-3.5 text-xs text-white placeholder-slate-500 outline-none transition-all resize-y font-sans leading-relaxed"
-              />
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">WhatsApp Pitch Text</label>
+                {isWhatsappEnriching && (
+                  <span className="text-[10px] font-mono text-emerald-400 flex items-center gap-1 animate-pulse">
+                    <Sparkles size={11} className="animate-spin" /> Drafting WhatsApp message with Ollama...
+                  </span>
+                )}
+              </div>
+
+              {isWhatsappEnriching ? (
+                <div className="w-full bg-slate-950/80 border border-slate-800/80 rounded-xl p-5 space-y-2.5 animate-pulse">
+                  <div className="h-3.5 bg-slate-800/70 rounded-md w-1/3"></div>
+                  <div className="h-3 bg-slate-800/50 rounded-md w-full"></div>
+                  <div className="h-3 bg-slate-800/50 rounded-md w-10/12"></div>
+                  <div className="h-3 bg-slate-800/50 rounded-md w-2/3"></div>
+                </div>
+              ) : (
+                <textarea
+                  rows={8}
+                  value={whatsappBody}
+                  onChange={(e) => setWhatsappBody(e.target.value)}
+                  placeholder="Type or customize your WhatsApp pitch..."
+                  className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-emerald-500 rounded-xl p-3.5 text-xs text-white placeholder-slate-500 outline-none transition-all resize-y font-sans leading-relaxed"
+                />
+              )}
             </div>
 
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">

@@ -95,4 +95,5 @@ export interface ParseResponse {
   emailDraft?: EmailDraft;
   whatsappDraft?: string;
   linkedinDraft?: string;
+  fastMode?: boolean;
 }

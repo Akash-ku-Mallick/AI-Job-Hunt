@@ -5,7 +5,7 @@ import fs from 'fs';
 
 export async function POST(request: Request) {
   try {
-    const { url, text } = await request.json();
+    const { url, text, mode = 'fast' } = await request.json();
 
     const rootDir = path.join(process.cwd(), '..');
     const scriptPath = path.join(rootDir, 'jd_parser.py');
@@ -26,6 +26,10 @@ export async function POST(request: Request) {
       args.push('--text', text);
     } else {
       return NextResponse.json({ error: 'Either url or text is required.' }, { status: 400 });
+    }
+
+    if (mode === 'fast') {
+      args.push('--fast');
     }
 
     const child = spawn(pythonCmd, args, {
