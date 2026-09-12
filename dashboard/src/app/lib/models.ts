@@ -106,25 +106,117 @@ export interface IJob {
   updated_at?: Date;
 }
 
+export type EmailSourceType = 
+  | 'SYSTEM_PREDICTED'
+  | 'SMTP_VERIFIED'
+  | 'USER_PROVIDED'
+  | 'COMMUNITY_VERIFIED';
+
+export type EmailValidationStatus = 
+  | 'deliverable'
+  | 'catch_all'
+  | 'undeliverable'
+  | 'pending_validation'
+  | 'pending_admin_review'
+  | 'admin_approved'
+  | 'admin_rejected'
+  | 'user_reported_invalid';
+
+export interface IHREmailItem {
+  email: string;
+  type?: 'work' | 'personal' | 'linkedin' | 'other';
+  source?: EmailSourceType;
+  validationStatus?: EmailValidationStatus;
+  emailConfidence?: number;
+  isCatchAll?: boolean;
+  isPrimary?: boolean;
+  validVotes?: number;
+  bounceReports?: number;
+  adminApproved?: boolean;
+  adminReviewedAt?: Date;
+  addedBy?: {
+    userId: ObjectId;
+    userName?: string;
+    userEmail?: string;
+  };
+  createdAt?: Date;
+}
+
+export interface IEmailFeedbackEntry {
+  userId: ObjectId;
+  email: string;
+  status: 'VALID' | 'BOUNCED' | 'WRONG_PERSON';
+  comment?: string;
+  createdAt: Date;
+}
+
 export interface IHRContact {
   _id?: ObjectId;
-  userId?: ObjectId;
+  userId?: ObjectId; // Backward compatibility for single user
   firstName?: string;
   lastName?: string;
   company_name?: string;
   normalized_company?: string;
+  company_website?: string;
   job_title?: string;
   occupation?: string;
   proEmail?: string;
   linkedinEmail?: string;
   linkedinUrl?: string;
-  verificationStatus?: string;
+
+  // Multi-Email support
+  emails?: IHREmailItem[];
+
+  // Primary verification snapshot
+  verificationStatus?: EmailValidationStatus | string;
+  emailSource?: EmailSourceType;
   isCatchAll?: boolean;
+  emailConfidence?: number;
+  smtpStatus?: string;
+  verifiedAt?: Date;
+
+  // Provenance / Ownership
+  contributedBy?: {
+    userId: ObjectId;
+    userName?: string;
+    userEmail?: string;
+  };
+  contributors?: ObjectId[];
+
+  // Crowdsourced Feedback Aggregates
+  feedbackMetrics?: {
+    validVotes: number;
+    invalidVotes: number;
+    bounceCount: number;
+    lastFeedbackAt?: Date;
+  };
+  feedbackHistory?: IEmailFeedbackEntry[];
+
+  // Backward compatibility fields
   emailSent?: string;
+  lastEmailSentDate?: string;
+  lastEmailSentTimestamp?: string;
   status?: string;
   tags?: string[];
   sentEmailsHistory?: any[];
+  unlinkedJobIds?: string[];
   updated_at?: Date;
+  created_at?: Date;
+}
+
+export interface IHRUserInteraction {
+  _id?: ObjectId;
+  userId: ObjectId;
+  contactId: ObjectId;
+  emailSent?: boolean;
+  lastEmailSentDate?: string;
+  lastEmailSentTimestamp?: string;
+  sentEmailsHistory?: any[];
+  unlinkedJobIds?: string[];
+  myEmailFeedback?: Record<string, 'VALID' | 'BOUNCED' | 'WRONG_PERSON'>; // email -> status
+  privateNotes?: string;
+  updatedAt: Date;
+  createdAt: Date;
 }
 
 export interface IActivityLog {

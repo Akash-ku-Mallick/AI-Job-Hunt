@@ -183,8 +183,70 @@ def extract_phone_with_regex(text):
                 return norm
     return ""
 
+def extract_email_with_regex(text):
+    """Finds contact email address from text."""
+    if not text:
+        return ""
+    matches = re.findall(r'[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+', text)
+    for m in matches:
+        clean = m.strip(".,;:").lower()
+        if not any(clean.endswith(ext) for ext in [".png", ".jpg", ".jpeg", ".svg", ".gif", ".webp"]):
+            return clean
+    return ""
+
+def extract_fast_heuristic_jd(jd_text, ref_url=""):
+    """Quick regex/heuristic parsing for instant fast-path response without waiting on LLM."""
+    lines = [line.strip() for line in jd_text.splitlines() if line.strip()]
+    first_few = " ".join(lines[:10])
+
+    # Title detection
+    title = "Software Engineer"
+    title_match = re.search(r'(?:role|position|job title|title|hiring for|opening for)[\s\:\-]+([A-Za-z0-9\s\/\-\(\)]+)', first_few, re.IGNORECASE)
+    if title_match:
+        cand = title_match.group(1).strip()
+        if len(cand) > 3 and len(cand) < 60:
+            title = cand
+    elif lines:
+        # First non-trivial line often contains title
+        for l in lines[:5]:
+            if any(term in l.lower() for term in ["developer", "engineer", "lead", "architect", "manager", "intern", "analyst", "designer"]):
+                title = l[:60].strip()
+                break
+
+    # Company detection
+    company = "Target Company"
+    comp_match = re.search(r'(?:company|organization|at|about)\s+([A-Z][A-Za-z0-9\s\.\,\&]+?)(?:\s+is|\s+looking|\s+hiring|\.|\n|$)', first_few)
+    if comp_match:
+        c = comp_match.group(1).strip()
+        if 2 < len(c) < 40 and not any(k in c.lower() for k in ["role", "candidate", "responsibilities"]):
+            company = c
+    elif ref_url:
+        import urllib.parse
+        domain = urllib.parse.urlparse(ref_url).netloc
+        parts = domain.replace("www.", "").split(".")
+        if parts:
+            company = parts[0].capitalize()
+
+    # Location detection
+    location = "Remote / India"
+    loc_match = re.search(r'(?:location|job location|work location|base)[\s\:\-]+([A-Za-z0-9\s\,\-]+)', first_few, re.IGNORECASE)
+    if loc_match:
+        location = loc_match.group(1).strip()[:40]
+
+    email = extract_email_with_regex(jd_text)
+    phone = extract_phone_with_regex(jd_text)
+
+    return {
+        "Title": title,
+        "Company": company,
+        "Location": location,
+        "Description": jd_text[:2000],
+        "ContactEmail": email,
+        "ContactPhone": phone
+    }
+
 def parse_jd_with_llm(jd_text, model="llama3.2"):
-    """Uses Ollama to parse job description details from raw text."""
+    """Uses Ollama to parse job description details from raw text with resilient timeout & fallback."""
     system_prompt = (
         "You are an expert technical recruiter analyzing job descriptions. "
         "Your task is to extract job details in JSON format.\n"
@@ -198,30 +260,34 @@ def parse_jd_with_llm(jd_text, model="llama3.2"):
         "Do not include any extra text, markdown formatting blocks (like ```json), or explanations outside of the JSON."
     )
     
+    # Cap prompt to 4000 characters to keep local inference rapid
     payload = {
         "model": model,
         "messages": [
             {"role": "system", "content": system_prompt},
-            {"role": "user", "content": f"Extract details from this text:\n\n{jd_text[:8000]}"}
+            {"role": "user", "content": f"Extract details from this text:\n\n{jd_text[:4000]}"}
         ],
         "format": "json",
         "stream": False,
         "options": {
-            "temperature": 0.0
+            "temperature": 0.0,
+            "num_ctx": 4096
         }
     }
     
+    ollama_base = os.getenv("OLLAMA_URL") or os.getenv("OLLAMA_HOST", "http://localhost:11434")
+    if not ollama_base.startswith("http://") and not ollama_base.startswith("https://"):
+        ollama_base = f"http://{ollama_base}"
+    OLLAMA_URL = ollama_base if ollama_base.endswith("/api/chat") else f"{ollama_base.rstrip('/')}/api/chat"
+
     try:
-        ollama_base = os.getenv("OLLAMA_URL") or os.getenv("OLLAMA_HOST", "http://localhost:11434")
-        if not ollama_base.startswith("http://") and not ollama_base.startswith("https://"):
-            ollama_base = f"http://{ollama_base}"
-        OLLAMA_URL = ollama_base if ollama_base.endswith("/api/chat") else f"{ollama_base.rstrip('/')}/api/chat"
-        response = requests.post(OLLAMA_URL, json=payload, timeout=45)
+        response = requests.post(OLLAMA_URL, json=payload, timeout=120)
         response.raise_for_status()
         content = response.json().get("message", {}).get("content", "").strip()
         return json.loads(content)
     except Exception as e:
-        raise Exception(f"Failed to call local Ollama model '{model}' at {OLLAMA_URL} to parse JD: {str(e)}")
+        print(f"[Warning] Ollama JD extraction timed out or failed: {e}. Using fast heuristic fallback.", file=sys.stderr)
+        return extract_fast_heuristic_jd(jd_text)
 
 def make_serializable(obj):
     if isinstance(obj, dict):
@@ -289,6 +355,7 @@ def main():
     parser = argparse.ArgumentParser(description="JD to Apply Automation Parser")
     parser.add_argument("--url", type=str, default=None, help="URL of the Job Description")
     parser.add_argument("--text", type=str, default=None, help="Raw pasted Job Description text")
+    parser.add_argument("--fast", action="store_true", help="Fast mode: instant heuristic extraction without blocking on heavy LLMs")
     args = parser.parse_args()
 
     if not args.url and not args.text:
@@ -308,6 +375,70 @@ def main():
         if not jd_text or len(jd_text.strip()) < 20:
             print(json.dumps({"success": False, "error": "Job description content is too short or could not be retrieved."}))
             sys.exit(1)
+
+        # Fast Mode: Return instant heuristic extraction and save initial job document in < 1 second
+        if args.fast:
+            fast_data = extract_fast_heuristic_jd(jd_text, ref_url=ref_url)
+            fast_title = fast_data.get("Title", "Software Engineer")
+            fast_comp = fast_data.get("Company", "Target Company")
+            fast_loc = fast_data.get("Location", "Remote / India")
+            fast_email = fast_data.get("ContactEmail", "")
+            fast_phone = fast_data.get("ContactPhone", "")
+            norm_comp = normalize_company_name(fast_comp) if mongo_client else fast_comp.lower().replace(" ", "")
+
+            fast_job_doc = {
+                "Title": fast_title,
+                "Company": fast_comp,
+                "normalized_company": norm_comp,
+                "Location": fast_loc,
+                "ContactEmail": fast_email,
+                "ContactPhone": fast_phone,
+                "ReferenceURL": ref_url,
+                "Description": jd_text,
+                "Status": "Enriching...",
+                "Date": datetime.utcnow().strftime("%Y-%m-%d"),
+                "created_at": datetime.utcnow(),
+                "updated_at": datetime.utcnow()
+            }
+
+            db = get_db() if mongo_client else None
+            matched_hrs = []
+            if db is not None:
+                try:
+                    jobs_coll = db["jobs"]
+                    filter_q = {"ReferenceURL": ref_url} if ref_url else {"Company": fast_comp, "Title": fast_title}
+                    jobs_coll.update_one(filter_q, {"$set": fast_job_doc}, upsert=True)
+                    
+                    if norm_comp:
+                        all_hrs = list(db["hr_contacts"].find({}, {"_id": 0}))
+                        for hr in all_hrs:
+                            hr_norm = hr.get("normalized_company") or (normalize_company_name(hr.get("company_name", "")) if mongo_client else "")
+                            if hr_norm and (hr_norm == norm_comp or norm_comp in hr_norm):
+                                matched_hrs.append(hr)
+                except Exception as e:
+                    print(f"MongoDB fast mode error: {e}", file=sys.stderr)
+
+            fast_result = {
+                "success": True,
+                "job": fast_job_doc,
+                "fastMode": True,
+                "cvEvaluated": False,
+                "score": 0,
+                "reasoning": "Extraction complete. Enriching full AI analysis in background...",
+                "acceptanceChance": 0,
+                "prepTopics": [],
+                "matchedContacts": matched_hrs,
+                "extractedEmail": fast_email,
+                "extractedEmailAdded": False,
+                "extractedPhone": fast_phone,
+                "extractedPhoneAdded": False,
+                "companyDetail": f"Technology opportunities at {fast_comp}",
+                "companyResearch": None,
+                "emailDraft": {"subject": f"{fast_title} Application — Akash Kumar Mallick", "body": ""},
+                "whatsappDraft": ""
+            }
+            print(json.dumps(make_serializable(fast_result)))
+            sys.exit(0)
 
         # Step 2: Load LLM model config and profile config
         model = "llama3.2"

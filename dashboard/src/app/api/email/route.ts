@@ -217,13 +217,16 @@ export async function POST(request: Request) {
           return clean.trim().replace(/\s+/g, ' ').toLowerCase();
         };
 
-        // 1. Update or Insert hr_contacts
-        const existingHR = await db.collection<HRContactDocument>('hr_contacts').findOne({
+        // 1. Update or Insert hr_contacts in shared pool
+        const existingHR = await db.collection<any>('hr_contacts').findOne({
           $or: [
             { proEmail: { $regex: `^${emailClean}$`, $options: 'i' } },
-            { linkedinEmail: { $regex: `^${emailClean}$`, $options: 'i' } }
+            { linkedinEmail: { $regex: `^${emailClean}$`, $options: 'i' } },
+            { "emails.email": { $regex: `^${emailClean}$`, $options: 'i' } }
           ]
         });
+
+        let targetContactId: any;
 
         if (!existingHR) {
           const newHRContact = {
@@ -234,33 +237,67 @@ export async function POST(request: Request) {
             proEmail: emailClean,
             job_title: "Recruiting / Hiring Team",
             status: "HR_SCANNED",
-            tags: ["EXTRACTED_FROM_JD", "AUTO_ADDED_ON_SEND"],
-            userId: userIdObj,
+            tags: ["EXTRACTED_FROM_JD", "AUTO_ADDED_ON_SEND", "SHARED_POOL"],
+            emails: [
+              {
+                email: emailClean,
+                type: 'work',
+                source: 'USER_PROVIDED',
+                validationStatus: 'deliverable',
+                emailConfidence: 85,
+                isPrimary: true,
+                validVotes: 1,
+                bounceReports: 0,
+                createdAt: now
+              }
+            ],
+            contributedBy: userIdObj ? { userId: userIdObj, userEmail: authUser?.email } : undefined,
+            contributors: userIdObj ? [userIdObj] : [],
             updated_at: now,
+            created_at: now,
             emailSent: "Yes",
             lastEmailSentDate: dateStr,
             lastEmailSentTimestamp: sentTimeStr,
             sentEmailsHistory: [historyEntry]
           };
-          await db.collection('hr_contacts').insertOne(newHRContact);
+          const insertRes = await db.collection('hr_contacts').insertOne(newHRContact);
+          targetContactId = insertRes.insertedId;
         } else {
-          await db.collection<HRContactDocument>('hr_contacts').updateOne(
-            {
-              $or: [
-                { proEmail: { $regex: `^${emailClean}$`, $options: 'i' } },
-                { linkedinEmail: { $regex: `^${emailClean}$`, $options: 'i' } }
-              ]
-            },
+          targetContactId = existingHR._id;
+          await db.collection('hr_contacts').updateOne(
+            { _id: existingHR._id },
             {
               $set: {
-                emailSent: "Yes",
+                updated_at: now,
                 lastEmailSentDate: dateStr,
                 lastEmailSentTimestamp: sentTimeStr
               },
               $push: {
                 sentEmailsHistory: historyEntry
-              }
+              } as any
             }
+          );
+        }
+
+        // Record interaction in hr_user_interactions for this user
+        if (userIdObj && targetContactId) {
+          await db.collection('hr_user_interactions').updateOne(
+            { userId: userIdObj, contactId: targetContactId },
+            {
+              $set: {
+                emailSent: true,
+                lastEmailSentDate: dateStr,
+                lastEmailSentTimestamp: sentTimeStr,
+                updatedAt: now
+              },
+              $push: {
+                sentEmailsHistory: historyEntry
+              } as any,
+              $setOnInsert: {
+                createdAt: now
+              }
+            },
+            { upsert: true }
           );
         }
 

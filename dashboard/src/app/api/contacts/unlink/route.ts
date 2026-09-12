@@ -23,18 +23,42 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Job ID or Reference URL is required to unlink" }, { status: 400 });
     }
 
-    // Update recruiter document by adding the Job Identifier(s) to unlinkedJobIds array
-    const result = await db.collection('hr_contacts').updateOne(
-      { _id: new ObjectId(contactId) },
-      {
-        $addToSet: {
-          unlinkedJobIds: { $each: updateValues }
-        } as any
-      }
-    );
+    const authUser = await (await import('@/app/lib/auth')).getAuthUser(request);
+    let modifiedCount = 0;
 
-    if (result.matchedCount === 0) {
-      return NextResponse.json({ error: "HR contact not found" }, { status: 404 });
+    // If authenticated user, isolate unlinking to hr_user_interactions so other users aren't affected
+    if (authUser) {
+      const res = await db.collection('hr_user_interactions').updateOne(
+        {
+          userId: new ObjectId(authUser.userId),
+          contactId: new ObjectId(contactId)
+        },
+        {
+          $addToSet: {
+            unlinkedJobIds: { $each: updateValues }
+          },
+          $set: {
+            updatedAt: new Date()
+          },
+          $setOnInsert: {
+            createdAt: new Date(),
+            emailSent: false
+          }
+        },
+        { upsert: true }
+      );
+      modifiedCount = res.modifiedCount || (res.upsertedCount ? 1 : 0);
+    } else {
+      // Fallback for unauthenticated/legacy environments
+      const res = await db.collection('hr_contacts').updateOne(
+        { _id: new ObjectId(contactId) },
+        {
+          $addToSet: {
+            unlinkedJobIds: { $each: updateValues }
+          } as any
+        }
+      );
+      modifiedCount = res.modifiedCount;
     }
 
     // Log activity
@@ -59,7 +83,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       message: "Recruiter successfully unlinked from job.",
-      modifiedCount: result.modifiedCount
+      modifiedCount
     });
   } catch (error: any) {
     console.error("Error unlinking contact:", error);

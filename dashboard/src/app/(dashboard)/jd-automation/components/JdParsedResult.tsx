@@ -99,74 +99,118 @@ export default function JdParsedResult({ result }: JdParsedResultProps) {
             <Layers className="text-amber-400" size={18} />
             CV Match Rating
           </h3>
-          {cvEvaluated && (
+          {cvEvaluated ? (
             <span className="text-[10px] font-mono text-emerald-400 flex items-center gap-1">
               <CheckCircle2 size={10} /> Evaluated with CV
+            </span>
+          ) : (
+            <span className="text-[10px] font-mono text-amber-400/90 flex items-center gap-1.5 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20 animate-pulse">
+              <Sparkles size={10} className="animate-spin" /> Enriching with Ollama...
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-6">
-          <div className="relative flex items-center justify-center w-24 h-24">
-            <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
-              <path
-                className="text-slate-800"
-                strokeWidth="2.5"
-                stroke="currentColor"
-                fill="transparent"
-                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-              />
-              <path
-                className="text-amber-500"
-                strokeDasharray={`${score}, 100`}
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                stroke="currentColor"
-                fill="transparent"
-                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-              />
-            </svg>
-            <div className="absolute flex flex-col items-center justify-center">
-              <span className="text-2xl font-black text-white">{score}%</span>
-              <span className="text-[8px] font-mono text-slate-500 tracking-wider">MATCH</span>
+        {!cvEvaluated ? (
+          <div className="space-y-4">
+            <div className="flex items-center gap-6">
+              <div className="relative w-20 h-20 flex items-center justify-center">
+                <div className="absolute inset-0 rounded-full border-4 border-slate-800/80 border-t-amber-500 animate-spin"></div>
+                <span className="text-[10px] font-mono text-amber-400 font-bold z-10 select-none">AI FIT</span>
+              </div>
+              <div className="flex-1 space-y-2.5 animate-pulse">
+                <div className="h-3 bg-slate-800/60 rounded w-1/3"></div>
+                <div className="h-6 bg-slate-800/80 rounded w-1/2"></div>
+                <div className="w-full bg-slate-950 h-2 rounded-full overflow-hidden border border-slate-800">
+                  <div className="bg-amber-500/40 h-full w-2/3 animate-pulse"></div>
+                </div>
+              </div>
+            </div>
+            <div className="bg-slate-950/60 p-4 rounded-xl border border-slate-800/80 space-y-2 animate-pulse">
+              <div className="h-3 bg-slate-800/70 rounded w-1/4"></div>
+              <div className="h-3 bg-slate-800/40 rounded w-full"></div>
+              <div className="h-3 bg-slate-800/40 rounded w-4/5"></div>
+              <span className="text-[10px] font-mono text-slate-500 flex items-center gap-1.5 pt-1">
+                <Sparkles size={11} className="text-amber-400 animate-spin" /> Evaluating candidate CV against job requirements...
+              </span>
             </div>
           </div>
+        ) : (
+          <>
+            <div className="flex items-center gap-6">
+              <div className="relative flex items-center justify-center w-24 h-24">
+                <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
+                  <path
+                    className="text-slate-800"
+                    strokeWidth="2.5"
+                    stroke="currentColor"
+                    fill="transparent"
+                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                  />
+                  <path
+                    className="text-amber-500"
+                    strokeDasharray={`${score}, 100`}
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    stroke="currentColor"
+                    fill="transparent"
+                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                  />
+                </svg>
+                <div className="absolute flex flex-col items-center justify-center">
+                  <span className="text-2xl font-black text-white">{score}%</span>
+                  <span className="text-[8px] font-mono text-slate-500 tracking-wider">MATCH</span>
+                </div>
+              </div>
 
-          <div className="flex-1 space-y-1">
-            <div className="text-xs text-slate-400">Acceptance Chance:</div>
-            <div className="text-lg font-extrabold text-white">{acceptanceChance}%</div>
-            <div className="w-full bg-slate-950 h-1.5 rounded-full overflow-hidden border border-slate-800/80">
-              <div 
-                className="bg-gradient-to-r from-amber-500 to-emerald-500 h-full rounded-full" 
-                style={{ width: `${acceptanceChance}%` }}
-              ></div>
+              <div className="flex-1 space-y-1">
+                <div className="text-xs text-slate-400">Acceptance Chance:</div>
+                <div className="text-lg font-extrabold text-white">{acceptanceChance}%</div>
+                <div className="w-full bg-slate-950 h-1.5 rounded-full overflow-hidden border border-slate-800/80">
+                  <div 
+                    className="bg-gradient-to-r from-amber-500 to-emerald-500 h-full rounded-full" 
+                    style={{ width: `${acceptanceChance}%` }}
+                  ></div>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
 
-        {reasoning && (
-          <div className="bg-slate-950/60 p-4 rounded-xl border border-slate-800/80 text-xs text-slate-300 leading-relaxed">
-            <strong className="text-amber-400 block mb-1">AI Reasoning:</strong>
-            {reasoning}
-          </div>
-        )}
+            {reasoning && (
+              <div className="bg-slate-950/60 p-4 rounded-xl border border-slate-800/80 text-xs text-slate-300 leading-relaxed">
+                <strong className="text-amber-400 block mb-1">AI Reasoning:</strong>
+                {reasoning}
+              </div>
+            )}
 
-        {prepTopics && prepTopics.length > 0 && (
-          <div className="space-y-2">
-            <span className="text-xs font-semibold text-slate-400 block">Interview Topics to Prep:</span>
-            <div className="flex flex-wrap gap-1.5">
-              {prepTopics.map((topic, i) => (
-                <span key={i} className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-slate-300">
-                  {topic}
-                </span>
-              ))}
-            </div>
-          </div>
+            {prepTopics && prepTopics.length > 0 && (
+              <div className="space-y-2">
+                <span className="text-xs font-semibold text-slate-400 block">Interview Topics to Prep:</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {prepTopics.map((topic, i) => (
+                    <span key={i} className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800 text-slate-300">
+                      {topic}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
         )}
       </div>
 
       {/* AI Company Research & Source Verification Card */}
-      {(companyResearch || companyDetail) && (
+      {!companyResearch && !cvEvaluated ? (
+        <div className="bg-slate-900/40 border border-slate-800/80 rounded-2xl p-5 space-y-3 animate-pulse">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Sparkles size={15} className="text-amber-400 animate-spin" />
+              <span className="text-xs font-bold text-white">AI Company Intelligence</span>
+            </div>
+            <span className="text-[10px] font-mono text-slate-500">Searching web...</span>
+          </div>
+          <div className="h-3 bg-slate-800/60 rounded w-3/4"></div>
+          <div className="h-3 bg-slate-800/40 rounded w-1/2"></div>
+        </div>
+      ) : (companyResearch || companyDetail) ? (
         <div className="bg-gradient-to-br from-amber-950/30 via-slate-900/60 to-slate-950 border border-amber-500/30 rounded-2xl p-5 space-y-4 shadow-xl">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -217,11 +261,7 @@ export default function JdParsedResult({ result }: JdParsedResultProps) {
             </div>
           )}
 
-          {/* Expandable Snippets Evidence & Links Section */}
-          {((companyResearch?.snippetsUsed && companyResearch.snippetsUsed.length > 0) ||
-            (companyResearch?.snippets_used && companyResearch.snippets_used.length > 0) ||
-            (companyResearch?.source_links && companyResearch.source_links.length > 0) ||
-            (companyResearch?.sourceLinks && companyResearch.sourceLinks.length > 0)) && (
+          {(companyResearch?.snippetsUsed || companyResearch?.snippets_used || companyResearch?.source_links || companyResearch?.sourceLinks) && (
             <div className="pt-1 border-t border-slate-800/60">
               <button
                 type="button"
@@ -271,7 +311,7 @@ export default function JdParsedResult({ result }: JdParsedResultProps) {
             </div>
           )}
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

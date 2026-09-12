@@ -22,10 +22,8 @@ export async function GET(request: Request) {
       });
     }
 
+    // Shared HR pool: Search across all contacts globally
     const query: any = {};
-    if (authUser) {
-      query.userId = new ObjectId(authUser.userId);
-    }
 
     if (company) {
       query.company_name = { $regex: company, $options: 'i' };
@@ -38,25 +36,89 @@ export async function GET(request: Request) {
         { job_title: { $regex: search, $options: 'i' } },
         { occupation: { $regex: search, $options: 'i' } },
         { proEmail: { $regex: search, $options: 'i' } },
-        { linkedinEmail: { $regex: search, $options: 'i' } }
+        { linkedinEmail: { $regex: search, $options: 'i' } },
+        { "emails.email": { $regex: search, $options: 'i' } }
       ];
     }
 
     const collection = db.collection('hr_contacts');
     const total = await collection.countDocuments(query);
-    const userScope = authUser ? { userId: new ObjectId(authUser.userId) } : {};
-    const totalAllContacts = await collection.countDocuments(userScope);
-    const distinctCompanies = await collection.distinct('company_name', { ...userScope, company_name: { $exists: true, $ne: '' } });
+    const totalAllContacts = await collection.countDocuments({});
+    const distinctCompanies = await collection.distinct('company_name', { company_name: { $exists: true, $ne: '' } });
     
     const totalPages = Math.ceil(total / limit) || 1;
     const skip = (page - 1) * limit;
 
-    const contacts = await collection
+    const rawContacts = await collection
       .find(query)
       .sort({ updated_at: -1, _id: -1 })
       .skip(skip)
       .limit(limit)
       .toArray();
+
+    // Overlay user interactions if authenticated
+    let userInteractionsMap: Record<string, any> = {};
+    if (authUser && rawContacts.length > 0) {
+      const contactIds = rawContacts.map((c) => c._id);
+      const interactions = await db.collection('hr_user_interactions').find({
+        userId: new ObjectId(authUser.userId),
+        contactId: { $in: contactIds }
+      }).toArray();
+
+      for (const inter of interactions) {
+        userInteractionsMap[inter.contactId.toString()] = inter;
+      }
+    }
+
+    const contacts = rawContacts.map((c: any) => {
+      const cIdStr = c._id.toString();
+      const inter = userInteractionsMap[cIdStr];
+
+      // Guarantee emails array structure
+      let emails = Array.isArray(c.emails) ? [...c.emails] : [];
+      if (emails.length === 0) {
+        if (c.proEmail) {
+          emails.push({
+            email: c.proEmail,
+            type: 'work',
+            source: c.emailSource || (c.verificationStatus === 'deliverable' ? 'SMTP_VERIFIED' : 'SYSTEM_PREDICTED'),
+            validationStatus: c.validationStatus || 'deliverable',
+            emailConfidence: c.emailConfidence !== undefined ? c.emailConfidence : 75,
+            isCatchAll: !!c.isCatchAll,
+            isPrimary: true,
+            validVotes: c.feedbackMetrics?.validVotes || 0,
+            bounceReports: c.feedbackMetrics?.bounceCount || 0,
+            adminApproved: c.validationStatus === 'admin_approved'
+          });
+        }
+        if (c.linkedinEmail && c.linkedinEmail !== c.proEmail) {
+          emails.push({
+            email: c.linkedinEmail,
+            type: 'linkedin',
+            source: 'SYSTEM_PREDICTED',
+            validationStatus: 'deliverable',
+            emailConfidence: 70,
+            isPrimary: !c.proEmail,
+            validVotes: 0,
+            bounceReports: 0
+          });
+        }
+      }
+
+      // Merge user-specific interaction data
+      const emailSent = inter?.emailSent ? "Yes" : (inter ? "No" : (c.emailSent || "No"));
+      const lastEmailSentDate = inter?.lastEmailSentDate || (inter ? "" : (c.lastEmailSentDate || ""));
+      const myEmailFeedback = inter?.myEmailFeedback || {};
+
+      return {
+        ...c,
+        emails,
+        emailSent,
+        lastEmailSentDate,
+        myEmailFeedback,
+        isSharedPool: true
+      };
+    });
 
     return NextResponse.json({
       contacts,

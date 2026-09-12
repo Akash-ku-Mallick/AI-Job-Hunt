@@ -52,14 +52,14 @@ export default function JdLinkedinOutreachTab({
   const [recordOutreach, { isLoading: loggingOutreach }] = useRecordJdOutreachMutation();
   const [refinePromptApi] = useRefineEmailPromptMutation();
 
-  // Update pitch when mode switches
+  // Update pitch when mode switches or result updates from background enrichment
   useEffect(() => {
     if (mode === "note") {
-      setPitchText(defaultNotePitch);
+      setPitchText(result.linkedinDraft || defaultNotePitch);
     } else {
       setPitchText(defaultInmailPitch);
     }
-  }, [mode]);
+  }, [mode, result.linkedinDraft]);
 
   // Update recipient when selectedContact changes
   useEffect(() => {

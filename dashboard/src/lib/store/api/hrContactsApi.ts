@@ -1,5 +1,32 @@
 import { baseApi } from './baseApi';
 
+export interface HREmailItem {
+  email: string;
+  type?: 'work' | 'personal' | 'linkedin' | 'other';
+  source?: 'SYSTEM_PREDICTED' | 'SMTP_VERIFIED' | 'USER_PROVIDED' | 'COMMUNITY_VERIFIED';
+  validationStatus?:
+    | 'deliverable'
+    | 'catch_all'
+    | 'undeliverable'
+    | 'pending_validation'
+    | 'pending_admin_review'
+    | 'admin_approved'
+    | 'admin_rejected'
+    | 'user_reported_invalid';
+  emailConfidence?: number;
+  isCatchAll?: boolean;
+  isPrimary?: boolean;
+  validVotes?: number;
+  bounceReports?: number;
+  adminApproved?: boolean;
+  addedBy?: {
+    userId?: string;
+    userName?: string;
+    userEmail?: string;
+  };
+  createdAt?: string;
+}
+
 export interface HRContactItem {
   _id: string;
   firstName?: string;
@@ -11,6 +38,8 @@ export interface HRContactItem {
   proEmail?: string;
   linkedinEmail?: string;
   linkedinUrl?: string;
+  emails?: HREmailItem[];
+  emailSource?: string;
   proPhone?: string;
   phone?: string;
   verificationStatus?: string;
@@ -20,6 +49,20 @@ export interface HRContactItem {
   lastEmailSentDate?: string;
   status?: string;
   tags?: string[];
+  contributedBy?: {
+    userId?: string;
+    userEmail?: string;
+    userName?: string;
+  };
+  contributors?: string[];
+  feedbackMetrics?: {
+    validVotes?: number;
+    invalidVotes?: number;
+    bounceCount?: number;
+    lastFeedbackAt?: string;
+  };
+  myEmailFeedback?: Record<string, 'VALID' | 'BOUNCED' | 'WRONG_PERSON'>;
+  isSharedPool?: boolean;
   sentEmailsHistory?: any[];
   updated_at?: string;
   [key: string]: any;
@@ -100,6 +143,30 @@ export const hrContactsApi = baseApi.injectEndpoints({
       query: () => '/relations',
       providesTags: ['HRContacts', 'Jobs'],
     }),
+
+    submitEmailFeedback: builder.mutation<
+      { success: boolean; message: string; emailItem?: HREmailItem; feedbackMetrics?: any },
+      { contactId: string; email: string; status: 'VALID' | 'BOUNCED' | 'WRONG_PERSON'; comment?: string }
+    >({
+      query: (body) => ({
+        url: '/contacts/feedback',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['HRContacts', 'Jobs', 'Activities'],
+    }),
+
+    addHrEmail: builder.mutation<
+      { success: boolean; message: string; emailItem?: HREmailItem },
+      { contactId: string; email: string; type?: string }
+    >({
+      query: (body) => ({
+        url: '/contacts/add-email',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['HRContacts', 'Jobs', 'Activities'],
+    }),
   }),
 });
 
@@ -108,4 +175,7 @@ export const {
   useUnlinkHrContactMutation,
   useUploadHrPipelineMutation,
   useGetRelationsQuery,
+  useSubmitEmailFeedbackMutation,
+  useAddHrEmailMutation,
 } = hrContactsApi;
+
