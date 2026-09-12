@@ -14,6 +14,16 @@ export interface IUserEmailConfig {
   };
 }
 
+export interface IUserResume {
+  url: string;              // Cloudinary secure PDF URL
+  publicId: string;         // Cloudinary public_id
+  format?: string;          // 'pdf'
+  bytes?: number;           // file size in bytes
+  originalFilename?: string;// original file name e.g. "Akash_Kumar_Mallick_Resume.pdf"
+  previewUrl?: string;      // page-1 image preview URL
+  uploadedAt: Date | string;
+}
+
 export interface IUser {
   _id?: ObjectId;
   email: string;
@@ -25,6 +35,7 @@ export interface IUser {
   linkedin?: string;
   github?: string;
   emailConfig?: IUserEmailConfig;
+  resume?: IUserResume;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -39,6 +50,7 @@ export interface IUserSanitized {
   location?: string;
   linkedin?: string;
   github?: string;
+  resume?: IUserResume;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;

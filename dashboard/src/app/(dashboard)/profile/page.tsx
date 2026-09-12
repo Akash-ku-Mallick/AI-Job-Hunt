@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { User, Mail, Phone, MapPin, RefreshCw, Save, Sparkles, UserCheck, ShieldCheck } from 'lucide-react';
 import EmailConfigurator from '@/components/ui/EmailConfigurator';
 import InboundConfigurator from '@/components/ui/InboundConfigurator';
+import ResumeManager from '@/components/ui/ResumeManager';
 
 const Linkedin = ({ size = 20, className = "" }) => (
   <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`lucide lucide-linkedin ${className}`}>
@@ -125,6 +126,22 @@ export default function ProfilePage() {
             {message.text}
           </div>
         )}
+
+        {/* Cloudinary Resume Manager */}
+        <ResumeManager
+          onProfileExtracted={(data) => {
+            setProfile((prev) => ({
+              ...prev,
+              name: data.name || prev.name,
+              email: data.email || prev.email,
+              phone: data.phone || prev.phone,
+              location: data.location || prev.location,
+              linkedin: data.linkedin || prev.linkedin,
+              github: data.github || prev.github
+            }));
+            setMessage({ text: 'Profile updated with extracted CV details! Click Save to confirm.', type: 'success' });
+          }}
+        />
 
         {/* Material Surface Container Card */}
         <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-6">

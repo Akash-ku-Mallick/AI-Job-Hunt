@@ -23,7 +23,8 @@ export async function GET(request: Request) {
           location: user.location || '',
           linkedin: user.linkedin || '',
           github: user.github || '',
-          userType: user.userType || 'user'
+          userType: user.userType || 'user',
+          resume: user.resume || null
         });
       }
     }
