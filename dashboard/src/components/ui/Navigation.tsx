@@ -309,27 +309,36 @@ export default function Navigation() {
         <div className="border-t border-slate-800/80 pt-3">
           {mounted && isCollapsed ? (
             <div className="group relative flex justify-center">
-              <span className={`flex items-center justify-center w-9 h-9 rounded-xl border ${dbConnected
+              <button
+                onClick={() => window.dispatchEvent(new CustomEvent('open-config-diagnostics'))}
+                className={`flex items-center justify-center w-9 h-9 rounded-xl border transition-transform active:scale-95 cursor-pointer ${dbConnected
                 ? "bg-emerald-950/80 text-emerald-400 border-emerald-800/80 animate-pulse"
                 : "bg-amber-950/80 text-amber-400 border-amber-800/80"
                 }`}>
                 <Database size={16} />
-              </span>
+              </button>
 
               <div className="absolute bottom-2 left-full ml-3 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs font-semibold text-white shadow-xl opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap pointer-events-none z-50">
-                System: {dbConnected ? "MongoDB Active" : "Fallback Local"}
+                System: {dbConnected ? "MongoDB Active" : "Fallback Local"} (Click to Test)
               </div>
             </div>
           ) : (
-            <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border font-mono text-xs ${dbConnected
+            <button
+              onClick={() => window.dispatchEvent(new CustomEvent('open-config-diagnostics'))}
+              className={`w-full flex items-center justify-between px-3 py-1.5 rounded-xl border font-mono text-xs transition-all hover:brightness-110 active:scale-98 cursor-pointer ${dbConnected
               ? "bg-emerald-950/80 text-emerald-400 border-emerald-800/80"
               : "bg-amber-950/80 text-amber-400 border-amber-800/80"
               }`}>
-              <Database size={13} className="flex-shrink-0" />
-              <span className="whitespace-nowrap transition-all duration-300 text-[11px]">
-                {dbConnected ? "MongoDB Active" : "Fallback Local"}
+              <div className="flex items-center gap-2">
+                <Database size={13} className="flex-shrink-0" />
+                <span className="whitespace-nowrap text-[11px]">
+                  {dbConnected ? "MongoDB Active" : "Fallback Local"}
+                </span>
+              </div>
+              <span className="text-[9px] uppercase tracking-wider bg-slate-900/80 px-1.5 py-0.5 rounded text-slate-400 border border-slate-800">
+                Test
               </span>
-            </div>
+            </button>
           )}
         </div>
       </aside>

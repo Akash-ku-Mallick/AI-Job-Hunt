@@ -22,6 +22,7 @@ export interface ProfileData {
 }
 
 export const profileApi = baseApi.injectEndpoints({
+  overrideExisting: true,
   endpoints: (builder) => ({
     getProfile: builder.query<ProfileData, void>({
       query: () => '/profile',

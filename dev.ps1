@@ -14,7 +14,13 @@ Write-Host "Activating Python virtual environment..." -ForegroundColor Yellow
 $env:VIRTUAL_ENV = "$PWD\venv"
 $env:PATH = "$PWD\venv\Scripts;$env:PATH"
 
-Write-Host "Starting Next.js Development Server..." -ForegroundColor Yellow
+Write-Host "Scheduling browser launch at http://localhost:3000..." -ForegroundColor Cyan
+Start-Job -ScriptBlock {
+    Start-Sleep -Seconds 3
+    Start-Process "http://localhost:3000"
+} | Out-Null
+
+Write-Host "Starting Next.js Development Server with Diagnostics..." -ForegroundColor Yellow
 if (Test-Path "dashboard") {
     Push-Location dashboard
     npm run dev
