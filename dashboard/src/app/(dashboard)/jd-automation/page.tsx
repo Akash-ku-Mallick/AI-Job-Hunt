@@ -114,6 +114,16 @@ export default function JDAutomationAnalyzePage() {
                         job: { ...prev.job, Status: `Enriching: ${ev.message}` },
                       };
                     });
+                  } else if (ev.status === "error") {
+                    console.warn("Background enrichment report:", ev.message);
+                    toast.error(ev.message || "Enrichment encountered an issue");
+                    setResult((prev) => {
+                      if (!prev || !prev.job) return prev;
+                      return {
+                        ...prev,
+                        job: { ...prev.job, Status: "Pending" },
+                      };
+                    });
                   }
                 } catch (e) {}
               }

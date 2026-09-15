@@ -13,9 +13,14 @@ import {
   ShieldCheck, 
   Search, 
   ChevronUp, 
-  ChevronDown 
+  ChevronDown,
+  Globe,
+  Users,
+  DollarSign,
+  Target
 } from "lucide-react";
 import { ParseResponse } from "../types";
+
 
 interface JdParsedResultProps {
   result: ParseResponse;
@@ -26,7 +31,14 @@ export default function JdParsedResult({ result }: JdParsedResultProps) {
 
   if (!result || !result.job) return null;
 
-  const { job, cvEvaluated, score = 0, reasoning, acceptanceChance = 0, prepTopics, companyResearch, companyDetail } = result;
+  const { job } = result;
+  const cvEvaluated = Boolean(result.cvEvaluated || job?.cvEvaluated);
+  const score = (result.score && result.score > 0) ? result.score : (job?.Score ?? 0);
+  const reasoning = result.reasoning || job?.reasoning || "";
+  const acceptanceChance = (result.acceptanceChance && result.acceptanceChance > 0) ? result.acceptanceChance : (job?.acceptanceChance ?? 0);
+  const prepTopics = (result.prepTopics && result.prepTopics.length > 0) ? result.prepTopics : (job?.prepTopics ?? []);
+  const companyResearch = result.companyResearch || job?.companyResearch;
+  const companyDetail = result.companyDetail || job?.companyDetail;
 
   return (
     <div className="space-y-8">
@@ -105,7 +117,7 @@ export default function JdParsedResult({ result }: JdParsedResultProps) {
             </span>
           ) : (
             <span className="text-[10px] font-mono text-amber-400/90 flex items-center gap-1.5 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20 animate-pulse">
-              <Sparkles size={10} className="animate-spin" /> Enriching with Ollama...
+              <Sparkles size={10} className="animate-spin" /> Enriching with AI...
             </span>
           )}
         </div>
@@ -230,6 +242,91 @@ export default function JdParsedResult({ result }: JdParsedResultProps) {
             </div>
           </div>
 
+          {/* Firmographics & GCC Qualification Intelligence Panel */}
+          {(() => {
+            const gccProf = result.gcc_profile || companyResearch?.gcc_profile || companyResearch?.gccProfile || job.gcc_profile;
+            if (!gccProf) return null;
+
+            const isTargetGcc = gccProf.gcc_qualification?.is_target_gcc_50_100;
+            const badgeText = gccProf.gcc_qualification?.badge || (gccProf.is_foreign_subsidiary_or_gcc ? "🌐 Foreign Subsidiary / GCC" : "🏢 Corporate Entity");
+            const rationale = gccProf.gcc_qualification?.rationale;
+
+            return (
+              <div className="bg-slate-950/80 p-3.5 rounded-xl border border-slate-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border flex items-center gap-1.5 ${
+                      isTargetGcc 
+                        ? "bg-emerald-950/80 text-emerald-300 border-emerald-500/50 shadow-sm shadow-emerald-950/50" 
+                        : "bg-slate-900 text-slate-300 border-slate-700"
+                    }`}>
+                      <Target size={13} className={isTargetGcc ? "text-emerald-400" : "text-slate-400"} />
+                      {badgeText}
+                    </span>
+                    {isTargetGcc && (
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 animate-pulse">
+                        HIGH MATCH (50–100 INDIA)
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10px] font-mono text-slate-400 font-semibold uppercase">
+                    B2B & Registry Signals
+                  </div>
+                </div>
+
+                {/* 4-Column Metric Grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                  <div className="bg-slate-900/80 p-2.5 rounded-lg border border-slate-800/80">
+                    <div className="flex items-center gap-1 text-[10px] font-mono text-slate-400 mb-1">
+                      <Globe size={11} className="text-sky-400" />
+                      <span>Parent HQ</span>
+                    </div>
+                    <div className="text-xs font-bold text-slate-200 truncate">
+                      {gccProf.parent_hq_country || "Unknown"}
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-900/80 p-2.5 rounded-lg border border-slate-800/80">
+                    <div className="flex items-center gap-1 text-[10px] font-mono text-slate-400 mb-1">
+                      <DollarSign size={11} className="text-emerald-400" />
+                      <span>Investor / Funding</span>
+                    </div>
+                    <div className="text-xs font-bold text-slate-200 truncate" title={gccProf.investor_origin || "Unknown"}>
+                      {gccProf.investor_origin || "Unknown"}
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-900/80 p-2.5 rounded-lg border border-slate-800/80">
+                    <div className="flex items-center gap-1 text-[10px] font-mono text-slate-400 mb-1">
+                      <Users size={11} className="text-amber-400" />
+                      <span>Global Headcount</span>
+                    </div>
+                    <div className="text-xs font-bold text-slate-200 truncate">
+                      {gccProf.global_headcount || "Unknown"}
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-900/80 p-2.5 rounded-lg border border-slate-800/80">
+                    <div className="flex items-center gap-1 text-[10px] font-mono text-slate-400 mb-1">
+                      <Building2 size={11} className="text-purple-400" />
+                      <span>India Headcount</span>
+                    </div>
+                    <div className={`text-xs font-bold truncate ${isTargetGcc ? "text-emerald-300 font-extrabold" : "text-slate-200"}`}>
+                      {gccProf.india_headcount_est || "Unknown"}
+                    </div>
+                  </div>
+                </div>
+
+                {rationale && (
+                  <p className="text-[11px] text-slate-400 italic pt-0.5 leading-relaxed">
+                    💡 <strong className="text-slate-300 font-medium not-italic">Signals Rationale: </strong>
+                    {rationale}
+                  </p>
+                )}
+              </div>
+            );
+          })()}
+
           <div className="bg-slate-950/70 p-3.5 rounded-xl border border-slate-800/80 space-y-1.5">
             <div className="text-[10px] font-bold font-mono text-slate-500 uppercase tracking-wider">
               Synthesized Outreach Detail
@@ -238,6 +335,7 @@ export default function JdParsedResult({ result }: JdParsedResultProps) {
               "{companyResearch?.companyDetail || companyResearch?.company_detail || companyDetail}"
             </p>
           </div>
+
 
           {(companyResearch?.researchSummary || companyResearch?.research_summary) && (
             <p className="text-xs text-slate-300 leading-normal">

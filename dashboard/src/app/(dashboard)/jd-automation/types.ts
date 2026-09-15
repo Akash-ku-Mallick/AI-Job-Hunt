@@ -15,7 +15,9 @@ export interface Job {
   prepTopics?: string[];
   companyDetail?: string;
   companyResearch?: CompanyResearch;
+  gcc_profile?: GccProfile;
   emailDraft?: EmailDraft;
+
   whatsappDraft?: string;
   linkedinDraft?: string;
   sent_emails?: string[];
@@ -47,6 +49,22 @@ export interface SourceLink {
   url: string;
 }
 
+export interface GccQualification {
+  is_target_gcc_50_100?: boolean;
+  tier?: string;
+  badge?: string;
+  rationale?: string;
+}
+
+export interface GccProfile {
+  parent_hq_country?: string;
+  investor_origin?: string;
+  global_headcount?: string;
+  india_headcount_est?: string;
+  is_foreign_subsidiary_or_gcc?: boolean;
+  gcc_qualification?: GccQualification;
+}
+
 export interface CompanyResearch {
   company_detail?: string;
   companyDetail?: string;
@@ -60,7 +78,16 @@ export interface CompanyResearch {
   sourceUrl?: string;
   source_links?: SourceLink[];
   sourceLinks?: SourceLink[];
+  parent_hq_country?: string;
+  investor_origin?: string;
+  global_headcount?: string;
+  india_headcount_est?: string;
+  is_foreign_subsidiary_or_gcc?: boolean;
+  gcc_qualification?: GccQualification;
+  gcc_profile?: GccProfile;
+  gccProfile?: GccProfile;
 }
+
 
 export interface OutreachHistoryEntry {
   jobTitle?: string;
@@ -92,7 +119,9 @@ export interface ParseResponse {
   extractedPhoneAdded?: boolean;
   companyDetail?: string;
   companyResearch?: CompanyResearch;
+  gcc_profile?: GccProfile;
   emailDraft?: EmailDraft;
+
   whatsappDraft?: string;
   linkedinDraft?: string;
   fastMode?: boolean;

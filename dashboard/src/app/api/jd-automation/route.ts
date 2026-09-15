@@ -34,7 +34,7 @@ export async function POST(request: Request) {
 
     const child = spawn(pythonCmd, args, {
       cwd: rootDir,
-      env: { ...process.env, PYTHONIOENCODING: 'utf8' }
+      env: { ...process.env, PYTHONIOENCODING: 'utf8', PYTHONUTF8: '1' }
     });
 
     let stdoutData = '';

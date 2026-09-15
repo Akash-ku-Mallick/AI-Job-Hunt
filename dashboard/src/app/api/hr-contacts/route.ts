@@ -3,6 +3,9 @@ import { ObjectId } from 'mongodb';
 import { getDb } from '@/app/lib/db';
 import { getAuthUser } from '@/app/lib/auth';
 
+let globalHrStatsCache: { totalProspects: number; enrichedCompanies: number; timestamp: number } | null = null;
+
+
 export async function GET(request: Request) {
   try {
     const authUser = await getAuthUser(request);
@@ -41,23 +44,47 @@ export async function GET(request: Request) {
       ];
     }
 
+    // In-memory cached stats for global metrics
+    const now = Date.now();
+    let stats = globalHrStatsCache && (now - globalHrStatsCache.timestamp < 60000) 
+      ? globalHrStatsCache 
+      : null;
+
     const collection = db.collection('hr_contacts');
-    const total = await collection.countDocuments(query);
-    const totalAllContacts = await collection.countDocuments({});
-    const distinctCompanies = await collection.distinct('company_name', { company_name: { $exists: true, $ne: '' } });
-    
-    const totalPages = Math.ceil(total / limit) || 1;
     const skip = (page - 1) * limit;
 
-    const rawContacts = await collection
-      .find(query)
-      .sort({ updated_at: -1, _id: -1 })
-      .skip(skip)
-      .limit(limit)
-      .toArray();
+    // Parallelize filtered count and paginated find
+    const [total, rawContacts, freshStats] = await Promise.all([
+      collection.countDocuments(query),
+      collection
+        .find(query)
+        .sort({ updated_at: -1, _id: -1 })
+        .skip(skip)
+        .limit(limit)
+        .toArray(),
+      // Only compute distinct/total if cache is stale or missing
+      !stats
+        ? Promise.all([
+            collection.countDocuments({}),
+            collection.distinct('company_name', { company_name: { $exists: true, $ne: '' } })
+          ]).then(([totalProspects, distinctList]) => {
+            const computed = {
+              totalProspects,
+              enrichedCompanies: distinctList.length,
+              timestamp: Date.now()
+            };
+            globalHrStatsCache = computed;
+            return computed;
+          }).catch(() => ({ totalProspects: 0, enrichedCompanies: 0, timestamp: Date.now() }))
+        : Promise.resolve(stats)
+    ]);
+
+    const finalStats = freshStats || stats || { totalProspects: total, enrichedCompanies: 0 };
+    const totalPages = Math.ceil(total / limit) || 1;
 
     // Overlay user interactions if authenticated
     let userInteractionsMap: Record<string, any> = {};
+
     if (authUser && rawContacts.length > 0) {
       const contactIds = rawContacts.map((c) => c._id);
       const interactions = await db.collection('hr_user_interactions').find({
@@ -130,10 +157,11 @@ export async function GET(request: Request) {
         totalPages
       },
       stats: {
-        totalProspects: totalAllContacts,
-        enrichedCompanies: distinctCompanies.length
+        totalProspects: finalStats.totalProspects,
+        enrichedCompanies: finalStats.enrichedCompanies
       }
     });
+
   } catch (error: any) {
     console.error("Error fetching HR contacts:", error);
     return NextResponse.json({ error: error.message || "Failed to fetch HR contacts" }, { status: 500 });

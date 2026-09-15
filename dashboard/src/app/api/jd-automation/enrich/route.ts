@@ -43,12 +43,12 @@ export async function POST(request: Request) {
         sendEvent('progress', {
           step: 1,
           totalSteps: 4,
-          message: 'Running deep AI analysis with Ollama (Llama 3.2)...'
+          message: 'Running deep AI analysis with Groq Cloud...'
         });
 
         const child = spawn(pythonCmd, args, {
           cwd: rootDir,
-          env: { ...process.env, PYTHONIOENCODING: 'utf8' }
+          env: { ...process.env, PYTHONIOENCODING: 'utf8', PYTHONUTF8: '1' }
         });
 
         let stdoutData = '';

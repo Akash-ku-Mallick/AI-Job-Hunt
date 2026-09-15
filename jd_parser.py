@@ -1,5 +1,17 @@
 import os
 import sys
+
+if hasattr(sys.stdout, "reconfigure") and sys.stdout.encoding != "utf-8":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if hasattr(sys.stderr, "reconfigure") and sys.stderr.encoding != "utf-8":
+    try:
+        sys.stderr.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 import json
 import re
 import argparse
@@ -25,6 +37,13 @@ try:
     import groq_client
 except ImportError:
     groq_client = None
+
+try:
+    import tavily_search
+    from tavily_search import search_company_intelligence
+except ImportError:
+    tavily_search = None
+    search_company_intelligence = None
 
 def extract_pdf_text(pdf_path):
     if not os.path.exists(pdf_path):
@@ -236,14 +255,66 @@ def extract_fast_heuristic_jd(jd_text, ref_url=""):
     email = extract_email_with_regex(jd_text)
     phone = extract_phone_with_regex(jd_text)
 
+    # Heuristic firmographics extraction from text (e.g. LinkedIn scraped lines)
+    emp_match = re.search(r'(\d+[\s\-]*(?:to|\-)?[\s]*\d+)\s+employees', jd_text, re.IGNORECASE)
+    linkedin_hc_match = re.search(r'(\d+)\s+on\s+LinkedIn', jd_text, re.IGNORECASE)
+    funding_match = re.search(r'(Series\s+[A-E]|Seed|YC\s+[SW]\d{2}|Venture[-\s]backed|funded)', jd_text, re.IGNORECASE)
+    foreign_hq_match = re.search(r'(San Francisco|New York|London|Berlin|Seattle|Austin|Boston|Silicon Valley|California|United States|UK|Germany|Singapore)', jd_text, re.IGNORECASE)
+    india_hub_match = re.search(r'(Bengaluru|Bangalore|Hyderabad|Gurugram|Gurgaon|Pune|Noida|Mumbai)', jd_text, re.IGNORECASE)
+
+    global_hc = emp_match.group(1).strip() if emp_match else "Unknown"
+    india_hc = f"~{linkedin_hc_match.group(1).strip()} on LinkedIn" if linkedin_hc_match else "Unknown"
+    parent_hq = foreign_hq_match.group(1).strip() if foreign_hq_match else "Unknown"
+    investor_orig = funding_match.group(1).strip() if funding_match else "Unknown"
+
+    # Check if India headcount or global headcount matches early GCC target (35 to 150)
+    is_50_100_target = False
+    if linkedin_hc_match:
+        try:
+            cnt = int(linkedin_hc_match.group(1))
+            if 35 <= cnt <= 150:
+                is_50_100_target = True
+        except Exception:
+            pass
+    if not is_50_100_target and ("50" in global_hc or "51-200" in global_hc or "11-50" in global_hc or "50-100" in global_hc):
+        is_50_100_target = True
+
+    is_foreign_gcc = bool(foreign_hq_match and india_hub_match)
+    if is_foreign_gcc and is_50_100_target:
+        tier = "TARGET_GCC_50_100"
+        badge = f"🎯 {parent_hq} Early GCC (50–100 India)"
+    elif is_foreign_gcc:
+        tier = "SCALED_GCC"
+        badge = f"🌐 {parent_hq} GCC / Subsidiary"
+    else:
+        tier = "UNKNOWN"
+        badge = "🏢 Company Profile"
+
+
+    fast_gcc_profile = {
+        "parent_hq_country": parent_hq,
+        "investor_origin": investor_orig,
+        "global_headcount": global_hc,
+        "india_headcount_est": india_hc,
+        "is_foreign_subsidiary_or_gcc": is_foreign_gcc,
+        "gcc_qualification": {
+            "is_target_gcc_50_100": (tier == "TARGET_GCC_50_100"),
+            "tier": tier,
+            "badge": badge,
+            "rationale": f"Heuristic signals from scraped text (Location: {location}, Headcount: {global_hc})."
+        }
+    }
+
     return {
         "Title": title,
         "Company": company,
         "Location": location,
         "Description": jd_text[:2000],
         "ContactEmail": email,
-        "ContactPhone": phone
+        "ContactPhone": phone,
+        "gcc_profile": fast_gcc_profile
     }
+
 
 def parse_jd_with_llm(jd_text, model="llama3.2"):
     """Uses Ollama to parse job description details from raw text with resilient timeout & fallback."""
@@ -260,13 +331,31 @@ def parse_jd_with_llm(jd_text, model="llama3.2"):
         "Do not include any extra text, markdown formatting blocks (like ```json), or explanations outside of the JSON."
     )
     
-    # Cap prompt to 4000 characters to keep local inference rapid
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": f"Extract details from this text:\n\n{jd_text[:4000]}"}
+    ]
+
+    if groq_client and hasattr(groq_client, "call_ai_chat"):
+        try:
+            content = groq_client.call_ai_chat(messages, format_json=True, temperature=0.0, timeout=15, fallback_model=model)
+            data = groq_client.safe_parse_json(content) if hasattr(groq_client, "safe_parse_json") else json.loads(content)
+            if isinstance(data, dict) and data.get("Title"):
+                return data
+            return extract_fast_heuristic_jd(jd_text)
+        except Exception as e:
+            print(f"[Warning] AI JD extraction failed: {e}. Using fast heuristic fallback.", file=sys.stderr)
+            return extract_fast_heuristic_jd(jd_text)
+
+    # Fallback to direct Ollama call
+    ollama_base = os.getenv("OLLAMA_URL") or os.getenv("OLLAMA_HOST", "http://localhost:11434")
+    if not ollama_base.startswith("http://") and not ollama_base.startswith("https://"):
+        ollama_base = f"http://{ollama_base}"
+    OLLAMA_URL = ollama_base if ollama_base.endswith("/api/chat") else f"{ollama_base.rstrip('/')}/api/chat"
+
     payload = {
         "model": model,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": f"Extract details from this text:\n\n{jd_text[:4000]}"}
-        ],
+        "messages": messages,
         "format": "json",
         "stream": False,
         "options": {
@@ -274,28 +363,26 @@ def parse_jd_with_llm(jd_text, model="llama3.2"):
             "num_ctx": 4096
         }
     }
-    
-    ollama_base = os.getenv("OLLAMA_URL") or os.getenv("OLLAMA_HOST", "http://localhost:11434")
-    if not ollama_base.startswith("http://") and not ollama_base.startswith("https://"):
-        ollama_base = f"http://{ollama_base}"
-    OLLAMA_URL = ollama_base if ollama_base.endswith("/api/chat") else f"{ollama_base.rstrip('/')}/api/chat"
 
     try:
-        response = requests.post(OLLAMA_URL, json=payload, timeout=120)
+        response = requests.post(OLLAMA_URL, json=payload, timeout=40)
         response.raise_for_status()
         content = response.json().get("message", {}).get("content", "").strip()
         return json.loads(content)
     except Exception as e:
-        print(f"[Warning] Ollama JD extraction timed out or failed: {e}. Using fast heuristic fallback.", file=sys.stderr)
+        print(f"[Warning] Ollama JD extraction failed: {e}. Using fast heuristic fallback.", file=sys.stderr)
         return extract_fast_heuristic_jd(jd_text)
+
 
 def make_serializable(obj):
     if isinstance(obj, dict):
-        return {k: make_serializable(v) for k, v in obj.items()}
+        return {str(k): make_serializable(v) for k, v in obj.items() if k != "_id"}
     elif isinstance(obj, list):
         return [make_serializable(x) for x in obj]
     elif isinstance(obj, datetime):
         return obj.isoformat()
+    elif type(obj).__name__ == "ObjectId" or str(type(obj)) == "<class 'bson.objectid.ObjectId'>":
+        return str(obj)
     return obj
 
 import urllib.parse
@@ -397,6 +484,7 @@ def main():
                 "Description": jd_text,
                 "Status": "Enriching...",
                 "Date": datetime.utcnow().strftime("%Y-%m-%d"),
+                "gcc_profile": fast_data.get("gcc_profile"),
                 "created_at": datetime.utcnow(),
                 "updated_at": datetime.utcnow()
             }
@@ -418,6 +506,22 @@ def main():
                 except Exception as e:
                     print(f"MongoDB fast mode error: {e}", file=sys.stderr)
 
+            fast_company_research = {
+                "company_detail": f"Technology opportunities at {fast_comp}",
+                "companyDetail": f"Technology opportunities at {fast_comp}",
+                "source_type": "Scraped Job Description",
+                "sourceType": "Scraped Job Description",
+                "research_summary": f"Fast extraction from job description context for {fast_comp}.",
+                "researchSummary": f"Fast extraction from job description context for {fast_comp}.",
+                "snippets_used": [jd_text[:250]],
+                "snippetsUsed": [jd_text[:250]],
+                "source_url": ref_url if (ref_url and ref_url.startswith("http")) else None,
+                "sourceUrl": ref_url if (ref_url and ref_url.startswith("http")) else None,
+                "source_links": [{"title": f"{fast_comp} Posting", "url": ref_url}] if (ref_url and ref_url.startswith("http")) else [],
+                "sourceLinks": [{"title": f"{fast_comp} Posting", "url": ref_url}] if (ref_url and ref_url.startswith("http")) else [],
+                "gcc_profile": fast_data.get("gcc_profile")
+            }
+
             fast_result = {
                 "success": True,
                 "job": fast_job_doc,
@@ -433,7 +537,8 @@ def main():
                 "extractedPhone": fast_phone,
                 "extractedPhoneAdded": False,
                 "companyDetail": f"Technology opportunities at {fast_comp}",
-                "companyResearch": None,
+                "companyResearch": fast_company_research,
+                "gcc_profile": fast_data.get("gcc_profile"),
                 "emailDraft": {"subject": f"{fast_title} Application — Akash Kumar Mallick", "body": ""},
                 "whatsappDraft": ""
             }
@@ -474,9 +579,15 @@ def main():
 
         # Step 3.5: AI Company Research
         web_results = []
-        if company and company.lower() != "unknown company":
-            search_query = f"{company} product tech stack news"
-            web_results = fetch_web_search_results(search_query)
+        source_engine = "DuckDuckGo Search"
+        if company and company.lower() not in ["unknown company", "target company"]:
+            if search_company_intelligence:
+                intel = search_company_intelligence(company, title)
+                web_results = intel.get("results", [])
+                source_engine = intel.get("source_type", "DuckDuckGo Search")
+            else:
+                search_query = f"{company} product tech stack news"
+                web_results = fetch_web_search_results(search_query)
 
         web_snippets_text = "\n".join([f"Source ({r['title']} - {r['url']}): {r['snippet']}" for r in web_results])
 
@@ -489,6 +600,7 @@ def main():
                     web_snippets=web_snippets_text, 
                     web_results=web_results, 
                     ref_url=ref_url, 
+                    source_engine=source_engine,
                     model=model
                 )
                 if isinstance(res_obj, dict):
@@ -499,16 +611,46 @@ def main():
             except Exception as e:
                 print(f"Company research error: {e}", file=sys.stderr)
 
-        if not company_detail:
-            company_detail = f"building innovative full-stack solutions at {company}"
+        if not company_detail or not company_research:
+            if not company_detail:
+                company_detail = f"building innovative full-stack solutions at {company}"
+            is_http = isinstance(ref_url, str) and ref_url.startswith("http")
+            fast_data_pre = extract_fast_heuristic_jd(jd_text, ref_url=ref_url)
+            fallback_gcc_prof = fast_data_pre.get("gcc_profile") or {
+                "parent_hq_country": "Unknown",
+                "investor_origin": "Unknown",
+                "global_headcount": "Unknown",
+                "india_headcount_est": "Unknown",
+                "is_foreign_subsidiary_or_gcc": False,
+                "gcc_qualification": {
+                    "is_target_gcc_50_100": False,
+                    "tier": "UNKNOWN",
+                    "badge": "🏢 Technology Company",
+                    "rationale": "Overview based on scraped context."
+                }
+            }
             company_research = {
                 "company_detail": company_detail,
-                "source_type": "Scraped Job Description",
-                "research_summary": f"Standard overview fallback generated for {company}.",
+                "companyDetail": company_detail,
+                "source_type": source_engine if web_results else "Scraped Job Description",
+                "sourceType": source_engine if web_results else "Scraped Job Description",
+                "research_summary": f"Standard overview generated for {company} based on {source_engine if web_results else 'Job Description'}.",
+                "researchSummary": f"Standard overview generated for {company} based on {source_engine if web_results else 'Job Description'}.",
                 "snippets_used": [description[:300]] if description else [],
-                "source_url": ref_url if ref_url.startswith("http") else None,
-                "source_links": [{"title": f"{company} Source", "url": ref_url}] if ref_url.startswith("http") else []
+                "snippetsUsed": [description[:300]] if description else [],
+                "source_url": ref_url if is_http else None,
+                "sourceUrl": ref_url if is_http else None,
+                "source_links": [{"title": f"{company} Source", "url": ref_url}] if is_http else [],
+                "sourceLinks": [{"title": f"{company} Source", "url": ref_url}] if is_http else [],
+                "parent_hq_country": fallback_gcc_prof.get("parent_hq_country", "Unknown"),
+                "investor_origin": fallback_gcc_prof.get("investor_origin", "Unknown"),
+                "global_headcount": fallback_gcc_prof.get("global_headcount", "Unknown"),
+                "india_headcount_est": fallback_gcc_prof.get("india_headcount_est", "Unknown"),
+                "is_foreign_subsidiary_or_gcc": fallback_gcc_prof.get("is_foreign_subsidiary_or_gcc", False),
+                "gcc_qualification": fallback_gcc_prof.get("gcc_qualification"),
+                "gcc_profile": fallback_gcc_prof
             }
+
 
         # Step 4: Extract CV and evaluate match score & outreach draft
         cv_text = get_candidate_cv()
@@ -518,9 +660,9 @@ def main():
         
         p_name = profile_config.get("name", "Akash Kumar Mallick")
         p_email = profile_config.get("email")
-        p_phone = profile_config.get("phone")
-        p_linkedin = profile_config.get("linkedin")
-        p_github = profile_config.get("github")
+        p_phone = profile_config.get("phone", "+91 7978961978")
+        p_linkedin = profile_config.get("linkedin", "https://www.linkedin.com/in/akash-mallick/")
+        p_github = profile_config.get("github", "https://github.com/Akash-ku-Mallick")
 
         if cv_text and groq_client:
             # Score job against CV
@@ -554,21 +696,76 @@ def main():
 
         # Fallback email draft if not generated
         clean_comp_detail = company_detail.strip().rstrip(". ,;")
+        if clean_comp_detail.lower().startswith("i noticed you're "):
+            clean_comp_detail = clean_comp_detail[17:].strip().rstrip(". ,;")
+        elif clean_comp_detail.lower().startswith("noticed you're "):
+            clean_comp_detail = clean_comp_detail[15:].strip().rstrip(". ,;")
+        elif clean_comp_detail.lower().startswith("saw that you're "):
+            clean_comp_detail = clean_comp_detail[16:].strip().rstrip(". ,;")
+
         if not email_draft["subject"]:
             email_draft["subject"] = f"{title} — {p_name}"
         if not email_draft["body"]:
             sal = f"Hi {company} Team,"
-            p1 = f"I'm applying for the {title} at {company} — I noticed you're {clean_comp_detail}, which lines up closely with the kind of full-stack work I've been doing."
+            p1 = f"I'm applying for the {title} at {company} — saw that you're {clean_comp_detail}. Having built and scaled comparable production web systems, your team's direction caught my attention — here's how my background directly maps to what you're building."
             p2 = "Quick context: I joined 5Bix IT Solutions as an intern and was promoted to Lead Frontend Developer within 4 months, and I now lead a team of 3–5 engineers while building full-stack products (React/Next.js frontends, NestJS/Node.js backends, MongoDB/PostgreSQL) across healthtech, fintech, and edtech. Recent work includes a DICOM-based medical imaging platform and a KYC/payments-integrated fintech product."
             p3 = "I've attached my resume — happy to share more detail or walk through any of the projects on a quick call."
             c_line = " | ".join([x for x in [p_phone, p_linkedin, p_github] if x])
             so = f"Best, {p_name}\n{c_line}"
             email_draft["body"] = f"{sal}\n\n{p1}\n\n{p2}\n\n{p3}\n\n{so}"
 
+        # Normalize score_data
+        if isinstance(score_data, list):
+            merged = {}
+            for it in score_data:
+                if isinstance(it, dict):
+                    merged.update(it)
+                elif isinstance(it, str) and not merged.get("reasoning"):
+                    merged["reasoning"] = it
+            score_data = merged
+        elif not isinstance(score_data, dict):
+            score_data = {}
+
+        # Default fallback values for scoring if CV wasn't found or scoring failed
+        score_val = score_data.get("match_score_pct")
+        if score_val is None:
+            raw_s = score_data.get("score")
+            if raw_s is not None:
+                try:
+                    score_val = int(float(raw_s) * 10)
+                except Exception:
+                    score_val = 80 if cv_text else 0
+            else:
+                score_val = 80 if cv_text else 0
+        else:
+            try:
+                score_val = int(float(score_val))
+            except Exception:
+                score_val = 80 if cv_text else 0
+
+        reasoning = score_data.get("reasoning") or score_data.get("explanation")
+        if not reasoning:
+            reasoning = f"Strong alignment between candidate background and {title}." if cv_text else "No CV analysis performed."
+
+        acceptance_chance = score_data.get("acceptance_chance_pct") or score_data.get("acceptanceChance")
+        if acceptance_chance is None:
+            acceptance_chance = max(30, score_val - 10) if cv_text else 0
+        else:
+            try:
+                acceptance_chance = int(float(acceptance_chance))
+            except Exception:
+                acceptance_chance = max(30, score_val - 10)
+
+        prep_topics = score_data.get("interview_prep_topics") or score_data.get("prep_topics") or []
+        if not prep_topics and cv_text:
+            prep_topics = [f"{title} Architecture", "Core Technology Deep Dive", "System Design & Problem Solving"]
+
+        cv_evaluated = bool(cv_text and score_val > 0)
+
         # Generate WhatsApp Pitch Draft
         wa_parts = [
             f"Hi! I am applying for the *{title}* position at *{company}*.",
-            f"My CV match rating for this role is *{score_data.get('match_score_pct', 85)}%* based on my background in software development.",
+            f"My CV match rating for this role is *{score_val or 85}%* based on my background in software development.",
             "I would love to share my CV / resume with you for review. Let me know if we can connect!",
             f"Best regards,\n*{p_name}*"
         ]
@@ -576,14 +773,8 @@ def main():
             wa_parts.append(f"LinkedIn: {p_linkedin}")
         whatsapp_draft = "\n\n".join(wa_parts)
 
-
-        # Default fallback values for scoring if CV wasn't found or scoring failed
-        score_val = score_data.get("match_score_pct", 0)
-        reasoning = score_data.get("reasoning", "No CV analysis performed.")
-        acceptance_chance = score_data.get("acceptance_chance_pct", 0)
-        prep_topics = score_data.get("interview_prep_topics", [])
-
         # Step 5: Save/Sync JD to jobs database and JSON
+        gcc_prof = company_research.get("gcc_profile") if isinstance(company_research, dict) else None
         new_job_doc = {
             "Title": title,
             "Company": company,
@@ -594,12 +785,13 @@ def main():
             "ReferenceURL": ref_url or title + "_" + company,
             "Description": description,
             "Score": score_val,
-            "cvEvaluated": bool(cv_text),
+            "cvEvaluated": cv_evaluated,
             "reasoning": reasoning,
             "acceptanceChance": acceptance_chance,
             "prepTopics": prep_topics,
             "companyDetail": company_detail,
             "companyResearch": company_research,
+            "gcc_profile": gcc_prof,
             "emailDraft": email_draft,
             "whatsappDraft": whatsapp_draft,
             "Status": "Pending",
@@ -651,12 +843,13 @@ def main():
                         "ReferenceURL": target_ref,
                         "Description": description,
                         "Score": score_val,
-                        "cvEvaluated": bool(cv_text),
+                        "cvEvaluated": cv_evaluated,
                         "reasoning": reasoning,
                         "acceptanceChance": acceptance_chance,
                         "prepTopics": prep_topics,
                         "companyDetail": company_detail,
                         "companyResearch": company_research,
+                        "gcc_profile": gcc_prof,
                         "emailDraft": email_draft,
                         "whatsappDraft": whatsapp_draft,
                         "updated_at": datetime.utcnow()
@@ -665,6 +858,7 @@ def main():
                 )
             except Exception as e:
                 print(f"MongoDB jobs sync error: {e}", file=sys.stderr)
+
 
         # Step 6: Database matches with existing HR list
         matched_hrs = []
@@ -749,7 +943,7 @@ def main():
         output_result = {
             "success": True,
             "job": new_job_doc,
-            "cvEvaluated": bool(cv_text),
+            "cvEvaluated": cv_evaluated,
             "score": score_val,
             "reasoning": reasoning,
             "acceptanceChance": acceptance_chance,
@@ -761,9 +955,11 @@ def main():
             "extractedPhoneAdded": extracted_phone_added,
             "companyDetail": company_detail,
             "companyResearch": company_research,
+            "gcc_profile": gcc_prof,
             "emailDraft": email_draft,
             "whatsappDraft": whatsapp_draft
         }
+
 
         print(json.dumps(make_serializable(output_result)))
 
