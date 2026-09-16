@@ -46,10 +46,16 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
       (j.Location && j.Location.toLowerCase().includes(searchLower)) ||
       (j.ContactEmail && j.ContactEmail.toLowerCase().includes(searchLower));
 
+    const status = (j.Status || "").toUpperCase();
+    const isAutoApplied = status.includes("AUTO-APPLIED") || !!j.autoApplied;
+    const isOutreachSent = status.includes("OUTREACH SENT") || (j.sent_emails && j.sent_emails.length > 0);
+
     const matchesStatus = 
       statusFilter === "ALL" ||
-      (statusFilter === "SENT" && (j.Status === "Outreach Sent" || j.Status?.includes("Outreach Sent"))) ||
-      (statusFilter === "PENDING" && j.Status !== "Outreach Sent" && !j.Status?.includes("Outreach Sent"));
+      (statusFilter === "AUTO-APPLIED" && isAutoApplied) ||
+      (statusFilter === "SENT" && isOutreachSent) ||
+      (statusFilter === "FILTERED" && (status.includes("FILTERED") || status.includes("SCRAPED"))) ||
+      (statusFilter === "PENDING" && !isOutreachSent && !isAutoApplied);
 
     return matchesSearch && matchesStatus;
   });
@@ -84,26 +90,42 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
           </div>
 
           {/* Filter Status Switcher */}
-          <div className="flex items-center bg-slate-950 rounded-xl p-1 border border-slate-800/80 text-xs">
+          <div className="flex items-center bg-slate-950 rounded-xl p-1 border border-slate-800/80 text-xs overflow-x-auto">
             <button
               onClick={() => setStatusFilter("ALL")}
-              className={`px-3 py-1 rounded-lg font-semibold transition-all ${
+              className={`px-3 py-1 rounded-lg font-semibold transition-all whitespace-nowrap ${
                 statusFilter === "ALL" ? "bg-amber-500/20 text-amber-400 border border-amber-500/30" : "text-slate-400 hover:text-slate-200"
               }`}
             >
               All ({historyJobs.length})
             </button>
             <button
+              onClick={() => setStatusFilter("AUTO-APPLIED")}
+              className={`px-3 py-1 rounded-lg font-semibold transition-all whitespace-nowrap ${
+                statusFilter === "AUTO-APPLIED" ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Auto-Applied
+            </button>
+            <button
               onClick={() => setStatusFilter("SENT")}
-              className={`px-3 py-1 rounded-lg font-semibold transition-all ${
+              className={`px-3 py-1 rounded-lg font-semibold transition-all whitespace-nowrap ${
                 statusFilter === "SENT" ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" : "text-slate-400 hover:text-slate-200"
               }`}
             >
               Outreach Sent
             </button>
             <button
+              onClick={() => setStatusFilter("FILTERED")}
+              className={`px-3 py-1 rounded-lg font-semibold transition-all whitespace-nowrap ${
+                statusFilter === "FILTERED" ? "bg-indigo-500/20 text-indigo-400 border border-indigo-500/30" : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Filtered
+            </button>
+            <button
               onClick={() => setStatusFilter("PENDING")}
-              className={`px-3 py-1 rounded-lg font-semibold transition-all ${
+              className={`px-3 py-1 rounded-lg font-semibold transition-all whitespace-nowrap ${
                 statusFilter === "PENDING" ? "bg-slate-800 text-slate-300" : "text-slate-400 hover:text-slate-200"
               }`}
             >
@@ -153,8 +175,12 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
                       {job.Company}
                     </span>
                     <span className={`text-[10px] font-bold font-mono px-2.5 py-0.5 rounded-full border ${
-                      isSent
+                      job.Status?.toLowerCase().includes("auto-applied") || job.autoApplied
+                        ? "bg-emerald-950/80 text-emerald-300 border-emerald-800/80"
+                        : isSent
                         ? "bg-emerald-950/80 text-emerald-400 border-emerald-800/80"
+                        : job.Status === "Filtered"
+                        ? "bg-indigo-950/80 text-indigo-300 border-indigo-800/80"
                         : "bg-amber-950/60 text-amber-400 border-amber-800/60"
                     }`}>
                       {job.Status || "Pending"}

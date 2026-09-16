@@ -23,6 +23,11 @@ export interface Job {
   sent_emails?: string[];
   sent_phone_outreaches?: any[];
   outreach_history?: OutreachHistoryEntry[];
+  autoApplied?: boolean;
+  Source?: string;
+  source?: string;
+  DatePosted?: string;
+  date_posted?: string;
   updated_at?: string;
 }
 

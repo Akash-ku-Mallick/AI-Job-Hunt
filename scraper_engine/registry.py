@@ -1,0 +1,29 @@
+from typing import Dict, List, Optional
+from .base import BaseScraperProvider
+from .linkedin_provider import LinkedInProvider
+from .indeed_provider import IndeedProvider
+
+class ProviderRegistry:
+    def __init__(self):
+        self._providers: Dict[str, BaseScraperProvider] = {}
+        # Register default built-in providers
+        self.register(LinkedInProvider())
+        self.register(IndeedProvider())
+
+    def register(self, provider: BaseScraperProvider):
+        self._providers[provider.provider_id.lower()] = provider
+
+    def get(self, provider_id: str) -> Optional[BaseScraperProvider]:
+        return self._providers.get(provider_id.lower())
+
+    def list_providers(self) -> List[Dict[str, str]]:
+        return [
+            {
+                "id": p.provider_id,
+                "name": p.name,
+                "description": p.description
+            }
+            for p in self._providers.values()
+        ]
+
+registry = ProviderRegistry()

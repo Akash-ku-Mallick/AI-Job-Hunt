@@ -61,7 +61,7 @@ export async function POST(request: Request) {
     }
 
     // Spawn the python process
-    const args = ['-u', 'main.py', '--workers', String(workers)];
+    const args = ['-u', 'scraper_pipeline.py', '--workers', String(workers)];
     if (autoApply) {
       args.push('--auto-apply');
     }

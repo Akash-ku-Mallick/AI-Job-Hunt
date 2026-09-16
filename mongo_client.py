@@ -59,6 +59,106 @@ def normalize_company_name(name):
     clean = ' '.join(clean.split()).lower()
     return clean
 
+def check_job_exists(title, company, date_posted=None, ref_url=None, db=None):
+    """
+    Checks if a job already exists in the database based on:
+    1. ReferenceURL match
+    2. (Title + Company + date_posted) match
+    3. (Title + Company) if date_posted is None or matches today
+    """
+    if db is None:
+        db = get_db()
+    if db is None:
+        return False
+        
+    jobs_coll = db["jobs"]
+    if ref_url:
+        existing = jobs_coll.find_one({"$or": [{"ReferenceURL": ref_url}, {"url": ref_url}]})
+        if existing:
+            return True
+            
+    norm_comp = normalize_company_name(company)
+    query = {
+        "$and": [
+            {"Title": {"$regex": f"^{re.escape(title.strip())}$", "$options": "i"}},
+            {"$or": [
+                {"Company": {"$regex": f"^{re.escape(company.strip())}$", "$options": "i"}},
+                {"normalized_company": norm_comp}
+            ]}
+        ]
+    }
+    if date_posted:
+        query["$and"].append({"$or": [{"DatePosted": date_posted}, {"date_posted": date_posted}]})
+        
+    existing = jobs_coll.find_one(query)
+    return existing is not None
+
+def upsert_scraped_job(job_data: dict, user_id=None, db=None) -> tuple:
+    """
+    Safely inserts or updates a scraped job in MongoDB with deduplication.
+    Returns (is_new: bool, job_doc: dict)
+    """
+    if db is None:
+        db = get_db()
+    if db is None:
+        return False, job_data
+        
+    if user_id is None:
+        user_id = get_primary_user_id(db)
+        
+    jobs_coll = db["jobs"]
+    title = job_data.get("Title", "").strip()
+    company = job_data.get("Company", "Unknown").strip()
+    norm_company = normalize_company_name(company)
+    ref_url = job_data.get("ReferenceURL") or job_data.get("url") or f"{company}_{title}"
+    date_posted = job_data.get("DatePosted") or job_data.get("date_posted") or datetime.utcnow().strftime('%Y-%m-%d')
+    
+    doc = {
+        "Title": title,
+        "Company": company,
+        "normalized_company": norm_company,
+        "Location": job_data.get("Location", ""),
+        "ContactEmail": job_data.get("ContactEmail", ""),
+        "ReferenceURL": ref_url,
+        "Description": job_data.get("Description", ""),
+        "Score": job_data.get("Score", 0),
+        "Status": job_data.get("Status", "Filtered"),
+        "Source": job_data.get("Source", "linkedin"),
+        "DatePosted": date_posted,
+        "date_posted": date_posted,
+        "reasoning": job_data.get("reasoning", ""),
+        "autoApplied": job_data.get("autoApplied", False),
+        "updated_at": datetime.utcnow()
+    }
+    if user_id:
+        doc["userId"] = user_id
+        
+    # Check if existing
+    existing = jobs_coll.find_one({
+        "$or": [
+            {"ReferenceURL": ref_url},
+            {"$and": [
+                {"Title": {"$regex": f"^{re.escape(title)}$", "$options": "i"}},
+                {"$or": [
+                    {"Company": {"$regex": f"^{re.escape(company)}$", "$options": "i"}},
+                    {"normalized_company": norm_company}
+                ]},
+                {"$or": [{"DatePosted": date_posted}, {"date_posted": date_posted}]}
+            ]}
+        ]
+    })
+    
+    if existing:
+        # Update existing record
+        jobs_coll.update_one({"_id": existing["_id"]}, {"$set": doc})
+        doc["_id"] = existing["_id"]
+        return False, doc
+    else:
+        doc["created_at"] = datetime.utcnow()
+        res = jobs_coll.insert_one(doc)
+        doc["_id"] = res.inserted_id
+        return True, doc
+
 def sync_jobs_from_json(json_file_path="frontend_jobs.json", user_id=None):
     """Syncs frontend_jobs.json into MongoDB jobs collection."""
     db = get_db()
@@ -72,36 +172,9 @@ def sync_jobs_from_json(json_file_path="frontend_jobs.json", user_id=None):
         with open(json_file_path, "r", encoding="utf-8") as f:
             jobs = json.load(f)
         
-        jobs_coll = db["jobs"]
         count = 0
         for job in jobs:
-            ref_url = job.get("ReferenceURL") or job.get("url") or job.get("Title")
-            if not ref_url:
-                continue
-            
-            company = job.get("Company", "Unknown")
-            norm_company = normalize_company_name(company)
-            
-            doc = {
-                "Title": job.get("Title", ""),
-                "Company": company,
-                "normalized_company": norm_company,
-                "Location": job.get("Location", ""),
-                "ContactEmail": job.get("ContactEmail", ""),
-                "ReferenceURL": ref_url,
-                "Description": job.get("Description", ""),
-                "Score": job.get("Score", 0),
-                "Status": job.get("Status", "Pending"),
-                "updated_at": datetime.utcnow()
-            }
-            if user_id:
-                doc["userId"] = user_id
-            
-            filter_query = {"ReferenceURL": ref_url}
-            if user_id:
-                filter_query["userId"] = user_id
-
-            jobs_coll.update_one(filter_query, {"$set": doc}, upsert=True)
+            is_new, _ = upsert_scraped_job(job, user_id=user_id, db=db)
             count += 1
             
         print(f"Synced {count} jobs into MongoDB collection 'jobs'.")

@@ -5,81 +5,93 @@ import PipelineRunner from '@/components/ui/PipelineRunner';
 import CustomSearchBar from '@/components/ui/CustomSearchBar';
 import OffersTracker from '@/components/ui/OffersTracker';
 import { getDb } from '@/app/lib/db';
-import { Sparkles, Briefcase, FileText, Send, Clock, UserCheck, CheckCircle2 } from 'lucide-react';
+import { Sparkles, Briefcase, FileText, Send, Clock, UserCheck, CheckCircle2, Zap } from 'lucide-react';
 
 export default async function Home() {
-  // Read jobs from the root frontend_jobs.json
-  const jobsPath = path.join(process.cwd(), '..', 'frontend_jobs.json');
-  let jobs: any[] = [];
-  if (fs.existsSync(jobsPath)) {
-    try {
-      const data = fs.readFileSync(jobsPath, 'utf-8');
-      if (data.trim()) {
-        jobs = JSON.parse(data);
+  let rawJobs: any[] = [];
+  let offersCount = 0;
+
+  // 1. Try querying MongoDB first
+  try {
+    const db = await getDb();
+    if (db) {
+      const dbJobs = await db.collection('jobs')
+        .find({})
+        .sort({ updated_at: -1, _id: -1 })
+        .toArray();
+      
+      if (dbJobs && dbJobs.length > 0) {
+        rawJobs = dbJobs.map((doc: any) => ({
+          ...doc,
+          _id: doc._id.toString()
+        }));
       }
-    } catch (err) {
-      console.error("Error reading jobs json:", err);
+
+      offersCount = await db.collection('received_emails').countDocuments({ "classification.intent": "OFFER" });
+    }
+  } catch (dbErr) {
+    console.warn("Could not load jobs directly from MongoDB in Server Component:", dbErr);
+  }
+
+  // 2. Fallback to reading frontend_jobs.json if MongoDB returned empty
+  if (rawJobs.length === 0) {
+    const jobsPath = path.join(process.cwd(), '..', 'frontend_jobs.json');
+    if (fs.existsSync(jobsPath)) {
+      try {
+        const data = fs.readFileSync(jobsPath, 'utf-8');
+        if (data.trim()) {
+          rawJobs = JSON.parse(data);
+        }
+      } catch (err) {
+        console.error("Error reading jobs json:", err);
+      }
     }
   }
 
-  // Also read the outputs directory to see what's generated
-  const outputsPath = path.join(process.cwd(), '..', 'outputs');
-
-  // We'll pass the raw jobs down to a Client component where state lives
-  const jobList: Job[] = jobs.map((job: any) => {
-    // Sanitize folder name exactly like Python logic
-    let folderName = `${job.Company}_${job.Title}`;
-    folderName = folderName.replace(/[^a-zA-Z0-9\s_-]/g, '');
-    folderName = folderName.replace(/[\s-]+/g, '_');
-    folderName = folderName.replace(/_+/g, '_').replace(/^_|_$/g, '');
-
-    // Check if cover letter exists
-    let coverLetterText = '';
-    try {
-      const clPath = path.join(outputsPath, folderName, 'cover_letter.json');
-      if (fs.existsSync(clPath)) {
-        const clData = JSON.parse(fs.readFileSync(clPath, 'utf-8'));
-        if (clData.paragraphs && Array.isArray(clData.paragraphs)) {
-          coverLetterText = `${clData.salutation}\n\n${clData.paragraphs.join('\n\n')}\n\n${clData.sign_off}`;
-        }
-      }
-    } catch (e) { }
+  const jobList: Job[] = rawJobs.map((job: any) => {
+    const title = job.Title || job.title || "Job Title";
+    const company = job.Company || job.company || "Company";
+    const refUrl = job.ReferenceURL || job.ReferenceUrl || job.url || "";
+    const description = job.Description || job.description || "";
+    const contactEmail = job.ContactEmail || job.contactEmail || "";
+    const status = job.Status || "Filtered";
+    const score = typeof job.Score === 'number' ? job.Score : 0;
+    const sent_emails = Array.isArray(job.sent_emails) ? job.sent_emails : [];
+    const autoApplied = !!job.autoApplied || status.toLowerCase().includes("auto-applied");
 
     return {
-      title: job.Title,
-      company: job.Company,
-      location: job.Location,
-      contactEmail: job.ContactEmail || '',
-      description: job.Description,
-      folderName,
-      coverLetterText,
-      ReferenceURL: job.ReferenceURL || '',
-      Status: job.Status || (coverLetterText ? 'Completed' : 'Pending'),
-      Score: typeof job.Score === 'number' ? job.Score : 0,
-      Error: job.Error || '',
-      sent_emails: Array.isArray(job.sent_emails) ? job.sent_emails : []
+      _id: job._id || undefined,
+      Title: title,
+      title: title,
+      Company: company,
+      company: company,
+      Location: job.Location || job.location || "Remote",
+      location: job.Location || job.location || "Remote",
+      ContactEmail: contactEmail,
+      contactEmail: contactEmail,
+      Description: description,
+      description: description,
+      ReferenceURL: refUrl,
+      Status: status,
+      Score: score,
+      Source: job.Source || job.source || (refUrl.includes("linkedin") ? "LinkedIn" : "Indeed"),
+      DatePosted: job.DatePosted || job.date_posted || "Recent",
+      reasoning: job.reasoning || "",
+      autoApplied: autoApplied,
+      sent_emails: sent_emails
     };
   });
 
   const totalJobs = jobList.length;
-  const tailoredJobs = jobList.filter(j => j.coverLetterText).length;
-  const contactedJobs = jobList.filter(j => j.contactEmail).length;
-  const pendingJobs = totalJobs - contactedJobs;
-
-  let offersCount = 0;
-  try {
-    const db = await getDb();
-    if (db) {
-      offersCount = await db.collection('received_emails').countDocuments({ "classification.intent": "OFFER" });
-    }
-  } catch (e) {}
-
+  const autoAppliedJobs = jobList.filter(j => j.autoApplied || j.Status?.toLowerCase().includes("auto-applied")).length;
+  const outreachSentJobs = jobList.filter(j => j.Status?.toLowerCase().includes("outreach sent") || (j.sent_emails && j.sent_emails.length > 0)).length;
+  const filteredReadyJobs = jobList.filter(j => !j.autoApplied && !j.Status?.toLowerCase().includes("outreach sent")).length;
 
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100 p-4 sm:p-6 lg:p-8 font-sans antialiased">
       <div className="max-w-7xl mx-auto space-y-6">
 
-        {/* Material 3 App Header */}
+        {/* Header Banner */}
         <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl backdrop-blur-md flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-1">
             <div className="flex items-center gap-3">
@@ -92,15 +104,15 @@ export default async function Home() {
                   <Sparkles className="w-5 h-5 text-indigo-400" />
                 </h1>
                 <p className="text-slate-400 text-xs sm:text-sm">
-                  Manage AI-tailored resume applications, dispatch outreach emails, and run automated scrapers.
+                  Pluggable multi-provider scraper, 2-tier fast filtering, and AI outreach automation.
                 </p>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Material 3 Summary Stat Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+        {/* Summary Stat Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-emerald-500/40 transition-all group">
             <div>
               <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider text-emerald-400">Offers Received</p>
@@ -114,42 +126,31 @@ export default async function Home() {
 
           <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-indigo-500/40 transition-all group">
             <div>
-              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Total Scraped</p>
+              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Filtered JDs</p>
               <h3 className="text-2xl font-black text-white mt-0.5">{totalJobs}</h3>
-              <p className="text-[10px] text-slate-500 mt-0.5">Active Job Postings</p>
+              <p className="text-[10px] text-slate-500 mt-0.5">Qualified Database Records</p>
             </div>
             <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center group-hover:scale-110 transition-transform">
               <Briefcase size={20} />
             </div>
           </div>
 
-          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-indigo-500/40 transition-all group">
+          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-emerald-500/40 transition-all group">
             <div>
-              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Tailored CVs</p>
-              <h3 className="text-2xl font-black text-slate-300 mt-0.5">{tailoredJobs}</h3>
-              <p className="text-[10px] text-slate-500 mt-0.5">AI Applications Ready</p>
+              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Auto-Applied</p>
+              <h3 className="text-2xl font-black text-emerald-300 mt-0.5">{autoAppliedJobs}</h3>
+              <p className="text-[10px] text-slate-500 mt-0.5">Dispatched in Background</p>
             </div>
-            <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-slate-400 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <FileText size={20} />
-            </div>
-          </div>
-
-          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-blue-500/40 transition-all group">
-            <div>
-              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">HR Outreach</p>
-              <h3 className="text-2xl font-black text-blue-400 mt-0.5">{contactedJobs}</h3>
-              <p className="text-[10px] text-slate-500 mt-0.5">Recruiters Linked</p>
-            </div>
-            <div className="w-10 h-10 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <UserCheck size={20} />
+            <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center group-hover:scale-110 transition-transform">
+              <Zap size={20} />
             </div>
           </div>
 
           <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-amber-500/40 transition-all group">
             <div>
-              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Pending Action</p>
-              <h3 className="text-2xl font-black text-amber-400 mt-0.5">{pendingJobs}</h3>
-              <p className="text-[10px] text-slate-500 mt-0.5">Awaiting Review</p>
+              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Ready for Review</p>
+              <h3 className="text-2xl font-black text-amber-400 mt-0.5">{filteredReadyJobs}</h3>
+              <p className="text-[10px] text-slate-500 mt-0.5">Awaiting JD Parser Action</p>
             </div>
             <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center group-hover:scale-110 transition-transform">
               <Clock size={20} />
@@ -157,21 +158,19 @@ export default async function Home() {
           </div>
         </div>
 
-
         {/* Custom Search Bar */}
         <CustomSearchBar />
 
-        {/* Pipeline Runner Terminal */}
+        {/* Redesigned Pipeline Runner (with embedded Provider Config tabs) */}
         <PipelineRunner />
 
         {/* Recruitment Replies & Offers Tracker */}
         <OffersTracker />
 
-        {/* Generated Applications Grid */}
+        {/* Filtered Scraped Jobs Grid with 'Forward to JD Parser' CTAs */}
         <div className="pt-4 border-t border-slate-800/80">
           <JobClient initialJobs={jobList} />
         </div>
-
 
       </div>
     </main>
