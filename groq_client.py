@@ -2,6 +2,7 @@ import os
 import sys
 import json
 import re
+import time
 import requests
 from dotenv import load_dotenv
 
@@ -20,7 +21,7 @@ load_dotenv()
 
 DEFAULT_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip().strip("'\"")
-GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+GROQ_MODEL = os.getenv("GROQ_MODEL", "groq/compound-mini")
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 def safe_parse_json(content):
@@ -107,6 +108,27 @@ def call_ai_chat(messages, format_json=True, temperature=0.0, timeout=15, fallba
                 content = data.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
                 if content:
                     return content
+            elif resp.status_code == 429:
+                # Handle rate limit with retry-after header
+                retry_after_str = resp.headers.get("retry-after", "2")
+                try:
+                    retry_after = min(float(retry_after_str), 5.0)
+                except Exception:
+                    retry_after = 2.0
+                print(f"[Groq Cloud] Rate limited (429). Retrying after {retry_after}s...", file=sys.stderr)
+                time.sleep(retry_after)
+
+                # Alternate model if primary model hit token limit
+                alt_model = "groq/compound" if body["model"] == "groq/compound-mini" else "groq/compound-mini"
+                body["model"] = alt_model
+                retry_resp = requests.post(GROQ_API_URL, headers=headers, json=body, timeout=timeout)
+                if retry_resp.status_code == 200:
+                    data = retry_resp.json()
+                    content = data.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
+                    if content:
+                        return content
+                else:
+                    print(f"[Groq Cloud] Retry failed with status {retry_resp.status_code}. Falling back to Ollama.", file=sys.stderr)
             else:
                 print(f"[Groq Cloud] Status {resp.status_code}: {resp.text}. Falling back to Ollama.", file=sys.stderr)
         except Exception as e:
