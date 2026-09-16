@@ -14,7 +14,9 @@ cloudinary.config({
   cloud_name: cloudName,
   api_key: apiKey,
   api_secret: apiSecret,
-  secure: true
+  secure: true,
+  urlAnalytics: false,
+  analytics: false
 });
 
 export { cloudinary };
@@ -63,14 +65,22 @@ export async function uploadPdfBufferToCloudinary(
         }
 
         // Generate a crisp first-page thumbnail preview using Cloudinary transformations
-        const previewUrl = cloudinary.url(result.public_id, {
-          format: 'png',
-          page: 1,
-          width: 800,
-          crop: 'scale',
-          quality: 'auto',
-          secure: true
-        });
+        let previewUrl = '';
+        try {
+          previewUrl = cloudinary.url(result.public_id, {
+            format: 'png',
+            page: 1,
+            width: 800,
+            crop: 'scale',
+            quality: 'auto',
+            secure: true,
+            urlAnalytics: false,
+            analytics: false
+          });
+        } catch (urlErr) {
+          console.warn('Could not generate dynamic Cloudinary preview url:', urlErr);
+          previewUrl = result.secure_url ? result.secure_url.replace(/\.pdf$/i, '.png') : '';
+        }
 
         resolve({
           url: result.secure_url,
