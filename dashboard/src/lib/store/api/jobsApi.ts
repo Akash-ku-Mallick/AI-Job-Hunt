@@ -15,25 +15,62 @@ export interface JobItem {
   folderName?: string;
   coverLetterText?: string;
   ReferenceURL?: string;
+  ReferenceUrl?: string;
   url?: string;
   Status?: string;
   Score?: number;
+  Source?: string;
+  source?: string;
+  DatePosted?: string;
+  date_posted?: string;
+  reasoning?: string;
+  autoApplied?: boolean;
   Error?: string;
   sent_emails?: string[];
   outreach_history?: any[];
   updated_at?: string;
+  created_at?: string;
+}
+
+export interface GetJobsParams {
+  page?: number;
+  pageSize?: number;
+  limit?: number;
+  search?: string;
+  status?: string;
+  source?: string;
+  sortBy?: 'score' | 'date' | string;
+  sortOrder?: 'asc' | 'desc' | string;
+  dateField?: 'posted' | 'scraped' | string;
+  dateType?: 'all' | 'exact' | 'range' | string;
+  exactDate?: string;
+  startDate?: string;
+  endDate?: string;
 }
 
 export interface JobsResponse {
   jobs: JobItem[];
   total: number;
+  page?: number;
+  pageSize?: number;
+  totalPages?: number;
   source?: string;
 }
 
 export const jobsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
-    getJobs: builder.query<JobsResponse, void>({
-      query: () => '/jobs',
+    getJobs: builder.query<JobsResponse, GetJobsParams | void>({
+      query: (params) => {
+        if (!params) return '/jobs';
+        const searchParams = new URLSearchParams();
+        Object.entries(params).forEach(([key, value]) => {
+          if (value !== undefined && value !== null && value !== '') {
+            searchParams.set(key, String(value));
+          }
+        });
+        const qs = searchParams.toString();
+        return qs ? `/jobs?${qs}` : '/jobs';
+      },
       providesTags: (result) =>
         result
           ? [

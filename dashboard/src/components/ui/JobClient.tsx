@@ -19,7 +19,9 @@ import {
   Calendar,
   Tag,
   Mail,
-  X
+  X,
+  ArrowUpDown,
+  Loader2
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { Pagination } from "@/components/Pagination";
@@ -58,23 +60,61 @@ interface JobClientProps {
 
 export default function JobClient({ initialJobs }: JobClientProps) {
   const router = useRouter();
-  const { data: jobsResponse, refetch: refetchJobs } = useGetJobsQuery();
   const [deleteJob] = useDeleteJobMutation();
 
-  const [jobs, setJobs] = useState<Job[]>(initialJobs);
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [sourceFilter, setSourceFilter] = useState("ALL");
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
+
+  // Sorting: 'score' | 'date' (New to Old / Old to New)
+  const [sortBy, setSortBy] = useState<"score" | "date">("date");
+  const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
+
+  // Date Filtering: Posted At vs Scraped At (exact date or range)
+  const [dateField, setDateField] = useState<"posted" | "scraped">("posted");
+  const [dateType, setDateType] = useState<"all" | "exact" | "range">("all");
+  const [exactDate, setExactDate] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(12);
 
+  // Search debounce
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchTerm);
+      setCurrentPage(1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
+
+  const queryParams = {
+    page: currentPage,
+    pageSize,
+    search: debouncedSearch || undefined,
+    status: statusFilter !== "ALL" ? statusFilter : undefined,
+    source: sourceFilter !== "ALL" ? sourceFilter : undefined,
+    sortBy,
+    sortOrder,
+    dateField,
+    dateType,
+    exactDate: dateType === "exact" && exactDate ? exactDate : undefined,
+    startDate: dateType === "range" && startDate ? startDate : undefined,
+    endDate: dateType === "range" && endDate ? endDate : undefined,
+  };
+
+  const { data: jobsResponse, refetch: refetchJobs, isFetching } = useGetJobsQuery(queryParams);
+
+  const [jobs, setJobs] = useState<Job[]>(initialJobs);
+
   useEffect(() => {
     if (jobsResponse?.jobs && Array.isArray(jobsResponse.jobs)) {
       setJobs(jobsResponse.jobs);
-    } else if (initialJobs) {
+    } else if (initialJobs && !jobsResponse) {
       setJobs(initialJobs);
     }
   }, [jobsResponse, initialJobs]);
@@ -138,37 +178,9 @@ export default function JobClient({ initialJobs }: JobClientProps) {
     }
   };
 
-  // Filtering Logic
-  const filteredJobs = jobs.filter(job => {
-    const title = (job.Title || job.title || "").toLowerCase();
-    const company = (job.Company || job.company || "").toLowerCase();
-    const loc = (job.Location || job.location || "").toLowerCase();
-    const searchLower = searchTerm.toLowerCase();
-
-    const matchesSearch = !searchTerm || title.includes(searchLower) || company.includes(searchLower) || loc.includes(searchLower);
-    
-    const status = (job.Status || "").toUpperCase();
-    const matchesStatus = 
-      statusFilter === "ALL" ||
-      (statusFilter === "FILTERED" && (status.includes("FILTERED") || status.includes("SCRAPED"))) ||
-      (statusFilter === "AUTO-APPLIED" && (status.includes("AUTO-APPLIED") || job.autoApplied)) ||
-      (statusFilter === "OUTREACH SENT" && (status.includes("OUTREACH SENT") || (job.sent_emails && job.sent_emails.length > 0))) ||
-      (statusFilter === "ENRICHED" && status.includes("ENRICHED")) ||
-      (statusFilter === "PENDING" && (status.includes("PENDING") || !status));
-
-    const source = (job.Source || job.source || (job.ReferenceURL?.includes("linkedin") ? "linkedin" : "indeed")).toLowerCase();
-    const matchesSource = 
-      sourceFilter === "ALL" ||
-      (sourceFilter === "LINKEDIN" && source.includes("linkedin")) ||
-      (sourceFilter === "INDEED" && source.includes("indeed"));
-
-    return matchesSearch && matchesStatus && matchesSource;
-  });
-
-  const totalItems = filteredJobs.length;
-  const totalPages = Math.ceil(totalItems / pageSize) || 1;
-  const startIndex = (currentPage - 1) * pageSize;
-  const paginatedJobs = filteredJobs.slice(startIndex, startIndex + pageSize);
+  const displayJobs = jobsResponse?.jobs || jobs;
+  const totalItems = jobsResponse?.total ?? (jobsResponse?.jobs ? jobsResponse.jobs.length : jobs.length);
+  const totalPages = jobsResponse?.totalPages ?? (Math.ceil(totalItems / pageSize) || 1);
 
   return (
     <div className="space-y-6">
@@ -181,7 +193,8 @@ export default function JobClient({ initialJobs }: JobClientProps) {
               <Briefcase className="w-5 h-5 text-indigo-400" />
               Filtered & Scraped Job Postings
             </h2>
-            <span className="text-xs font-mono font-bold px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
+            <span className="text-xs font-mono font-bold px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 flex items-center gap-1.5">
+              {isFetching && <Loader2 size={12} className="animate-spin text-indigo-400" />}
               {totalItems} Qualified
             </span>
           </div>
@@ -193,87 +206,232 @@ export default function JobClient({ initialJobs }: JobClientProps) {
         <div className="flex items-center gap-2">
           <button 
             onClick={() => { refetchJobs(); router.refresh(); toast.success("Refreshed jobs list"); }}
-            className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-800 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+            disabled={isFetching}
+            className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-800 text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
             title="Refresh database records"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-indigo-400" />
+            <RefreshCw className={`w-3.5 h-3.5 text-indigo-400 ${isFetching ? "animate-spin" : ""}`} />
             Refresh
           </button>
         </div>
       </div>
 
-      {/* Filter Toolbar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-slate-900/50 p-4 rounded-2xl border border-slate-800/80">
+      {/* Filter & Sort Toolbar */}
+      <div className="bg-slate-900/50 p-4 rounded-2xl border border-slate-800/80 space-y-3.5">
         
-        {/* Search Bar */}
-        <div className="relative w-full sm:w-80">
-          <Search className="absolute left-3.5 top-2.5 w-4 h-4 text-slate-500" />
-          <input
-            type="text"
-            placeholder="Search title, company, location..."
-            value={searchTerm}
-            onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
-            className="w-full pl-9 pr-4 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-          />
+        {/* Row 1: Search & Status / Source Selectors */}
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+          
+          {/* Search Bar */}
+          <div className="relative w-full lg:w-80">
+            <Search className="absolute left-3.5 top-2.5 w-4 h-4 text-slate-500" />
+            <input
+              type="text"
+              placeholder="Search title, company, location..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-9 pr-8 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            />
+            {searchTerm && (
+              <button
+                onClick={() => setSearchTerm("")}
+                className="absolute right-2.5 top-2.5 text-slate-500 hover:text-slate-300 cursor-pointer"
+                title="Clear search"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          {/* Source & Status Selector */}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Source Selector */}
+            <div className="flex items-center bg-slate-950 rounded-xl p-1 border border-slate-800 text-xs">
+              {["ALL", "LINKEDIN", "INDEED"].map(src => (
+                <button
+                  key={src}
+                  onClick={() => { setSourceFilter(src); setCurrentPage(1); }}
+                  className={`px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
+                    sourceFilter === src 
+                      ? "bg-indigo-600 text-white shadow-sm" 
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {src === "ALL" ? "All Sources" : src}
+                </button>
+              ))}
+            </div>
+
+            {/* Status Selector */}
+            <div className="flex items-center bg-slate-950 rounded-xl p-1 border border-slate-800 text-xs overflow-x-auto max-w-full">
+              {[
+                { id: "ALL", label: "All" },
+                { id: "FILTERED", label: "Filtered" },
+                { id: "AUTO-APPLIED", label: "Auto-Applied" },
+                { id: "OUTREACH SENT", label: "Outreach Sent" },
+              ].map(st => (
+                <button
+                  key={st.id}
+                  onClick={() => { setStatusFilter(st.id); setCurrentPage(1); }}
+                  className={`px-3 py-1 rounded-lg font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                    statusFilter === st.id 
+                      ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" 
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
-        {/* Filter Pills */}
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          {/* Source Selector */}
-          <div className="flex items-center bg-slate-950 rounded-xl p-1 border border-slate-800 text-xs">
-            {["ALL", "LINKEDIN", "INDEED"].map(src => (
-              <button
-                key={src}
-                onClick={() => { setSourceFilter(src); setCurrentPage(1); }}
-                className={`px-3 py-1 rounded-lg font-semibold transition-all ${
-                  sourceFilter === src 
-                    ? "bg-indigo-600 text-white shadow-sm" 
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                {src === "ALL" ? "All Sources" : src}
-              </button>
-            ))}
+        {/* Row 2: Sorting & Date Filters */}
+        <div className="pt-3 border-t border-slate-800/70 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 text-xs">
+          
+          {/* Sorting Control */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-slate-400 text-[11px] font-semibold flex items-center gap-1.5 uppercase tracking-wider">
+              <ArrowUpDown size={13} className="text-indigo-400" />
+              Sort:
+            </span>
+            <select
+              value={`${sortBy}-${sortOrder}`}
+              onChange={(e) => {
+                const [sb, so] = e.target.value.split("-") as ["score" | "date", "desc" | "asc"];
+                setSortBy(sb);
+                setSortOrder(so);
+                setCurrentPage(1);
+              }}
+              className="bg-slate-950 border border-slate-800 text-slate-200 font-semibold rounded-xl px-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500 cursor-pointer"
+            >
+              <option value="score-desc">AI Fit Match: Highest First (100% → 0%)</option>
+              <option value="score-asc">AI Fit Match: Lowest First (0% → 100%)</option>
+              <option value="date-desc">Date: Newest First (New to Old)</option>
+              <option value="date-asc">Date: Oldest First (Old to New)</option>
+            </select>
           </div>
 
-          {/* Status Selector */}
-          <div className="flex items-center bg-slate-950 rounded-xl p-1 border border-slate-800 text-xs overflow-x-auto max-w-full">
-            {[
-              { id: "ALL", label: "All" },
-              { id: "FILTERED", label: "Filtered" },
-              { id: "AUTO-APPLIED", label: "Auto-Applied" },
-              { id: "OUTREACH SENT", label: "Outreach Sent" },
-            ].map(st => (
+          {/* Date Filter Controls */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-slate-400 text-[11px] font-semibold flex items-center gap-1.5 uppercase tracking-wider">
+              <Calendar size={13} className="text-amber-400" />
+              Date:
+            </span>
+
+            {/* Target Field: Posted vs Scraped */}
+            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800">
               <button
-                key={st.id}
-                onClick={() => { setStatusFilter(st.id); setCurrentPage(1); }}
-                className={`px-3 py-1 rounded-lg font-semibold transition-all whitespace-nowrap ${
-                  statusFilter === st.id 
-                    ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" 
+                type="button"
+                onClick={() => { setDateField("posted"); setCurrentPage(1); }}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                  dateField === "posted"
+                    ? "bg-amber-500/20 text-amber-300 border border-amber-500/30 shadow-sm"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                {st.label}
+                Posted Date
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => { setDateField("scraped"); setCurrentPage(1); }}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                  dateField === "scraped"
+                    ? "bg-amber-500/20 text-amber-300 border border-amber-500/30 shadow-sm"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                Scraped Date
+              </button>
+            </div>
+
+            {/* Date Mode: Any / Exact / Range */}
+            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800">
+              {(["all", "exact", "range"] as const).map(mode => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => { setDateType(mode); setCurrentPage(1); }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                    dateType === mode
+                      ? "bg-indigo-600 text-white shadow-sm"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {mode === "all" ? "Any Time" : mode === "exact" ? "Exact Date" : "Date Range"}
+                </button>
+              ))}
+            </div>
+
+            {/* Exact Date Picker */}
+            {dateType === "exact" && (
+              <input
+                type="date"
+                value={exactDate}
+                onChange={(e) => { setExactDate(e.target.value); setCurrentPage(1); }}
+                className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 [color-scheme:dark]"
+              />
+            )}
+
+            {/* Date Range Pickers */}
+            {dateType === "range" && (
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => { setStartDate(e.target.value); setCurrentPage(1); }}
+                  placeholder="From"
+                  className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 [color-scheme:dark]"
+                />
+                <span className="text-slate-500 text-xs">to</span>
+                <input
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => { setEndDate(e.target.value); setCurrentPage(1); }}
+                  placeholder="To"
+                  className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 [color-scheme:dark]"
+                />
+              </div>
+            )}
+
+            {/* Clear Date Filter Button */}
+            {(dateType !== "all" || exactDate || startDate || endDate) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDateType("all");
+                  setExactDate("");
+                  setStartDate("");
+                  setEndDate("");
+                  setCurrentPage(1);
+                }}
+                className="px-2 py-1 rounded-lg bg-slate-950 hover:bg-rose-950/60 text-slate-400 hover:text-rose-300 border border-slate-800 text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
+                title="Reset date filter"
+              >
+                <X size={12} />
+                Reset Date
+              </button>
+            )}
+
           </div>
+
         </div>
       </div>
 
       {/* Jobs Grid */}
-      {paginatedJobs.length === 0 ? (
+      {displayJobs.length === 0 ? (
         <div className="bg-slate-900/40 border border-slate-800/80 rounded-3xl p-16 text-center space-y-3">
           <Briefcase className="w-10 h-10 text-slate-600 mx-auto" />
           <h3 className="text-base font-bold text-slate-300">No qualifying jobs found</h3>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            {searchTerm || statusFilter !== "ALL" || sourceFilter !== "ALL"
+            {searchTerm || statusFilter !== "ALL" || sourceFilter !== "ALL" || dateType !== "all"
               ? "No postings match your active filter criteria. Try resetting filters."
               : "No jobs have been scraped yet. Configure your rules above and start the Scraper Engine to discover matching opportunities."}
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {paginatedJobs.map((job, idx) => {
+        <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 transition-opacity duration-200 ${isFetching ? "opacity-60" : "opacity-100"}`}>
+          {displayJobs.map((job, idx) => {
             const title = job.Title || job.title || "Job Title";
             const company = job.Company || job.company || "Company";
             const location = job.Location || job.location || "Remote";
@@ -398,6 +556,8 @@ export default function JobClient({ initialJobs }: JobClientProps) {
             totalPages={totalPages}
             totalItems={totalItems}
             pageSize={pageSize}
+            pageSizeOptions={[12, 24, 48, 96]}
+            itemLabel="jobs"
             onPageChange={(p) => setCurrentPage(p)}
             onPageSizeChange={(sz) => {
               setPageSize(sz);

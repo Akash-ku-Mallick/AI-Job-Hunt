@@ -38,8 +38,13 @@ class IndeedProvider(BaseScraperProvider):
         
         keywords = urllib.parse.quote(role)
         loc = urllib.parse.quote(location)
+        fromage = config.get("fromage", "1")
+        radius = config.get("radius", "50")
         
-        url = f"https://in.indeed.com/jobs?q={keywords}&l={loc}"
+        if config.get("customUrl"):
+            url = config.get("customUrl")
+        else:
+            url = f"https://in.indeed.com/jobs?q={keywords}&l={loc}&fromage={fromage}&radius={radius}&from=searchOnDesktopSerp"
         print(f"[Indeed Provider] Prepared search URL: {url}")
         
         browser_act_path = get_browser_act_path()

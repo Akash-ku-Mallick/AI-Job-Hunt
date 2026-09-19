@@ -76,8 +76,11 @@ class LinkedInProvider(BaseScraperProvider):
             
         if config.get("customUrl"):
             raw_url = config.get("customUrl")
+            if "f_TPR=" not in raw_url:
+                sep = "&" if "?" in raw_url else "?"
+                raw_url += f"{sep}f_TPR=r86400"
         else:
-            raw_url = f"https://www.linkedin.com/jobs/search/?keywords={keywords}&location={loc}&f_WT={f_wt}"
+            raw_url = f"https://www.linkedin.com/jobs/search/?keywords={keywords}&location={loc}&f_WT={f_wt}&f_TPR=r86400"
             
         base_url = re.sub(r'[&?]start=\d+', '', raw_url)
         print(f"[LinkedIn Provider] Base Target URL: {base_url}")

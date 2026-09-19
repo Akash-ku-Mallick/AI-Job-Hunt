@@ -234,8 +234,10 @@ def scrape_indeed_jobs(config):
         
         keywords = urllib.parse.quote(role)
         loc = urllib.parse.quote(location)
+        fromage = config.get("fromage", "1")
+        radius = config.get("radius", "50")
         
-        url = f"https://in.indeed.com/jobs?q={keywords}&l={loc}"
+        url = f"https://in.indeed.com/jobs?q={keywords}&l={loc}&fromage={fromage}&radius={radius}&from=searchOnDesktopSerp"
         
         print(f"    -> Prepared Indeed Search URL: {url}")
         print("    -> Dispatching browser-act stealth-extract for Indeed...")

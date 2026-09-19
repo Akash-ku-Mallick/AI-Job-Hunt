@@ -173,9 +173,12 @@ def main():
         
     if config.get("customUrl"):
         raw_url = config.get("customUrl")
+        if "f_TPR=" not in raw_url:
+            sep = "&" if "?" in raw_url else "?"
+            raw_url += f"{sep}f_TPR=r86400"
         print("Using Custom Search URL from configuration.")
     else:
-        raw_url = f"https://www.linkedin.com/jobs/search/?keywords={keywords}&location={loc}&f_WT={f_wt}"
+        raw_url = f"https://www.linkedin.com/jobs/search/?keywords={keywords}&location={loc}&f_WT={f_wt}&f_TPR=r86400"
     
     # Strip any existing start parameter to manage pagination explicitly
     base_url = re.sub(r'[&?]start=\d+', '', raw_url)
