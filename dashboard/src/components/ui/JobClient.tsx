@@ -149,7 +149,7 @@ export interface Job {
 }
 
 interface JobClientProps {
-  initialJobs: Job[];
+  initialJobs?: Job[];
 }
 
 const DELETION_REASONS = [
@@ -161,7 +161,41 @@ const DELETION_REASONS = [
   { id: "general_dislike", label: "Not Interested", icon: "👎", desc: "General mismatch / not a fit" },
 ];
 
-export default function JobClient({ initialJobs }: JobClientProps) {
+const RED_PALETTE = [
+  "#641220", "#6e1423", "#85182a", "#a11d33", "#a71e34", 
+  "#b21e35", "#bd1f36", "#c71f37", "#da1e37", "#e01e37"
+];
+
+const ORANGE_PALETTE = [
+  "#ff4800", "#ff5400", "#ff6000", "#ff6d00", "#ff7900", 
+  "#ff8500", "#ff9100", "#ff9e00", "#ffaa00", "#ffb600"
+];
+
+const GREEN_PALETTE = [
+  "#143601", "#1a4301", "#245501", "#538d22", "#73a942", "#aad576"
+];
+
+export function getScoreColor(score: number): string {
+  const clamped = Math.max(0, Math.min(100, Math.round(score)));
+
+  // Lowest (0 - 49%): Red Palette (10 shades from dark maroon to crimson)
+  if (clamped < 50) {
+    const idx = Math.min(RED_PALETTE.length - 1, Math.max(0, Math.floor((clamped / 50) * RED_PALETTE.length)));
+    return RED_PALETTE[idx];
+  }
+
+  // Mid (50 - 74%): Orange Palette (10 shades from deep orange to amber)
+  if (clamped < 75) {
+    const idx = Math.min(ORANGE_PALETTE.length - 1, Math.max(0, Math.floor(((clamped - 50) / 25) * ORANGE_PALETTE.length)));
+    return ORANGE_PALETTE[idx];
+  }
+
+  // Highest (75 - 100%): Green Palette (6 shades from deep green to bright lime)
+  const idx = Math.min(GREEN_PALETTE.length - 1, Math.max(0, Math.floor(((clamped - 75) / 26) * GREEN_PALETTE.length)));
+  return GREEN_PALETTE[idx];
+}
+
+export default function JobClient({ initialJobs = [] }: JobClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const pathname = usePathname();
@@ -237,14 +271,14 @@ export default function JobClient({ initialJobs }: JobClientProps) {
     deleted: viewMode === "deleted" ? true : undefined,
   };
 
-  const { data: jobsResponse, refetch: refetchJobs, isFetching } = useGetJobsQuery(queryParams);
+  const { data: jobsResponse, refetch: refetchJobs, isFetching, isLoading } = useGetJobsQuery(queryParams);
 
   const [jobs, setJobs] = useState<Job[]>(initialJobs);
 
   useEffect(() => {
     if (jobsResponse?.jobs && Array.isArray(jobsResponse.jobs)) {
       setJobs(jobsResponse.jobs);
-    } else if (initialJobs && !jobsResponse) {
+    } else if (initialJobs.length > 0 && !jobsResponse) {
       setJobs(initialJobs);
     }
   }, [jobsResponse, initialJobs]);
@@ -592,7 +626,23 @@ export default function JobClient({ initialJobs }: JobClientProps) {
       </div>
 
       {/* Main Jobs Listing Grid */}
-      {displayJobs.length === 0 ? (
+      {isLoading && jobs.length === 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="bg-slate-900/60 border border-slate-800/80 rounded-3xl p-5 space-y-4 animate-pulse">
+              <div className="flex justify-between items-center">
+                <div className="h-4 w-16 bg-slate-800 rounded-full" />
+                <div className="h-4 w-20 bg-slate-800 rounded-full" />
+              </div>
+              <div className="space-y-2">
+                <div className="h-5 w-3/4 bg-slate-800 rounded-lg" />
+                <div className="h-4 w-1/2 bg-slate-800 rounded-lg" />
+              </div>
+              <div className="h-10 bg-slate-800/60 rounded-xl" />
+            </div>
+          ))}
+        </div>
+      ) : displayJobs.length === 0 ? (
         <div className="bg-slate-900/40 border border-slate-800/60 rounded-3xl p-12 text-center space-y-4">
           <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 text-indigo-400 flex items-center justify-center mx-auto">
             {viewMode === "active" ? <Briefcase size={24} /> : <Archive size={24} />}
@@ -659,12 +709,20 @@ export default function JobClient({ initialJobs }: JobClientProps) {
                         <Sparkles size={12} className="text-amber-400" />
                         AI Fit Match
                       </span>
-                      <span className="font-mono font-bold text-emerald-400">{score}%</span>
+                      <span 
+                        className="font-mono font-bold"
+                        style={{ color: getScoreColor(score) }}
+                      >
+                        {score}%
+                      </span>
                     </div>
                     <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
                       <div 
-                        className="bg-gradient-to-r from-indigo-500 via-amber-400 to-emerald-400 h-full rounded-full transition-all"
-                        style={{ width: `${Math.min(100, Math.max(10, score))}%` }}
+                        className="h-full rounded-full transition-all"
+                        style={{ 
+                          width: `${Math.min(100, Math.max(10, score))}%`,
+                          backgroundColor: getScoreColor(score)
+                        }}
                       />
                     </div>
                   </div>
@@ -786,7 +844,12 @@ export default function JobClient({ initialJobs }: JobClientProps) {
                   <Sparkles size={14} className="text-amber-400" />
                   AI Evaluation Match Score
                 </span>
-                <span className="font-mono text-emerald-400 text-sm">{selectedJob.Score || 0}%</span>
+                <span 
+                  className="font-mono font-bold text-sm"
+                  style={{ color: getScoreColor(selectedJob.Score || 0) }}
+                >
+                  {selectedJob.Score || 0}%
+                </span>
               </div>
               {selectedJob.reasoning && (
                 <p className="text-xs text-slate-400 leading-relaxed font-sans bg-slate-900/60 p-3 rounded-xl border border-slate-800">
