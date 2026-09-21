@@ -1,23 +1,39 @@
 import fs from 'fs';
 import path from 'path';
 import { Suspense } from 'react';
+import { cookies } from 'next/headers';
+import { ObjectId } from 'mongodb';
+import { verifyAccessToken } from '@/app/lib/auth';
 import JobClient, { Job } from '@/components/ui/JobClient';
 import PipelineRunner from '@/components/ui/PipelineRunner';
 import CustomSearchBar from '@/components/ui/CustomSearchBar';
 import OffersTracker from '@/components/ui/OffersTracker';
+import DashboardStats from '@/components/ui/DashboardStats';
 import { getDb } from '@/app/lib/db';
-import { Sparkles, Briefcase, FileText, Send, Clock, UserCheck, CheckCircle2, Zap } from 'lucide-react';
+import { Sparkles, Briefcase } from 'lucide-react';
+
+export const dynamic = 'force-dynamic';
 
 export default async function Home() {
   let rawJobs: any[] = [];
-  let offersCount = 0;
 
-  // 1. Try querying MongoDB first
+  // 1. Try querying MongoDB first with user authentication & soft delete filtering
   try {
+    const cookieStore = await cookies();
+    const token = cookieStore.get('access_token')?.value;
+    const authUser = token ? verifyAccessToken(token) : null;
+
     const db = await getDb();
     if (db) {
+      const activeQuery: any = {
+        isDeleted: { $ne: true }
+      };
+      if (authUser?.userId && ObjectId.isValid(authUser.userId)) {
+        activeQuery.userId = new ObjectId(authUser.userId);
+      }
+
       const dbJobs = await db.collection('jobs')
-        .find({})
+        .find(activeQuery)
         .sort({ updated_at: -1, _id: -1 })
         .toArray();
       
@@ -27,8 +43,6 @@ export default async function Home() {
           _id: doc._id.toString()
         }));
       }
-
-      offersCount = await db.collection('received_emails').countDocuments({ "classification.intent": "OFFER" });
     }
   } catch (dbErr) {
     console.warn("Could not load jobs directly from MongoDB in Server Component:", dbErr);
@@ -41,7 +55,8 @@ export default async function Home() {
       try {
         const data = fs.readFileSync(jobsPath, 'utf-8');
         if (data.trim()) {
-          rawJobs = JSON.parse(data);
+          const allFileJobs = JSON.parse(data);
+          rawJobs = allFileJobs.filter((j: any) => !j.isDeleted);
         }
       } catch (err) {
         console.error("Error reading jobs json:", err);
@@ -83,11 +98,6 @@ export default async function Home() {
     };
   });
 
-  const totalJobs = jobList.length;
-  const autoAppliedJobs = jobList.filter(j => j.autoApplied || j.Status?.toLowerCase().includes("auto-applied")).length;
-  const outreachSentJobs = jobList.filter(j => j.Status?.toLowerCase().includes("outreach sent") || (j.sent_emails && j.sent_emails.length > 0)).length;
-  const filteredReadyJobs = jobList.filter(j => !j.autoApplied && !j.Status?.toLowerCase().includes("outreach sent")).length;
-
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100 p-4 sm:p-6 lg:p-8 font-sans antialiased">
       <div className="max-w-7xl mx-auto space-y-6">
@@ -112,52 +122,8 @@ export default async function Home() {
           </div>
         </div>
 
-        {/* Summary Stat Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-emerald-500/40 transition-all group">
-            <div>
-              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider text-emerald-400">Offers Received</p>
-              <h3 className="text-2xl font-black text-emerald-400 mt-0.5">{offersCount}</h3>
-              <p className="text-[10px] text-slate-500 mt-0.5">Formal Job Contracts</p>
-            </div>
-            <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <CheckCircle2 size={20} />
-            </div>
-          </div>
-
-          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-indigo-500/40 transition-all group">
-            <div>
-              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Filtered JDs</p>
-              <h3 className="text-2xl font-black text-white mt-0.5">{totalJobs}</h3>
-              <p className="text-[10px] text-slate-500 mt-0.5">Qualified Database Records</p>
-            </div>
-            <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Briefcase size={20} />
-            </div>
-          </div>
-
-          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-emerald-500/40 transition-all group">
-            <div>
-              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Auto-Applied</p>
-              <h3 className="text-2xl font-black text-emerald-300 mt-0.5">{autoAppliedJobs}</h3>
-              <p className="text-[10px] text-slate-500 mt-0.5">Dispatched in Background</p>
-            </div>
-            <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Zap size={20} />
-            </div>
-          </div>
-
-          <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-amber-500/40 transition-all group">
-            <div>
-              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Ready for Review</p>
-              <h3 className="text-2xl font-black text-amber-400 mt-0.5">{filteredReadyJobs}</h3>
-              <p className="text-[10px] text-slate-500 mt-0.5">Awaiting JD Parser Action</p>
-            </div>
-            <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Clock size={20} />
-            </div>
-          </div>
-        </div>
+        {/* Summary Stat Cards - Powered by GET /api/jobs/stats via RTK Query */}
+        <DashboardStats />
 
         {/* Custom Search Bar */}
         <CustomSearchBar />

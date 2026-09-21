@@ -58,6 +58,19 @@ export interface GetJobsParams {
   subReason?: string;
 }
 
+export interface JobStatsResponse {
+  success: boolean;
+  stats: {
+    offersCount: number;
+    totalJobs: number;
+    autoAppliedJobs: number;
+    outreachSentJobs: number;
+    filteredReadyJobs: number;
+    archivedCount: number;
+  };
+  source?: string;
+}
+
 export interface JobsResponse {
   jobs: JobItem[];
   total: number;
@@ -91,6 +104,11 @@ export const jobsApi = baseApi.injectEndpoints({
               { type: 'Jobs', id: 'LIST' },
             ]
           : [{ type: 'Jobs', id: 'LIST' }],
+    }),
+
+    getJobStats: builder.query<JobStatsResponse, void>({
+      query: () => '/jobs/stats',
+      providesTags: [{ type: 'Jobs', id: 'STATS' }],
     }),
 
     getDeletedJobs: builder.query<JobsResponse, GetJobsParams | void>({
@@ -144,7 +162,7 @@ export const jobsApi = baseApi.injectEndpoints({
           patchResult.undo();
         }
       },
-      invalidatesTags: [{ type: 'Jobs', id: 'LIST' }, 'Activities'],
+      invalidatesTags: [{ type: 'Jobs', id: 'LIST' }, { type: 'Jobs', id: 'STATS' }, 'Activities'],
     }),
 
     restoreJob: builder.mutation<
@@ -161,7 +179,7 @@ export const jobsApi = baseApi.injectEndpoints({
           method: 'PATCH',
         };
       },
-      invalidatesTags: [{ type: 'Jobs', id: 'LIST' }, 'Activities'],
+      invalidatesTags: [{ type: 'Jobs', id: 'LIST' }, { type: 'Jobs', id: 'STATS' }, 'Activities'],
     }),
 
     rerunJob: builder.mutation<
@@ -173,7 +191,7 @@ export const jobsApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: [{ type: 'Jobs', id: 'LIST' }, 'Activities'],
+      invalidatesTags: [{ type: 'Jobs', id: 'LIST' }, { type: 'Jobs', id: 'STATS' }, 'Activities'],
     }),
 
     updateJobs: builder.mutation<{ success: boolean; message?: string }, any[]>({
@@ -182,13 +200,14 @@ export const jobsApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: [{ type: 'Jobs', id: 'LIST' }, 'Activities'],
+      invalidatesTags: [{ type: 'Jobs', id: 'LIST' }, { type: 'Jobs', id: 'STATS' }, 'Activities'],
     }),
   }),
 });
 
 export const {
   useGetJobsQuery,
+  useGetJobStatsQuery,
   useGetDeletedJobsQuery,
   useDeleteJobMutation,
   useRestoreJobMutation,
