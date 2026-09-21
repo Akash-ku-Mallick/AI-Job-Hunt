@@ -20,13 +20,14 @@ export async function POST(request: Request) {
     }
 
     const args = [scriptPath];
-    if (url) {
-      args.push('--url', url);
-    } else if (text) {
+    if (text) {
       args.push('--text', text);
-    } else if (referenceUrl) {
-      args.push('--url', referenceUrl);
-    } else {
+    }
+    const targetUrl = url || referenceUrl;
+    if (targetUrl) {
+      args.push('--url', targetUrl);
+    }
+    if (!text && !targetUrl) {
       return new Response(JSON.stringify({ error: 'url, referenceUrl, or text is required.' }), { status: 400 });
     }
 

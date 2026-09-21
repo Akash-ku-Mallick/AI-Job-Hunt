@@ -16,10 +16,14 @@ export default function JDAutomationAnalyzePage() {
   const [selectedContact, setSelectedContact] = useState<HRContact | null>(null);
   const [analyzeJd] = useAnalyzeJdMutation();
 
-  // Check if a job was loaded for follow-up from the History tab via sessionStorage
+  // Check if a job was loaded for follow-up from the History tab or forwarded from Scraped Jobs via sessionStorage
   useEffect(() => {
     try {
       const storedFollowUp = sessionStorage.getItem("followUpJob");
+      const shouldAutoAnalyze = sessionStorage.getItem("autoAnalyzeOnLoad") === "true";
+      const storedText = sessionStorage.getItem("initialJdText") || "";
+      const storedUrl = sessionStorage.getItem("initialJdUrl") || "";
+
       if (storedFollowUp) {
         const parseResp: ParseResponse = JSON.parse(storedFollowUp);
         setResult(parseResp);
@@ -36,6 +40,11 @@ export default function JDAutomationAnalyzePage() {
         }
 
         sessionStorage.removeItem("followUpJob");
+      }
+
+      if (shouldAutoAnalyze && (storedText || storedUrl)) {
+        sessionStorage.removeItem("autoAnalyzeOnLoad");
+        handleAnalyze({ text: storedText || undefined, url: storedUrl || undefined });
       }
     } catch (e) {
       console.error("Error reading followUpJob from sessionStorage:", e);

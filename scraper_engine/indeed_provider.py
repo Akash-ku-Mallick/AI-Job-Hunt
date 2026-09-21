@@ -59,14 +59,21 @@ class IndeedProvider(BaseScraperProvider):
             return []
             
         soup = BeautifulSoup(html_content, 'html.parser')
-        job_cards = soup.find_all('div', class_=re.compile(r'job_seen_beacon|tapItem'))
+        # Avoid nested duplicate matches: check job_seen_beacon first, then fallback
+        job_cards = soup.find_all('div', class_=re.compile(r'job_seen_beacon'))
+        if not job_cards:
+            job_cards = soup.find_all('div', class_=re.compile(r'tapItem'))
         if not job_cards:
             job_cards = soup.find_all('td', class_=re.compile(r'resultContent'))
             
         print(f"[Indeed Provider] Found {len(job_cards)} job cards. Parsing up to {max_jobs}...")
         
         scraped_jobs = []
-        for card in job_cards[:max_jobs]:
+        seen_keys = set()
+
+        for card in job_cards:
+            if len(scraped_jobs) >= max_jobs:
+                break
             try:
                 title_elem = card.find(['h2', 'span'], class_=re.compile(r'jobTitle')) or card.find('a', class_=re.compile(r'jcs-JobTitle'))
                 company_elem = card.find('span', class_=re.compile(r'companyName')) or card.find('span', {'data-testid': 'company-name'})
@@ -85,6 +92,17 @@ class IndeedProvider(BaseScraperProvider):
                     href = link_elem['href']
                     ref_url = ("https://in.indeed.com" + href) if href.startswith('/') else href
                     
+                job_id = f"indeed_{len(scraped_jobs)+1}"
+                m = re.search(r'jk=([a-zA-Z0-9]+)', ref_url)
+                if m:
+                    job_id = m.group(1)
+                
+                # Deduplication key to prevent duplicate cards on the same page
+                dedup_key = job_id if not job_id.startswith("indeed_") else f"{title.lower()}_{company.lower()}"
+                if dedup_key in seen_keys:
+                    continue
+                seen_keys.add(dedup_key)
+
                 # Salary info if present
                 salary_elem = card.find(class_=re.compile(r'salary-snippet|attribute_snippet'))
                 salary_text = salary_elem.get_text(strip=True) if salary_elem else ""
@@ -92,11 +110,6 @@ class IndeedProvider(BaseScraperProvider):
                 # Date posted
                 date_elem = card.find(class_=re.compile(r'date|myJobsState'))
                 date_posted = date_elem.get_text(strip=True) if date_elem else datetime.utcnow().strftime('%Y-%m-%d')
-                
-                job_id = f"indeed_{len(scraped_jobs)+1}"
-                m = re.search(r'jk=([a-zA-Z0-9]+)', ref_url)
-                if m:
-                    job_id = m.group(1)
                     
                 desc = f"Indeed Job: {title} at {company}. Location: {job_loc}."
                 if salary_text:

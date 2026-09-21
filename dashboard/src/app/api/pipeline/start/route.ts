@@ -29,16 +29,30 @@ export async function POST(request: Request) {
     let sources: string[] = ['linkedin']; // default
     try {
       const body = await request.json();
-      autoApply = body.autoApply === true;
-      clearData = body.clearData === true;
-      if (typeof body.workers === 'number' && body.workers > 0) {
+      const cfg = (body && typeof body === 'object' && body.config) ? body.config : (body || {});
+      autoApply = cfg.autoApply === true || body?.autoApply === true;
+      clearData = cfg.clearData === true || body?.clearData === true;
+      if (typeof cfg.workers === 'number' && cfg.workers > 0) {
+        workers = cfg.workers;
+      } else if (typeof body?.workers === 'number' && body.workers > 0) {
         workers = body.workers;
       }
-      if (Array.isArray(body.sources) && body.sources.length > 0) {
-        sources = body.sources;
+
+      const candidateSources = cfg.sources || body?.sources;
+      if (Array.isArray(candidateSources) && candidateSources.length > 0) {
+        sources = candidateSources
+          .map((s: any) => String(s).toLowerCase().trim())
+          .filter((s: string) => s === 'linkedin' || s === 'indeed');
       }
     } catch (e) {
       // ignore
+    }
+
+    if (!sources || sources.length === 0) {
+      return NextResponse.json(
+        { error: "Please select at least one valid source (LinkedIn or Indeed)." },
+        { status: 400 }
+      );
     }
 
     if (clearData) {
@@ -82,7 +96,7 @@ export async function POST(request: Request) {
     });
 
     const pid = pythonProcess.pid;
-    const initialStatus = { status: 'Running', pid, exitCode: null };
+    const initialStatus = { status: 'Running', pid, exitCode: null, sources };
     fs.writeFileSync(statusFile, JSON.stringify(initialStatus));
 
     // Create streams to log file
@@ -92,7 +106,7 @@ export async function POST(request: Request) {
     pythonProcess.stderr.pipe(logStream);
 
     pythonProcess.on('close', (code) => {
-      const finalStatus = { status: code === 0 ? 'Success' : 'Failed', pid, exitCode: code };
+      const finalStatus = { status: code === 0 ? 'Success' : 'Failed', pid, exitCode: code, sources };
       fs.writeFileSync(statusFile, JSON.stringify(finalStatus));
     });
 

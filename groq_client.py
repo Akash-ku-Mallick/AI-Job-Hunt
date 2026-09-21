@@ -150,7 +150,7 @@ def call_ai_chat(messages, format_json=True, temperature=0.0, timeout=15, fallba
     resp.raise_for_status()
     return resp.json().get("message", {}).get("content", "").strip()
 
-def get_match_score(cv_text, job_title, job_company, job_description, model=DEFAULT_MODEL, custom_instructions=""):
+def get_match_score(cv_text, job_title, job_company="", job_description="", model=DEFAULT_MODEL, custom_instructions="", **kwargs):
     """
     Calls Groq / Ollama API to evaluate the match quality between the CV and the job description.
     Returns a normalized dict guaranteed to contain:
@@ -160,6 +160,7 @@ def get_match_score(cv_text, job_title, job_company, job_description, model=DEFA
     - 'interview_prep_topics': list of strings (concise prep topics)
     - 'reasoning': str
     """
+    company_name = job_company or kwargs.get("company", "") or "Unknown Company"
     system_prompt = (
         "You are an expert technical recruiter analyzing job fits. "
         "Your task is to compare the candidate's CV with the job details and evaluate if they are a good match.\n\n"
@@ -179,7 +180,7 @@ def get_match_score(cv_text, job_title, job_company, job_description, model=DEFA
         f"Candidate CV:\n---\n{cv_text[:3500]}\n---\n\n"
         f"Job Details:\n"
         f"Title: {job_title}\n"
-        f"Company: {job_company}\n"
+        f"Company: {company_name}\n"
         f"Description:\n{job_description[:3000]}\n"
     )
 

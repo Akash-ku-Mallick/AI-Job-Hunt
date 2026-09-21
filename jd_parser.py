@@ -66,7 +66,7 @@ def get_candidate_cv():
             return extract_pdf_text(name)
     return ""
 
-def run_browser_cmd(args):
+def run_browser_cmd(args, timeout=12):
     # Retrieve browser-act path from authenticated_scraper if possible
     browser_act_path = "browser-act"
     try:
@@ -77,24 +77,27 @@ def run_browser_cmd(args):
     
     cmd = [browser_act_path] + args
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", timeout=timeout)
         return result
+    except subprocess.TimeoutExpired:
+        print(f"[Warning] browser command timed out after {timeout}s: {' '.join(args)}", file=sys.stderr)
+        return subprocess.CompletedProcess(args=cmd, returncode=1, stdout="", stderr="TimeoutExpired")
     except Exception as e:
         # Fallback to direct path or simple call
         try:
-            result = subprocess.run(["browser-act"] + args, capture_output=True, text=True, encoding="utf-8")
+            result = subprocess.run(["browser-act"] + args, capture_output=True, text=True, encoding="utf-8", timeout=timeout)
             return result
         except Exception:
             return subprocess.CompletedProcess(args=cmd, returncode=1, stdout="", stderr=str(e))
 
 def get_or_create_browser():
-    res = run_browser_cmd(["browser", "list"])
+    res = run_browser_cmd(["browser", "list"], timeout=6)
     if res.stdout:
         match = re.search(r'id=([a-zA-Z0-9_]+)', res.stdout)
         if match:
             return match.group(1)
             
-    res = run_browser_cmd(["browser", "create", "--type", "chrome-direct", "--name", "jd-automation-browser", "--desc", "Browser profile for JD automation"])
+    res = run_browser_cmd(["browser", "create", "--type", "chrome-direct", "--name", "jd-automation-browser", "--desc", "Browser profile for JD automation"], timeout=10)
     if res.stdout:
         match = re.search(r'id=([a-zA-Z0-9_]+)', res.stdout)
         if match:
@@ -104,21 +107,21 @@ def get_or_create_browser():
 
 def scrape_url(url):
     """Scrapes a URL using browser-act stealth-extract, with requests fallback and headed browser fallback."""
-    # 1. Try browser-act stealth-extract first
+    # 1. Try browser-act stealth-extract first with strict timeout
     try:
-        res = run_browser_cmd(["stealth-extract", url, "--content-type", "text"])
+        res = run_browser_cmd(["stealth-extract", url, "--content-type", "text"], timeout=10)
         if res.returncode == 0 and res.stdout and len(res.stdout.strip()) > 150:
             return res.stdout.strip()
     except Exception:
         pass
     
-    # 2. Fallback to requests and BeautifulSoup
+    # 2. Fallback to requests and BeautifulSoup with strict timeout
     fallback_err = ""
     try:
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         }
-        resp = requests.get(url, headers=headers, timeout=12)
+        resp = requests.get(url, headers=headers, timeout=8)
         resp.raise_for_status()
         soup = BeautifulSoup(resp.text, 'html.parser')
         
@@ -141,15 +144,15 @@ def scrape_url(url):
         browser_id = get_or_create_browser()
         if browser_id:
             session_id = "jd-scraper-session"
-            run_browser_cmd(["browser", "open", browser_id, url, "--session", session_id, "--headed"])
+            run_browser_cmd(["browser", "open", browser_id, url, "--session", session_id, "--headed"], timeout=10)
             import time
-            time.sleep(6) # Wait for page load and any automatic Turnstile pass
+            time.sleep(3) # Short wait for page load
             
             # Fetch page markdown
-            res = run_browser_cmd(["--session", session_id, "get", "markdown"])
+            res = run_browser_cmd(["--session", session_id, "get", "markdown"], timeout=8)
             
             # Close the session to release the CDP lock
-            run_browser_cmd(["session", "close", session_id])
+            run_browser_cmd(["session", "close", session_id], timeout=4)
             
             if res.returncode == 0 and res.stdout and len(res.stdout.strip()) > 150:
                 return res.stdout.strip()
@@ -210,6 +213,21 @@ def extract_email_with_regex(text):
     for m in matches:
         clean = m.strip(".,;:").lower()
         if not any(clean.endswith(ext) for ext in [".png", ".jpg", ".jpeg", ".svg", ".gif", ".webp"]):
+            return clean
+    return ""
+
+def extract_url_with_regex(text):
+    """Extracts candidate job posting URL from raw text if present."""
+    if not text:
+        return ""
+    patterns = [
+        r'https?://[^\s<>"]+(?:linkedin\.com/jobs/view/\d+|indeed\.com/viewjob[^\s<>"]+|glassdoor\.com[^\s<>"]+|lever\.co/[^\s<>"]+|greenhouse\.io/[^\s<>"]+|workday\.com[^\s<>"]+|smartrecruiters\.com[^\s<>"]+)',
+        r'https?://[^\s<>"]+(?:jobs?|careers?|apply|postings?)[^\s<>"]*'
+    ]
+    for p in patterns:
+        m = re.search(p, text, re.IGNORECASE)
+        if m:
+            clean = m.group(0).rstrip('.,;:)">]')
             return clean
     return ""
 
@@ -452,12 +470,35 @@ def main():
     try:
         jd_text = ""
         ref_url = args.url or ""
+        db = get_db() if mongo_client else None
         
-        # Step 1: Scrape if URL is provided
-        if args.url:
-            jd_text = scrape_url(args.url)
-        else:
+        # Step 1: Resolve JD text. Prefer provided text, then cached DB record, then scrape
+        if args.text and len(args.text.strip()) > 30:
             jd_text = args.text
+        elif args.url and db is not None:
+            try:
+                cached_job = db["jobs"].find_one({
+                    "$or": [
+                        {"ReferenceURL": args.url},
+                        {"url": args.url}
+                    ]
+                })
+                if cached_job and cached_job.get("Description") and len(cached_job["Description"].strip()) > 30:
+                    jd_text = cached_job["Description"]
+                    print(f"Loaded JD description from database cache for {args.url}", file=sys.stderr)
+            except Exception:
+                pass
+
+        if not jd_text and args.url:
+            jd_text = scrape_url(args.url)
+        elif not jd_text:
+            jd_text = args.text or ""
+
+        # Auto-detect job link from text if ref_url wasn't passed explicitly
+        if not ref_url and jd_text:
+            found_url = extract_url_with_regex(jd_text)
+            if found_url:
+                ref_url = found_url
 
         if not jd_text or len(jd_text.strip()) < 20:
             print(json.dumps({"success": False, "error": "Job description content is too short or could not be retrieved."}))

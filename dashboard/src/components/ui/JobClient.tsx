@@ -21,11 +21,96 @@ import {
   Mail,
   X,
   ArrowUpDown,
-  Loader2
+  Loader2,
+  AlertTriangle
 } from "lucide-react";
 import toast from "react-hot-toast";
+import Select, { StylesConfig } from "react-select";
 import { Pagination } from "@/components/Pagination";
 import { useDeleteJobMutation, useGetJobsQuery } from "@/lib/store/api/jobsApi";
+
+interface SortOption {
+  value: string;
+  label: string;
+  sortBy: "score" | "date";
+  sortOrder: "desc" | "asc";
+}
+
+const sortOptions: SortOption[] = [
+  { value: "score-desc", label: "AI Fit Match: Highest First (100% → 0%)", sortBy: "score", sortOrder: "desc" },
+  { value: "score-asc", label: "AI Fit Match: Lowest First (0% → 100%)", sortBy: "score", sortOrder: "asc" },
+  { value: "date-desc", label: "Date: Newest First (New to Old)", sortBy: "date", sortOrder: "desc" },
+  { value: "date-asc", label: "Date: Oldest First (Old to New)", sortBy: "date", sortOrder: "asc" },
+];
+
+const customSortSelectStyles: StylesConfig<SortOption, false> = {
+  control: (base, state) => ({
+    ...base,
+    backgroundColor: "#020617",
+    borderColor: state.isFocused ? "#6366f1" : "#1e293b",
+    borderRadius: "0.75rem",
+    minHeight: "34px",
+    height: "34px",
+    boxShadow: state.isFocused ? "0 0 0 1px #6366f1" : "none",
+    fontSize: "0.75rem",
+    fontWeight: 600,
+    cursor: "pointer",
+    transition: "all 0.15s ease",
+    "&:hover": {
+      borderColor: state.isFocused ? "#6366f1" : "#334155",
+    },
+  }),
+  valueContainer: (base) => ({
+    ...base,
+    padding: "0 10px",
+  }),
+  singleValue: (base) => ({
+    ...base,
+    color: "#e2e8f0",
+  }),
+  menu: (base) => ({
+    ...base,
+    backgroundColor: "#0f172a",
+    border: "1px solid #1e293b",
+    borderRadius: "0.75rem",
+    boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.6), 0 8px 10px -6px rgba(0, 0, 0, 0.6)",
+    overflow: "hidden",
+    zIndex: 50,
+  }),
+  menuList: (base) => ({
+    ...base,
+    padding: "4px",
+  }),
+  option: (base, state) => ({
+    ...base,
+    backgroundColor: state.isSelected
+      ? "#4f46e5"
+      : state.isFocused
+      ? "#1e293b"
+      : "transparent",
+    color: state.isSelected ? "#ffffff" : "#cbd5e1",
+    fontSize: "0.75rem",
+    fontWeight: state.isSelected ? 600 : 500,
+    borderRadius: "0.5rem",
+    padding: "6px 10px",
+    cursor: "pointer",
+    "&:active": {
+      backgroundColor: "#4338ca",
+    },
+  }),
+  indicatorSeparator: () => ({
+    display: "none",
+  }),
+  dropdownIndicator: (base, state) => ({
+    ...base,
+    color: state.isFocused ? "#818cf8" : "#64748b",
+    padding: "4px 8px",
+    transition: "color 0.15s ease",
+    "&:hover": {
+      color: "#cbd5e1",
+    },
+  }),
+};
 
 export interface Job {
   _id?: string;
@@ -67,6 +152,8 @@ export default function JobClient({ initialJobs }: JobClientProps) {
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [sourceFilter, setSourceFilter] = useState("ALL");
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
+  const [jobToDelete, setJobToDelete] = useState<Job | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Sorting: 'score' | 'date' (New to Old / Old to New)
   const [sortBy, setSortBy] = useState<"score" | "date">("date");
@@ -82,6 +169,11 @@ export default function JobClient({ initialJobs }: JobClientProps) {
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(12);
+  const [isMounted, setIsMounted] = useState(false);
+
+  useEffect(() => {
+    setIsMounted(true);
+  }, []);
 
   // Search debounce
   useEffect(() => {
@@ -119,22 +211,29 @@ export default function JobClient({ initialJobs }: JobClientProps) {
     }
   }, [jobsResponse, initialJobs]);
 
-  const handleDeleteJob = async (job: Job, e: React.MouseEvent) => {
-    e.stopPropagation();
-    const jobId = job._id;
-    const refUrl = job.ReferenceURL || job.ReferenceUrl || job.url || "";
-    
-    if (!confirm(`Remove "${job.Title || job.title}" from your saved jobs?`)) return;
+  const openDeleteModal = (job: Job, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setJobToDelete(job);
+  };
 
+  const confirmDeleteJob = async () => {
+    if (!jobToDelete) return;
+    const jobId = jobToDelete._id;
+    const refUrl = jobToDelete.ReferenceURL || jobToDelete.ReferenceUrl || jobToDelete.url || "";
+
+    setIsDeleting(true);
     try {
       await deleteJob({ id: jobId, refUrl }).unwrap();
-      toast.success("Job removed.");
+      toast.success("Job removed from saved list.");
       setJobs(prev => prev.filter(j => (j._id && j._id !== jobId) || (j.ReferenceURL && j.ReferenceURL !== refUrl)));
-      if (selectedJob?._id === jobId || selectedJob?.ReferenceURL === refUrl) {
+      if (selectedJob?._id === jobId || (refUrl && (selectedJob?.ReferenceURL === refUrl || selectedJob?.url === refUrl))) {
         setSelectedJob(null);
       }
+      setJobToDelete(null);
     } catch (err: any) {
       toast.error(err?.data?.error || "Failed to delete job.");
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -170,6 +269,7 @@ export default function JobClient({ initialJobs }: JobClientProps) {
       sessionStorage.setItem("followUpJob", JSON.stringify(payload));
       sessionStorage.setItem("initialJdText", description);
       sessionStorage.setItem("initialJdUrl", refUrl);
+      sessionStorage.setItem("autoAnalyzeOnLoad", "true");
       toast.success(`Forwarding '${title}' to JD Parser & Outreach Suite...`);
       router.push("/jd-automation");
     } catch (err) {
@@ -295,21 +395,27 @@ export default function JobClient({ initialJobs }: JobClientProps) {
               <ArrowUpDown size={13} className="text-indigo-400" />
               Sort:
             </span>
-            <select
-              value={`${sortBy}-${sortOrder}`}
-              onChange={(e) => {
-                const [sb, so] = e.target.value.split("-") as ["score" | "date", "desc" | "asc"];
-                setSortBy(sb);
-                setSortOrder(so);
-                setCurrentPage(1);
-              }}
-              className="bg-slate-950 border border-slate-800 text-slate-200 font-semibold rounded-xl px-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500 cursor-pointer"
-            >
-              <option value="score-desc">AI Fit Match: Highest First (100% → 0%)</option>
-              <option value="score-asc">AI Fit Match: Lowest First (0% → 100%)</option>
-              <option value="date-desc">Date: Newest First (New to Old)</option>
-              <option value="date-asc">Date: Oldest First (Old to New)</option>
-            </select>
+            <div className="w-64 sm:w-72">
+              {isMounted ? (
+                <Select<SortOption, false>
+                  instanceId="job-sort-select"
+                  options={sortOptions}
+                  value={sortOptions.find(opt => opt.sortBy === sortBy && opt.sortOrder === sortOrder) || sortOptions[0]}
+                  onChange={(selected) => {
+                    if (!selected) return;
+                    setSortBy(selected.sortBy);
+                    setSortOrder(selected.sortOrder);
+                    setCurrentPage(1);
+                  }}
+                  styles={customSortSelectStyles}
+                  isSearchable={false}
+                />
+              ) : (
+                <div className="bg-slate-950 border border-slate-800 text-slate-200 font-semibold rounded-xl px-3 py-1.5 text-xs h-[34px] flex items-center">
+                  {sortOptions.find(opt => opt.sortBy === sortBy && opt.sortOrder === sortOrder)?.label || sortOptions[0].label}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Date Filter Controls */}
@@ -524,7 +630,7 @@ export default function JobClient({ initialJobs }: JobClientProps) {
 
                   <div className="flex items-center gap-1.5">
                     <button
-                      onClick={(e) => handleDeleteJob(job, e)}
+                      onClick={(e) => openDeleteModal(job, e)}
                       className="p-2 rounded-xl bg-slate-950 hover:bg-rose-950/80 text-slate-500 hover:text-rose-300 border border-slate-800 transition-colors"
                       title="Remove job"
                     >
@@ -623,17 +729,27 @@ export default function JobClient({ initialJobs }: JobClientProps) {
 
             {/* Footer Actions */}
             <div className="pt-3 border-t border-slate-800 flex items-center justify-between gap-3">
-              {(selectedJob.ReferenceURL || selectedJob.url) && (
-                <a
-                  href={selectedJob.ReferenceURL || selectedJob.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+              <div className="flex items-center gap-2">
+                {(selectedJob.ReferenceURL || selectedJob.url) && (
+                  <a
+                    href={selectedJob.ReferenceURL || selectedJob.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <ExternalLink size={13} />
+                    View Original Posting
+                  </a>
+                )}
+                <button
+                  onClick={() => openDeleteModal(selectedJob)}
+                  className="px-3.5 py-2 bg-slate-950 hover:bg-rose-950/70 border border-slate-800 hover:border-rose-900/50 text-slate-400 hover:text-rose-300 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                  title="Remove saved job"
                 >
-                  <ExternalLink size={13} />
-                  View Original Posting
-                </a>
-              )}
+                  <Trash2 size={13} />
+                  Remove
+                </button>
+              </div>
 
               <button
                 onClick={() => {
@@ -649,6 +765,91 @@ export default function JobClient({ initialJobs }: JobClientProps) {
               </button>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {jobToDelete && (
+        <div 
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"
+          onClick={() => {
+            if (!isDeleting) setJobToDelete(null);
+          }}
+        >
+          <div 
+            className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-5 text-left relative"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-4">
+              <div className="w-11 h-11 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
+                <AlertTriangle size={22} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-base font-bold text-slate-100 leading-snug">
+                  Remove Saved Job?
+                </h3>
+                <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                  Are you sure you want to remove this job from your saved jobs? This action cannot be undone.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => setJobToDelete(null)}
+                className="text-slate-500 hover:text-slate-300 transition-colors p-1 rounded-lg"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Target Job Info Card */}
+            <div className="bg-slate-950/80 border border-slate-800/80 rounded-xl p-3.5 space-y-1.5">
+              <div className="text-sm font-semibold text-slate-200 truncate">
+                {jobToDelete.Title || jobToDelete.title || "Untitled Position"}
+              </div>
+              <div className="flex items-center gap-2 text-xs text-slate-400 truncate">
+                <Building2 size={13} className="text-slate-500 shrink-0" />
+                <span className="truncate">{jobToDelete.Company || jobToDelete.company || "Unknown Company"}</span>
+                {(jobToDelete.Location || jobToDelete.location) && (
+                  <>
+                    <span className="text-slate-600">•</span>
+                    <MapPin size={13} className="text-slate-500 shrink-0" />
+                    <span className="truncate">{jobToDelete.Location || jobToDelete.location}</span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Actions */}
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => setJobToDelete(null)}
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={confirmDeleteJob}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all shadow-lg shadow-rose-600/20 disabled:opacity-50"
+              >
+                {isDeleting ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    Removing...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 size={14} />
+                    Remove Job
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -13,7 +13,10 @@ import {
   Sparkles,
   Info,
   ExternalLink,
-  Zap
+  Zap,
+  AlertCircle,
+  Copy,
+  Check
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
@@ -48,8 +51,24 @@ export default function PipelineRunner() {
   const isLoading = isStarting || isPausing || isResuming;
 
   const [autoApply, setAutoApply] = useState(false);
-  const [sources, setSources] = useState({ linkedin: true, indeed: false });
+  const [sources, setSources] = useState<{ linkedin: boolean; indeed: boolean }>({ 
+    linkedin: true, 
+    indeed: false 
+  });
+  const [copiedLogs, setCopiedLogs] = useState(false);
   const logContainerRef = useRef<HTMLDivElement>(null);
+
+  // Derived source combinations
+  const selectedSourcesCount = (sources.linkedin ? 1 : 0) + (sources.indeed ? 1 : 0);
+  const hasSelectedSources = selectedSourcesCount > 0;
+  const isOnlyLinkedIn = sources.linkedin && !sources.indeed;
+  const isOnlyIndeed = !sources.linkedin && sources.indeed;
+  const isBothSources = sources.linkedin && sources.indeed;
+
+  // Active running sources from backend status or current user selection
+  const runningSources = (pipelineData?.sources && pipelineData.sources.length > 0)
+    ? pipelineData.sources.map(s => s.toLowerCase())
+    : (['linkedin', 'indeed'] as const).filter(s => sources[s]);
 
   useEffect(() => {
     if (logContainerRef.current) {
@@ -57,16 +76,45 @@ export default function PipelineRunner() {
     }
   }, [logs, activeTab]);
 
+  const handleCopyLogs = async () => {
+    if (!logs) {
+      toast.error("No terminal logs to copy.");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(logs);
+      setCopiedLogs(true);
+      toast.success("Terminal logs copied to clipboard!");
+      setTimeout(() => setCopiedLogs(false), 2000);
+    } catch {
+      toast.error("Failed to copy logs to clipboard.");
+    }
+  };
+
   const handleStart = async (clearData: boolean = false) => {
     try {
-      const activeSources = Object.keys(sources).filter(s => sources[s as keyof typeof sources]);
+      const activeSources = (['linkedin', 'indeed'] as const).filter(s => sources[s]);
       if (activeSources.length === 0) {
         toast.error("Please select at least one source (LinkedIn or Indeed).");
         return;
       }
 
-      await startPipeline({ config: { autoApply, clearData, sources: activeSources } }).unwrap();
-      toast.success(autoApply ? "Pipeline started with Auto-Apply enabled!" : "Scraping & filtering pipeline started!");
+      await startPipeline({ 
+        autoApply, 
+        clearData, 
+        sources: activeSources, 
+        config: { autoApply, clearData, sources: activeSources } 
+      } as any).unwrap();
+
+      const sourceLabel = activeSources.length === 2 
+        ? "LinkedIn & Indeed" 
+        : activeSources[0] === "linkedin" ? "LinkedIn" : "Indeed";
+
+      toast.success(
+        autoApply 
+          ? `${sourceLabel} scraper started with Auto-Apply enabled!` 
+          : `${sourceLabel} scraper started!`
+      );
       refetchStatus();
       setActiveTab("console");
     } catch (error: any) {
@@ -94,6 +142,58 @@ export default function PipelineRunner() {
     }
   };
 
+  // Helper for Start / Restart button label based on selected sources
+  const getStartButtonLabel = () => {
+    if (!hasSelectedSources) {
+      return "Select a Source to Scrape";
+    }
+    const isRestart = status === "Failed";
+    const prefix = isRestart ? "Restart" : "Start";
+
+    if (isOnlyLinkedIn) {
+      return `${prefix} LinkedIn Scraper`;
+    }
+    if (isOnlyIndeed) {
+      return `${prefix} Indeed Scraper`;
+    }
+    return `${prefix} Scraper (All Sources)`;
+  };
+
+  const getStartButtonTooltip = () => {
+    if (!hasSelectedSources) {
+      return "Please select at least one source (LinkedIn or Indeed) to begin scraping.";
+    }
+    if (isOnlyLinkedIn) {
+      return "Scrapes and filters jobs exclusively from LinkedIn";
+    }
+    if (isOnlyIndeed) {
+      return "Scrapes and filters jobs exclusively from Indeed";
+    }
+    return "Scrapes and filters jobs from both LinkedIn and Indeed concurrently";
+  };
+
+  const getStartButtonClass = () => {
+    if (!hasSelectedSources) {
+      return "bg-slate-800/80 text-slate-500 border border-slate-700/60 cursor-not-allowed shadow-none";
+    }
+    if (isOnlyLinkedIn) {
+      return "bg-sky-600 hover:bg-sky-500 text-white shadow-lg shadow-sky-600/30 active:scale-95";
+    }
+    if (isOnlyIndeed) {
+      return "bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/30 active:scale-95";
+    }
+    return "bg-gradient-to-r from-indigo-600 via-sky-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white shadow-lg shadow-indigo-600/30 active:scale-95";
+  };
+
+  const getRunningStatusLabel = () => {
+    const isRunningOnlyLinkedIn = runningSources.includes("linkedin") && !runningSources.includes("indeed");
+    const isRunningOnlyIndeed = !runningSources.includes("linkedin") && runningSources.includes("indeed");
+
+    if (isRunningOnlyLinkedIn) return "Running LinkedIn Scraper...";
+    if (isRunningOnlyIndeed) return "Running Indeed Scraper...";
+    return "Running Scraper (LinkedIn + Indeed)...";
+  };
+
   return (
     <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl flex flex-col w-full space-y-5">
       {/* Header & Controls Bar */}
@@ -111,7 +211,11 @@ export default function PipelineRunner() {
             </div>
             <div className="flex items-center gap-2 mt-0.5">
               <span className="text-xs font-mono text-slate-400">Status:</span>
-              {status === "Running" && <span className="text-xs font-mono font-bold text-indigo-400 animate-pulse">Running Scraper...</span>}
+              {status === "Running" && (
+                <span className="text-xs font-mono font-bold text-indigo-400 animate-pulse flex items-center gap-1">
+                  {getRunningStatusLabel()}
+                </span>
+              )}
               {status === "Paused" && <span className="text-xs font-mono font-bold text-amber-400 animate-pulse">Paused</span>}
               {status === "Success" && <span className="text-xs font-mono font-bold text-emerald-400 flex items-center gap-1"><CheckCircle className="w-3.5 h-3.5" /> Ready</span>}
               {status === "Failed" && <span className="text-xs font-mono font-bold text-rose-400 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> Failed</span>}
@@ -145,28 +249,55 @@ export default function PipelineRunner() {
           </div>
           
           {/* Sources Checkboxes */}
-          <div className="flex items-center gap-3 bg-slate-950 px-3.5 py-1.5 rounded-full border border-slate-800 text-xs">
+          <div className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-xs transition-colors ${
+            !hasSelectedSources 
+              ? "bg-slate-950 border-amber-500/50 shadow-sm shadow-amber-500/10" 
+              : "bg-slate-950 border-slate-800"
+          }`}>
             <span className="text-[10px] uppercase font-bold text-slate-500 mr-0.5">Sources:</span>
-            <label className="flex items-center gap-1.5 cursor-pointer font-medium text-slate-300 hover:text-white transition-colors">
+            
+            <label 
+              title={status === "Running" ? "Cannot change sources while scraper is running" : "Toggle LinkedIn as scraper source"}
+              className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md cursor-pointer text-xs font-medium transition-all ${
+                sources.linkedin 
+                  ? "text-sky-300 bg-sky-950/50 border border-sky-800/60 font-semibold" 
+                  : "text-slate-400 hover:text-slate-200 border border-transparent"
+              } ${isLoading || status === "Running" ? "cursor-not-allowed opacity-60" : ""}`}
+            >
               <input 
                 type="checkbox" 
                 checked={sources.linkedin} 
                 onChange={(e) => setSources(prev => ({ ...prev, linkedin: e.target.checked }))}
-                className="w-3.5 h-3.5 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer bg-slate-900 border-slate-700"
-                disabled={isLoading}
+                className="w-3.5 h-3.5 rounded text-sky-600 focus:ring-sky-500 cursor-pointer bg-slate-900 border-slate-700"
+                disabled={isLoading || status === "Running"}
               />
               LinkedIn
             </label>
-            <label className="flex items-center gap-1.5 cursor-pointer font-medium text-slate-300 hover:text-white transition-colors">
+
+            <label 
+              title={status === "Running" ? "Cannot change sources while scraper is running" : "Toggle Indeed as scraper source"}
+              className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md cursor-pointer text-xs font-medium transition-all ${
+                sources.indeed 
+                  ? "text-blue-300 bg-blue-950/50 border border-blue-800/60 font-semibold" 
+                  : "text-slate-400 hover:text-slate-200 border border-transparent"
+              } ${isLoading || status === "Running" ? "cursor-not-allowed opacity-60" : ""}`}
+            >
               <input 
                 type="checkbox" 
                 checked={sources.indeed} 
                 onChange={(e) => setSources(prev => ({ ...prev, indeed: e.target.checked }))}
-                className="w-3.5 h-3.5 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer bg-slate-900 border-slate-700"
-                disabled={isLoading}
+                className="w-3.5 h-3.5 rounded text-blue-600 focus:ring-blue-500 cursor-pointer bg-slate-900 border-slate-700"
+                disabled={isLoading || status === "Running"}
               />
               Indeed
             </label>
+
+            {!hasSelectedSources && (
+              <span className="text-[10px] text-amber-400 font-semibold flex items-center gap-1 ml-1 animate-pulse" title="Please check at least one source">
+                <AlertCircle size={12} />
+                None selected
+              </span>
+            )}
           </div>
 
           {/* Action Trigger Buttons */}
@@ -186,14 +317,32 @@ export default function PipelineRunner() {
                 disabled={isLoading}
                 className="flex items-center gap-1.5 px-4 py-2 rounded-full font-semibold text-xs transition-all bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30 active:scale-95"
               >
-                <Play className="w-3.5 h-3.5" />
+                <Play className="w-3.5 h-3.5 fill-current" />
                 Resume
               </button>
               <button
-                onClick={() => handleStart(true)}
-                disabled={isLoading}
-                title="Clear Data & Restart Scraper"
-                className="p-2 rounded-full transition-all bg-rose-950/80 text-rose-300 border border-rose-800 hover:bg-rose-900 active:scale-90"
+                onClick={() => {
+                  if (!hasSelectedSources) {
+                    toast.error("Please select at least one source (LinkedIn or Indeed).");
+                    return;
+                  }
+                  handleStart(true);
+                }}
+                disabled={isLoading || !hasSelectedSources}
+                title={
+                  !hasSelectedSources 
+                    ? "Select a source to restart scraper" 
+                    : isOnlyLinkedIn 
+                    ? "Clear Data & Restart LinkedIn Scraper" 
+                    : isOnlyIndeed 
+                    ? "Clear Data & Restart Indeed Scraper" 
+                    : "Clear Data & Restart (All Sources)"
+                }
+                className={`p-2 rounded-full transition-all border ${
+                  hasSelectedSources 
+                    ? "bg-rose-950/80 text-rose-300 border-rose-800 hover:bg-rose-900 active:scale-90" 
+                    : "bg-slate-800/50 text-slate-600 border-slate-700/50 cursor-not-allowed opacity-50"
+                }`}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
@@ -201,12 +350,25 @@ export default function PipelineRunner() {
           ) : (
             <div className="flex items-center gap-2">
               <button
-                onClick={() => handleStart(false)}
-                disabled={isLoading}
-                className="flex items-center gap-1.5 px-5 py-2 rounded-full font-semibold text-xs transition-all bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/30 active:scale-95"
+                onClick={() => {
+                  if (!hasSelectedSources) {
+                    toast.error("Please select at least one source (LinkedIn or Indeed).");
+                    return;
+                  }
+                  handleStart(false);
+                }}
+                disabled={isLoading || !hasSelectedSources}
+                title={getStartButtonTooltip()}
+                className={`flex items-center gap-1.5 px-5 py-2 rounded-full font-semibold text-xs transition-all ${getStartButtonClass()}`}
               >
-                {status === "Failed" ? <RotateCcw className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                {status === "Failed" ? "Restart Scraper" : "Start Scraper"}
+                {!hasSelectedSources ? (
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
+                ) : status === "Failed" ? (
+                  <RotateCcw className="w-3.5 h-3.5" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                )}
+                {getStartButtonLabel()}
               </button>
             </div>
           )}
@@ -233,12 +395,15 @@ export default function PipelineRunner() {
             onClick={() => setActiveTab("linkedin")}
             className={`px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
               activeTab === "linkedin" 
-                ? "bg-indigo-600/20 text-indigo-400 border border-indigo-500/30" 
+                ? "bg-sky-600/20 text-sky-400 border border-sky-500/30" 
                 : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
             }`}
           >
             <Sliders size={14} />
             LinkedIn Rules
+            {sources.linkedin && (
+              <span className="w-1.5 h-1.5 rounded-full bg-sky-400" title="Active source" />
+            )}
           </button>
 
           <button
@@ -251,6 +416,9 @@ export default function PipelineRunner() {
           >
             <Sliders size={14} />
             Indeed Rules
+            {sources.indeed && (
+              <span className="w-1.5 h-1.5 rounded-full bg-blue-400" title="Active source" />
+            )}
           </button>
         </div>
 
@@ -263,16 +431,40 @@ export default function PipelineRunner() {
       {/* Tab 1: Terminal Code Console */}
       {activeTab === "console" && (
         <div className="space-y-3">
-          <div ref={logContainerRef} className="bg-slate-950 rounded-2xl p-4 overflow-x-auto overflow-y-auto font-mono text-xs text-emerald-400 h-[340px] border border-slate-800 shadow-inner relative w-full leading-relaxed">
-            {logs ? (
-              <pre className="whitespace-pre-wrap break-all">{logs}</pre>
-            ) : (
-              <div className="text-slate-500 italic py-16 text-center space-y-2">
-                <Terminal className="w-8 h-8 text-slate-600 mx-auto" />
-                <p>No active scraper logs. Click <span className="text-indigo-400 font-semibold">'Start Scraper'</span> to extract and filter jobs.</p>
-                <p className="text-[11px] text-slate-600">Tier 1 rules filter irrelevant JDs in milliseconds. Tier 2 scores fit in seconds.</p>
+          <div className="relative">
+            {logs && (
+              <div className="absolute top-3 right-3 z-10">
+                <button
+                  type="button"
+                  onClick={handleCopyLogs}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/95 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700 text-xs font-medium transition-all backdrop-blur-md shadow-lg shadow-slate-950/60 active:scale-95"
+                  title="Copy terminal logs to clipboard"
+                >
+                  {copiedLogs ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <span className="text-emerald-400 font-semibold">Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5 text-slate-400" />
+                      <span>Copy Logs</span>
+                    </>
+                  )}
+                </button>
               </div>
             )}
+            <div ref={logContainerRef} className="bg-slate-950 rounded-2xl p-4 pr-32 overflow-x-auto overflow-y-auto font-mono text-xs text-emerald-400 h-[340px] border border-slate-800 shadow-inner relative w-full leading-relaxed">
+              {logs ? (
+                <pre className="whitespace-pre-wrap break-all">{logs}</pre>
+              ) : (
+                <div className="text-slate-500 italic py-16 text-center space-y-2">
+                  <Terminal className="w-8 h-8 text-slate-600 mx-auto" />
+                  <p>No active scraper logs. Click <span className="text-indigo-400 font-semibold">'Start Scraper'</span> to extract and filter jobs.</p>
+                  <p className="text-[11px] text-slate-600">Tier 1 rules filter irrelevant JDs in milliseconds. Tier 2 scores fit in seconds.</p>
+                </div>
+              )}
+            </div>
           </div>
 
           {status === "Failed" && (

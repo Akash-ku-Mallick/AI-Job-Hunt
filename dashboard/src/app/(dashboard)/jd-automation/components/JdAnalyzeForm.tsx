@@ -17,6 +17,23 @@ export default function JdAnalyzeForm({ onAnalyze, loading }: JdAnalyzeFormProps
   const [progressStep, setProgressStep] = useState(0);
   const [progressMsg, setProgressMsg] = useState("");
 
+  useEffect(() => {
+    try {
+      const storedText = sessionStorage.getItem("initialJdText");
+      const storedUrl = sessionStorage.getItem("initialJdUrl");
+      if (storedText) {
+        setTextInput(storedText);
+        setInputType("text");
+      }
+      if (storedUrl) {
+        setUrlInput(storedUrl);
+        if (!storedText) {
+          setInputType("url");
+        }
+      }
+    } catch (e) {}
+  }, []);
+
   const steps = [
     "Scraping Job Description page content...",
     "Extracting structured details with Ollama (Llama 3.2)...",
@@ -50,13 +67,13 @@ export default function JdAnalyzeForm({ onAnalyze, loading }: JdAnalyzeFormProps
         toast.error("Please enter a valid JD URL");
         return;
       }
-      onAnalyze({ url: urlInput.trim() });
+      onAnalyze({ url: urlInput.trim(), text: textInput.trim() || undefined });
     } else {
       if (!textInput.trim()) {
         toast.error("Please paste the JD text content");
         return;
       }
-      onAnalyze({ text: textInput.trim() });
+      onAnalyze({ text: textInput.trim(), url: urlInput.trim() || undefined });
     }
   };
 

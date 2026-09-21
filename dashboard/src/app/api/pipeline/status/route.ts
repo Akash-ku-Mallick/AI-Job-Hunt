@@ -12,10 +12,14 @@ export async function GET() {
     let logs = '';
     let exitCode = null;
 
+    let sources: string[] = [];
     if (fs.existsSync(statusFile)) {
       const statusData = JSON.parse(fs.readFileSync(statusFile, 'utf8'));
       status = statusData.status;
       exitCode = statusData.exitCode;
+      if (Array.isArray(statusData.sources)) {
+        sources = statusData.sources;
+      }
       
       // If it's supposedly running, check if process actually exists
       if (status === 'Running') {
@@ -31,7 +35,7 @@ export async function GET() {
       logs = fs.readFileSync(logFile, 'utf8');
     }
 
-    return NextResponse.json({ status, logs, exitCode });
+    return NextResponse.json({ status, logs, exitCode, sources });
   } catch (error) {
     console.error("Error reading pipeline status:", error);
     return NextResponse.json({ error: "Failed to read pipeline status" }, { status: 500 });

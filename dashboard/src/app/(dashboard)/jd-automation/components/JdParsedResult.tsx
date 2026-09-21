@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { toast } from "react-hot-toast";
 import { 
   Building2, 
   MapPin, 
@@ -28,6 +29,8 @@ interface JdParsedResultProps {
 
 export default function JdParsedResult({ result }: JdParsedResultProps) {
   const [showSnippets, setShowSnippets] = useState(false);
+  const [editingUrl, setEditingUrl] = useState(false);
+  const [customUrl, setCustomUrl] = useState("");
 
   if (!result || !result.job) return null;
 
@@ -40,22 +43,109 @@ export default function JdParsedResult({ result }: JdParsedResultProps) {
   const companyResearch = result.companyResearch || job?.companyResearch;
   const companyDetail = result.companyDetail || job?.companyDetail;
 
+  const rawUrl = 
+    customUrl ||
+    job?.ReferenceURL || 
+    (job as any)?.url || 
+    (job as any)?.ReferenceUrl || 
+    result.companyResearch?.source_url || 
+    result.companyResearch?.sourceUrl ||
+    (result.companyResearch?.source_links && result.companyResearch.source_links[0]?.url) ||
+    (result.companyResearch?.sourceLinks && result.companyResearch.sourceLinks[0]?.url) ||
+    (typeof window !== "undefined" ? sessionStorage.getItem("initialJdUrl") : null);
+
+  const cleanUrl = rawUrl && typeof rawUrl === "string" && (rawUrl.startsWith("http") || rawUrl.includes(".")) && !rawUrl.includes("undefined")
+    ? (rawUrl.startsWith("http") ? rawUrl : `https://${rawUrl}`)
+    : null;
+
   return (
     <div className="space-y-8">
       {/* Job Details Card */}
       <div className="bg-slate-900/40 backdrop-blur-md border border-slate-800/85 rounded-2xl p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/20 text-amber-400 uppercase">
-            Parsed JD
-          </span>
-          <span className={`text-[10px] font-bold font-mono px-2.5 py-0.5 rounded-full border ${
-            job.Status === "Outreach Sent" || job.Status?.includes("Outreach Sent")
-              ? "bg-emerald-950/80 text-emerald-400 border-emerald-800/80"
-              : "bg-slate-950/80 text-slate-400 border-slate-800/80"
-          }`}>
-            {job.Status}
-          </span>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/20 text-amber-400 uppercase">
+              Parsed JD
+            </span>
+            <span className={`text-[10px] font-bold font-mono px-2.5 py-0.5 rounded-full border ${
+              job.Status === "Outreach Sent" || job.Status?.includes("Outreach Sent")
+                ? "bg-emerald-950/80 text-emerald-400 border-emerald-800/80"
+                : "bg-slate-950/80 text-slate-400 border-slate-800/80"
+            }`}>
+              {job.Status}
+            </span>
+          </div>
+
+          {/* Prominent Action to Open Original JD Page or Add Link */}
+          {cleanUrl ? (
+            <a
+              href={cleanUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 transition-all hover:scale-[1.02] active:scale-95 cursor-pointer"
+              title="Open original job posting in a new tab"
+            >
+              <ExternalLink size={13} />
+              Open Original JD Page
+            </a>
+          ) : (
+            <button
+              onClick={() => setEditingUrl(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-amber-300 text-xs font-semibold transition-all cursor-pointer"
+              title="Attach original JD URL"
+            >
+              <ExternalLink size={12} />
+              + Add JD Page Link
+            </button>
+          )}
         </div>
+
+        {/* Inline URL Input Form */}
+        {editingUrl && (
+          <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800 space-y-2 animate-in fade-in">
+            <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
+              <span>Original Job Posting URL</span>
+              <span className="text-[10px] text-slate-500">e.g. LinkedIn, Indeed, Greenhouse, Lever link</span>
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="url"
+                placeholder="https://www.linkedin.com/jobs/view/..."
+                value={customUrl}
+                onChange={(e) => setCustomUrl(e.target.value)}
+                className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (customUrl.trim()) {
+                    let formatted = customUrl.trim();
+                    if (!formatted.startsWith("http://") && !formatted.startsWith("https://")) {
+                      formatted = `https://${formatted}`;
+                    }
+                    setCustomUrl(formatted);
+                    if (job) job.ReferenceURL = formatted;
+                    try {
+                      sessionStorage.setItem("initialJdUrl", formatted);
+                    } catch (e) {}
+                    setEditingUrl(false);
+                    toast.success("Original JD link attached!");
+                  }
+                }}
+                className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs rounded-lg cursor-pointer transition-colors"
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingUrl(false)}
+                className="px-2 py-1.5 text-slate-400 hover:text-white text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
         
         <div>
           <h2 className="text-xl font-bold text-white tracking-tight">{job.Title}</h2>
@@ -88,17 +178,34 @@ export default function JdParsedResult({ result }: JdParsedResultProps) {
               </span>
             </div>
           )}
-          {job.ReferenceURL && job.ReferenceURL.startsWith("http") && (
-            <div className="flex items-center justify-between">
-              <span className="text-slate-500">Source Link:</span>
-              <a
-                href={job.ReferenceURL}
-                target="_blank"
-                rel="noreferrer"
-                className="text-amber-400 hover:text-amber-300 font-semibold flex items-center gap-1 hover:underline"
-              >
-                Open Source <ExternalLink size={12} />
-              </a>
+          {cleanUrl && (
+            <div className="flex items-center justify-between bg-slate-950/50 p-2.5 rounded-xl border border-slate-800/60">
+              <span className="text-slate-500 flex items-center gap-1">
+                <ExternalLink size={12} className="text-amber-500/70" />
+                Original Posting:
+              </span>
+              <div className="flex items-center gap-2">
+                <a
+                  href={cleanUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-amber-400 hover:text-amber-300 font-semibold flex items-center gap-1 hover:underline truncate max-w-[200px]"
+                >
+                  <span className="truncate">{cleanUrl.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]}</span>
+                  <ExternalLink size={12} />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomUrl(cleanUrl);
+                    setEditingUrl(true);
+                  }}
+                  className="text-[10px] text-slate-500 hover:text-slate-300 underline cursor-pointer"
+                  title="Change URL"
+                >
+                  Edit
+                </button>
+              </div>
             </div>
           )}
         </div>

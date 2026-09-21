@@ -20,11 +20,13 @@ export async function POST(request: Request) {
     }
 
     const args = [scriptPath];
+    if (text) {
+      args.push('--text', text);
+    }
     if (url) {
       args.push('--url', url);
-    } else if (text) {
-      args.push('--text', text);
-    } else {
+    }
+    if (!text && !url) {
       return NextResponse.json({ error: 'Either url or text is required.' }, { status: 400 });
     }
 

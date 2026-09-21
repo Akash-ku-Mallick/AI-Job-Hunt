@@ -5,8 +5,10 @@ export interface PipelineStatusResponse {
   status: string;
   progress?: number;
   message?: string;
-  logs?: string[];
+  logs?: string[] | string;
   activeStep?: string;
+  sources?: string[];
+  exitCode?: number | null;
 }
 
 export const pipelineApi = baseApi.injectEndpoints({
@@ -26,6 +28,7 @@ export const pipelineApi = baseApi.injectEndpoints({
               updateCachedData((draft) => {
                 if (data.status) draft.status = data.status;
                 if (data.logs !== undefined) draft.logs = data.logs;
+                if (data.sources) draft.sources = data.sources;
               });
             } catch (err) {
               console.error('Error parsing SSE pipeline event:', err);
@@ -42,8 +45,8 @@ export const pipelineApi = baseApi.injectEndpoints({
     }),
 
     startPipeline: builder.mutation<
-      { success: boolean; message: string },
-      { config?: any } | void
+      { success: boolean; message: string; pid?: number },
+      { config?: any; autoApply?: boolean; clearData?: boolean; sources?: string[]; workers?: number } | void
     >({
       query: (body) => ({
         url: '/pipeline/start',

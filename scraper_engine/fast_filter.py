@@ -115,7 +115,7 @@ def tier2_parallel_llm_filter(
             eval_res = get_match_score(
                 cv_text=cv_text,
                 job_title=title,
-                company=company,
+                job_company=company,
                 job_description=desc,
                 model=llm_model,
                 custom_instructions=custom_instructions

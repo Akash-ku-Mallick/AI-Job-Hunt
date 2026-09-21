@@ -267,14 +267,40 @@ export default function OutreachSuite({
     }
   };
 
+  const rawJdUrl = 
+    result.job?.ReferenceURL || 
+    (result.job as any)?.url || 
+    (result.job as any)?.ReferenceUrl || 
+    result.companyResearch?.source_url || 
+    result.companyResearch?.sourceUrl ||
+    (typeof window !== "undefined" ? sessionStorage.getItem("initialJdUrl") : null);
+
+  const originalJdUrl = rawJdUrl && typeof rawJdUrl === "string" && (rawJdUrl.startsWith("http") || rawJdUrl.includes(".")) && !rawJdUrl.includes("undefined")
+    ? (rawJdUrl.startsWith("http") ? rawJdUrl : `https://${rawJdUrl}`)
+    : null;
+
   return (
     <div className="space-y-8">
       {/* Recruiter Outreach Pipeline Selector */}
       <div className="bg-slate-900/40 backdrop-blur-md border border-slate-800/85 rounded-2xl p-6 space-y-4">
-        <h3 className="text-lg font-bold text-white flex items-center gap-1.5">
-          <Building2 className="text-amber-400" size={18} />
-          Recruiter Outreach Pipeline
-        </h3>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h3 className="text-lg font-bold text-white flex items-center gap-1.5">
+            <Building2 className="text-amber-400" size={18} />
+            Recruiter Outreach Pipeline
+          </h3>
+          {originalJdUrl && (
+            <a
+              href={originalJdUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-amber-300 text-xs font-semibold transition-all cursor-pointer shadow-sm"
+              title="Open original job posting in a new tab"
+            >
+              <ExternalLink size={12} className="text-amber-400" />
+              Original JD
+            </a>
+          )}
+        </div>
 
         <div className="space-y-3">
           {result.extractedEmail && (!result.matchedContacts || result.matchedContacts.length === 0) && (
