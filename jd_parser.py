@@ -106,7 +106,19 @@ def get_or_create_browser():
     return None
 
 def scrape_url(url):
-    """Scrapes a URL using browser-act stealth-extract, with requests fallback and headed browser fallback."""
+    """Scrapes a URL using fast API extractors, browser-act stealth-extract, requests fallback and headed browser fallback."""
+    # 0. Fast-path for Indeed job URLs (bypasses Cloudflare block in < 400ms)
+    if "indeed.com" in url:
+        m_jk = re.search(r'jk=([a-zA-Z0-9]+)', url)
+        if m_jk:
+            try:
+                from scraper_engine.indeed_provider import fetch_single_indeed_jd
+                full_jd = fetch_single_indeed_jd(m_jk.group(1))
+                if full_jd and len(full_jd.strip()) > 100:
+                    return full_jd.strip()
+            except Exception:
+                pass
+
     # 1. Try browser-act stealth-extract first with strict timeout
     try:
         res = run_browser_cmd(["stealth-extract", url, "--content-type", "text"], timeout=10)

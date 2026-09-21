@@ -227,146 +227,15 @@ def append_to_google_sheet(sheet_id=None, job_title="", company_name="", match_s
     return True
 
 def scrape_indeed_jobs(config):
-    import urllib.parse
     try:
-        role = config.get("role", "")
-        location = config.get("location", "")
-        
-        keywords = urllib.parse.quote(role)
-        loc = urllib.parse.quote(location)
-        fromage = config.get("fromage", "1")
-        radius = config.get("radius", "50")
-        
-        url = f"https://in.indeed.com/jobs?q={keywords}&l={loc}&fromage={fromage}&radius={radius}&from=searchOnDesktopSerp"
-        
-        print(f"    -> Prepared Indeed Search URL: {url}")
-        print("    -> Dispatching browser-act stealth-extract for Indeed...")
-        
-        browser_act_path = get_browser_act_path()
-        try:
-            result = subprocess.run(
-                [browser_act_path, "stealth-extract", url, "--content-type", "html"], 
-                capture_output=True, text=True, check=False, encoding="utf-8"
-            )
-            html_content = result.stdout
-            
-            # Simple CAPTCHA/Anti-bot detection
-            html_lower = html_content.lower()
-            if not html_content.strip() or "hcaptcha" in html_lower or "cloudflare" in html_lower or "verify you are human" in html_lower or "just a moment..." in html_lower:
-                print("    -> [ACTION REQUIRED] Anti-bot/CAPTCHA detected on Indeed.")
-                print(f"    -> To resolve manually, please open a new terminal and run:")
-                print(f"    -> {browser_act_path} browser open")
-                print("    -> Navigate to Indeed and solve the CAPTCHA, then click 'Resume Pipeline' on the dashboard.")
-                open(".pipeline_pause", "w").close()
-                while os.path.exists(".pipeline_pause"):
-                    time.sleep(2)
-                
-                print("    -> Retrying extraction...")
-                result = subprocess.run(
-                    [browser_act_path, "stealth-extract", url, "--content-type", "html"], 
-                    capture_output=True, text=True, check=False, encoding="utf-8"
-                )
-                html_content = result.stdout
-                
-        except Exception as exec_err:
-            print(f"    -> Indeed Scraping failed: {exec_err}")
-            return []
-            
-        try:
-            from bs4 import BeautifulSoup
-        except ImportError:
-            return []
-            
-        soup = BeautifulSoup(html_content, 'html.parser')
-        # Indeed frequently changes classes, but these are common
-        job_cards = soup.find_all('div', class_=re.compile(r'job_seen_beacon|tapItem'))
-        if not job_cards:
-            job_cards = soup.find_all('td', class_=re.compile(r'resultContent'))
-            
-        scraped_jobs = []
+        from scraper_engine.indeed_provider import IndeedProvider
+        provider = IndeedProvider()
         max_jobs = config.get("maxJobs", 15)
-        print(f"    -> Found {len(job_cards)} Indeed job cards. Parsing up to {max_jobs}...")
-        
-        blacklisted_set = set()
-        try:
-            from mongo_client import get_db, normalize_company_name
-            db = get_db()
-            if db is not None:
-                blacklisted_docs = db["blacklisted_companies"].find({}, {"normalized_company": 1})
-                blacklisted_set = {doc["normalized_company"] for doc in blacklisted_docs if "normalized_company" in doc}
-                print(f"    -> Loaded {len(blacklisted_set)} blacklisted companies from database.")
-        except Exception as e:
-            print(f"    -> Warning: Could not load blacklisted companies: {e}")
-
-        for card in job_cards[:max_jobs]:
-            try:
-                title_elem = card.find(['h2', 'span'], class_=re.compile(r'jobTitle'))
-                if not title_elem:
-                    # fallback
-                    title_elem = card.find('a', class_=re.compile(r'jcs-JobTitle'))
-                
-                company_elem = card.find('span', class_=re.compile(r'companyName'))
-                if not company_elem:
-                    company_elem = card.find('span', {'data-testid': 'company-name'})
-                    
-                location_elem = card.find('div', class_=re.compile(r'companyLocation'))
-                if not location_elem:
-                    location_elem = card.find('div', {'data-testid': 'text-location'})
-                    
-                link_elem = card.find('a') if card else None
-                if title_elem and title_elem.name == 'a':
-                    link_elem = title_elem
-                elif title_elem:
-                    a_tag = title_elem.find('a')
-                    if a_tag:
-                        link_elem = a_tag
-                
-                if not title_elem:
-                    continue
-                    
-                title = title_elem.text.strip()
-                company = company_elem.text.strip() if company_elem else "Unknown Company"
-                
-                # Check blacklist
-                norm_company = normalize_company_name(company)
-                if norm_company in blacklisted_set:
-                    print(f"    -> [Blacklisted] Skipping job '{title}' at blacklisted company '{company}'")
-                    continue
-                    
-                job_loc = location_elem.text.strip() if location_elem else location
-                
-                ref_url = url
-                if link_elem and 'href' in link_elem.attrs:
-                    href = link_elem['href']
-                    if href.startswith('/'):
-                        ref_url = "https://in.indeed.com" + href
-                    else:
-                        ref_url = href
-                        
-                desc = f"Scraped Indeed Job: {title} at {company}. View full details here: {ref_url}"
-                
-                folder_name = sanitize_folder_name(company, title)
-                if os.path.exists(os.path.join(os.getcwd(), "outputs", folder_name)):
-                    print(f"    -> [Skip] Job '{title}' at '{company}' already processed locally.")
-                    continue
-                
-                scraped_jobs.append({
-                    "Title": title,
-                    "Company": company,
-                    "Location": job_loc,
-                    "ContactEmail": "",
-                    "ReferenceURL": ref_url,
-                    "Description": desc
-                })
-            except Exception as e:
-                continue
-                
-        print(f"    -> Successfully extracted {len(scraped_jobs)} jobs from Indeed.")
-        return scraped_jobs
-        
+        return provider.scrape(config, max_jobs=max_jobs)
     except Exception as e:
         print(f"    -> Failed Indeed scrape: {e}")
         return []
+
 
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
