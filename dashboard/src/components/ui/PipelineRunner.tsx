@@ -28,8 +28,9 @@ import {
 import { useGetEmailConfigQuery } from "@/lib/store/api/emailConfigApi";
 import LinkedInConfigurator from "@/components/ui/LinkedInConfigurator";
 import IndeedConfigurator from "@/components/ui/IndeedConfigurator";
+import HiristConfigurator from "@/components/ui/HiristConfigurator";
 
-type ActiveTab = "console" | "linkedin" | "indeed";
+type ActiveTab = "console" | "linkedin" | "indeed" | "hirist";
 
 export default function PipelineRunner() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("console");
@@ -51,24 +52,25 @@ export default function PipelineRunner() {
   const isLoading = isStarting || isPausing || isResuming;
 
   const [autoApply, setAutoApply] = useState(false);
-  const [sources, setSources] = useState<{ linkedin: boolean; indeed: boolean }>({
+  const [sources, setSources] = useState<{ linkedin: boolean; indeed: boolean; hirist: boolean }>({
     linkedin: true,
-    indeed: false
+    indeed: false,
+    hirist: true
   });
   const [copiedLogs, setCopiedLogs] = useState(false);
   const logContainerRef = useRef<HTMLDivElement>(null);
 
   // Derived source combinations
-  const selectedSourcesCount = (sources.linkedin ? 1 : 0) + (sources.indeed ? 1 : 0);
+  const selectedSourcesCount = (sources.linkedin ? 1 : 0) + (sources.indeed ? 1 : 0) + (sources.hirist ? 1 : 0);
   const hasSelectedSources = selectedSourcesCount > 0;
-  const isOnlyLinkedIn = sources.linkedin && !sources.indeed;
-  const isOnlyIndeed = !sources.linkedin && sources.indeed;
-  const isBothSources = sources.linkedin && sources.indeed;
+  const isOnlyLinkedIn = sources.linkedin && !sources.indeed && !sources.hirist;
+  const isOnlyIndeed = !sources.linkedin && sources.indeed && !sources.hirist;
+  const isOnlyHirist = !sources.linkedin && !sources.indeed && sources.hirist;
 
   // Active running sources from backend status or current user selection
   const runningSources = (pipelineData?.sources && pipelineData.sources.length > 0)
     ? pipelineData.sources.map(s => s.toLowerCase())
-    : (['linkedin', 'indeed'] as const).filter(s => sources[s]);
+    : (['linkedin', 'indeed', 'hirist'] as const).filter(s => sources[s]);
 
   useEffect(() => {
     if (logContainerRef.current) {
@@ -93,9 +95,9 @@ export default function PipelineRunner() {
 
   const handleStart = async (clearData: boolean = false) => {
     try {
-      const activeSources = (['linkedin', 'indeed'] as const).filter(s => sources[s]);
+      const activeSources = (['linkedin', 'indeed', 'hirist'] as const).filter(s => sources[s]);
       if (activeSources.length === 0) {
-        toast.error("Please select at least one source (LinkedIn or Indeed).");
+        toast.error("Please select at least one source (LinkedIn, Indeed, or Hirist).");
         return;
       }
 
@@ -106,9 +108,8 @@ export default function PipelineRunner() {
         config: { autoApply, clearData, sources: activeSources }
       } as any).unwrap();
 
-      const sourceLabel = activeSources.length === 2
-        ? "LinkedIn & Indeed"
-        : activeSources[0] === "linkedin" ? "LinkedIn" : "Indeed";
+      const sourceNames = activeSources.map(s => s === "linkedin" ? "LinkedIn" : s === "indeed" ? "Indeed" : "Hirist");
+      const sourceLabel = sourceNames.join(" & ");
 
       toast.success(
         autoApply
@@ -156,12 +157,15 @@ export default function PipelineRunner() {
     if (isOnlyIndeed) {
       return `${prefix} Indeed Scraper`;
     }
+    if (isOnlyHirist) {
+      return `${prefix} Hirist Scraper`;
+    }
     return `${prefix} Scraper (All Sources)`;
   };
 
   const getStartButtonTooltip = () => {
     if (!hasSelectedSources) {
-      return "Please select at least one source (LinkedIn or Indeed) to begin scraping.";
+      return "Please select at least one source (LinkedIn, Indeed, or Hirist) to begin scraping.";
     }
     if (isOnlyLinkedIn) {
       return "Scrapes and filters jobs exclusively from LinkedIn";
@@ -169,7 +173,10 @@ export default function PipelineRunner() {
     if (isOnlyIndeed) {
       return "Scrapes and filters jobs exclusively from Indeed";
     }
-    return "Scrapes and filters jobs from both LinkedIn and Indeed concurrently";
+    if (isOnlyHirist) {
+      return "Scrapes and filters jobs exclusively from Hirist.tech";
+    }
+    return "Scrapes and filters jobs concurrently across selected platforms";
   };
 
   const getStartButtonClass = () => {
@@ -177,21 +184,26 @@ export default function PipelineRunner() {
       return "bg-slate-800/80 text-slate-500 border border-slate-700/60 cursor-not-allowed shadow-none";
     }
     if (isOnlyLinkedIn) {
-      return "bg-sky-600 hover:bg-sky-500 text-white shadow-lg shadow-sky-600/30 active:scale-95";
+      return "bg-sky-600 hover:bg-sky-500 text-white shadow-lg shadow-sky-600/30 active:scale-95 cursor-pointer";
     }
     if (isOnlyIndeed) {
-      return "bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/30 active:scale-95";
+      return "bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/30 active:scale-95 cursor-pointer";
     }
-    return "bg-gradient-to-r from-indigo-600 via-sky-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white shadow-lg shadow-indigo-600/30 active:scale-95";
+    if (isOnlyHirist) {
+      return "bg-teal-600 hover:bg-teal-500 text-white shadow-lg shadow-teal-600/30 active:scale-95 cursor-pointer";
+    }
+    return "bg-gradient-to-r from-teal-600 via-indigo-600 to-sky-600 hover:from-teal-500 hover:to-sky-500 text-white shadow-lg shadow-teal-600/30 active:scale-95 cursor-pointer";
   };
 
   const getRunningStatusLabel = () => {
-    const isRunningOnlyLinkedIn = runningSources.includes("linkedin") && !runningSources.includes("indeed");
-    const isRunningOnlyIndeed = !runningSources.includes("linkedin") && runningSources.includes("indeed");
-
-    if (isRunningOnlyLinkedIn) return "Running LinkedIn Scraper...";
-    if (isRunningOnlyIndeed) return "Running Indeed Scraper...";
-    return "Running Scraper (LinkedIn + Indeed)...";
+    if (runningSources.length === 1) {
+      const s = runningSources[0];
+      if (s === "linkedin") return "Running LinkedIn Scraper...";
+      if (s === "indeed") return "Running Indeed Scraper...";
+      if (s === "hirist") return "Running Hirist Scraper...";
+    }
+    const names = runningSources.map(s => s === "linkedin" ? "LinkedIn" : s === "indeed" ? "Indeed" : "Hirist");
+    return `Running Scraper (${names.join(" + ")})...`;
   };
 
   return (
@@ -287,6 +299,23 @@ export default function PipelineRunner() {
                 disabled={isLoading || status === "Running"}
               />
               Indeed
+            </label>
+
+            <label
+              title={status === "Running" ? "Cannot change sources while scraper is running" : "Toggle Hirist as scraper source"}
+              className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md cursor-pointer text-xs font-medium transition-all ${sources.hirist
+                  ? "text-teal-300 bg-teal-950/50 border border-teal-800/60 font-semibold"
+                  : "text-slate-400 hover:text-slate-200 border border-transparent"
+                } ${isLoading || status === "Running" ? "cursor-not-allowed opacity-60" : ""}`}
+            >
+              <input
+                type="checkbox"
+                checked={sources.hirist}
+                onChange={(e) => setSources(prev => ({ ...prev, hirist: e.target.checked }))}
+                className="w-3.5 h-3.5 rounded text-teal-600 focus:ring-teal-500 cursor-pointer bg-slate-900 border-slate-700"
+                disabled={isLoading || status === "Running"}
+              />
+              Hirist
             </label>
 
             {!hasSelectedSources && (
@@ -413,6 +442,20 @@ export default function PipelineRunner() {
               <span className="w-1.5 h-1.5 rounded-full bg-blue-400" title="Active source" />
             )}
           </button>
+
+          <button
+            onClick={() => setActiveTab("hirist")}
+            className={`px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${activeTab === "hirist"
+                ? "bg-teal-600/20 text-teal-400 border border-teal-500/30"
+                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+              }`}
+          >
+            <Sliders size={14} />
+            Hirist Rules
+            {sources.hirist && (
+              <span className="w-1.5 h-1.5 rounded-full bg-teal-400" title="Active source" />
+            )}
+          </button>
         </div>
 
         <span className="text-[11px] text-slate-500 hidden sm:inline-flex items-center gap-1">
@@ -485,6 +528,13 @@ export default function PipelineRunner() {
       {activeTab === "indeed" && (
         <div>
           <IndeedConfigurator />
+        </div>
+      )}
+
+      {/* Tab 4: Hirist Configurator */}
+      {activeTab === "hirist" && (
+        <div>
+          <HiristConfigurator />
         </div>
       )}
 

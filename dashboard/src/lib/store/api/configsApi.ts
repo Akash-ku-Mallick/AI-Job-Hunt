@@ -7,6 +7,24 @@ export interface IndeedConfigData {
   [key: string]: any;
 }
 
+export interface HiristConfigData {
+  role?: string;
+  location?: string;
+  minexp?: string;
+  maxexp?: string;
+  posting?: string;
+  workMode?: string;
+  customUrl?: string;
+  salaryMin?: string;
+  salaryCurrency?: string;
+  salaryPeriod?: string;
+  customInstructions?: string;
+  minScore?: number;
+  llmModel?: string;
+  resumeLink?: string;
+  [key: string]: any;
+}
+
 export interface LinkedinConfigData {
   sessionCookie?: string;
   keywords?: string[];
@@ -38,6 +56,23 @@ export const configsApi = baseApi.injectEndpoints({
     >({
       query: (body) => ({
         url: '/indeed-config',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['EmailConfig'],
+    }),
+
+    getHiristConfig: builder.query<HiristConfigData, void>({
+      query: () => '/hirist-config',
+      providesTags: ['EmailConfig'],
+    }),
+
+    updateHiristConfig: builder.mutation<
+      { success: boolean; message: string },
+      HiristConfigData
+    >({
+      query: (body) => ({
+        url: '/hirist-config',
         method: 'POST',
         body,
       }),
@@ -119,6 +154,8 @@ export const configsApi = baseApi.injectEndpoints({
 export const {
   useGetIndeedConfigQuery,
   useUpdateIndeedConfigMutation,
+  useGetHiristConfigQuery,
+  useUpdateHiristConfigMutation,
   useGetLinkedinConfigQuery,
   useUpdateLinkedinConfigMutation,
   useGetAiPromptConfigQuery,

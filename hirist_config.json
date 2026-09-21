@@ -1,0 +1,16 @@
+{
+  "role": "Full Stack Developer",
+  "location": "Gurgaon/Gurugram",
+  "minexp": "2",
+  "maxexp": "3",
+  "posting": "3",
+  "workMode": "All",
+  "customUrl": "https://www.hirist.tech/c/full-stack-jobs?ref=homepagecat&minexp=2&maxexp=3&loc=Bangalore_Bhubaneshwar_Chandigarh_Gurgaon%2FGurugram&posting=3",
+  "salaryMin": "1200000",
+  "salaryCurrency": "INR",
+  "salaryPeriod": "Yearly",
+  "customInstructions": "Prioritize Next.js, MERN, React Native, and AI integrations (LLM, RAG, OpenAI API). Ignore Angular and .NET.",
+  "minScore": 75,
+  "llmModel": "llama-3.1-8b-instant",
+  "resumeLink": "https://collection.cloudinary.com/ddcwkfmxq/ca498b940120d359388d949e70307c69"
+}

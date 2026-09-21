@@ -133,11 +133,13 @@ def main():
     # 2. Load configurations
     linkedin_cfg = load_json_config(os.path.join(root_dir, "linkedin_config.json"))
     indeed_cfg = load_json_config(os.path.join(root_dir, "indeed_config.json"))
+    hirist_cfg = load_json_config(os.path.join(root_dir, "hirist_config.json"))
     email_cfg = load_json_config(os.path.join(root_dir, "email_config.json"))
 
     config_map = {
         "linkedin": linkedin_cfg,
-        "indeed": indeed_cfg
+        "indeed": indeed_cfg,
+        "hirist": hirist_cfg
     }
 
     all_raw_jobs = []
@@ -166,7 +168,7 @@ def main():
     print(f"\nTotal raw jobs extracted across all providers: {len(all_raw_jobs)}")
 
     # 4. Tier 1: Instant 0-Cost Heuristic Pre-Filter
-    primary_cfg = linkedin_cfg if "linkedin" in args.sources else indeed_cfg
+    primary_cfg = linkedin_cfg if "linkedin" in args.sources else (hirist_cfg if "hirist" in args.sources else indeed_cfg)
     t1_passed, t1_rejected = tier1_heuristic_prefilter(all_raw_jobs, primary_cfg)
 
     # 5. Tier 2: Parallel Fast-LLM Evaluation

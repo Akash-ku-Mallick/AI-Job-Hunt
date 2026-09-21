@@ -2,6 +2,7 @@ from typing import Dict, List, Optional
 from .base import BaseScraperProvider
 from .linkedin_provider import LinkedInProvider
 from .indeed_provider import IndeedProvider
+from .hirist_provider import HiristProvider
 
 class ProviderRegistry:
     def __init__(self):
@@ -9,6 +10,7 @@ class ProviderRegistry:
         # Register default built-in providers
         self.register(LinkedInProvider())
         self.register(IndeedProvider())
+        self.register(HiristProvider())
 
     def register(self, provider: BaseScraperProvider):
         self._providers[provider.provider_id.lower()] = provider

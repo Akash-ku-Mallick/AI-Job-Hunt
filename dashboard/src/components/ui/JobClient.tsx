@@ -491,7 +491,7 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
           <div className="flex flex-wrap items-center gap-2">
             {/* Source Selector */}
             <div className="flex items-center bg-slate-950 rounded-xl p-1 border border-slate-800 text-xs">
-              {["ALL", "LINKEDIN", "INDEED"].map(src => (
+              {["ALL", "LINKEDIN", "INDEED", "HIRIST"].map(src => (
                 <button
                   key={src}
                   onClick={() => { setSourceFilter(src); setCurrentPage(1); }}
@@ -501,7 +501,7 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
                       : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
-                  {src === "ALL" ? "All Sources" : src}
+                  {src === "ALL" ? "All Sources" : src === "HIRIST" ? "Hirist" : src}
                 </button>
               ))}
             </div>
@@ -667,6 +667,7 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
             const score = typeof job.Score === "number" ? job.Score : 0;
             const refUrl = job.ReferenceURL || job.ReferenceUrl || job.url || "";
             const isLinkedIn = (job.Source || job.source || "").toLowerCase().includes("linkedin") || refUrl.includes("linkedin");
+            const isHirist = (job.Source || job.source || "").toLowerCase().includes("hirist") || refUrl.includes("hirist");
             const datePosted = job.DatePosted || job.date_posted || "Recently";
 
             return (
@@ -679,9 +680,13 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
                   {/* Top Meta: Source Tag & Status */}
                   <div className="flex items-center justify-between gap-2">
                     <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider flex items-center gap-1 ${
-                      isLinkedIn ? "bg-sky-500/10 text-sky-400 border border-sky-500/20" : "bg-indigo-500/10 text-indigo-400 border border-indigo-500/20"
+                      isHirist
+                        ? "bg-teal-500/10 text-teal-300 border border-teal-500/20"
+                        : isLinkedIn
+                          ? "bg-sky-500/10 text-sky-400 border border-sky-500/20"
+                          : "bg-indigo-500/10 text-indigo-400 border border-indigo-500/20"
                     }`}>
-                      {isLinkedIn ? "LinkedIn" : "Indeed"}
+                      {isHirist ? "Hirist" : isLinkedIn ? "LinkedIn" : "Indeed"}
                     </span>
 
                     <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-950 border border-slate-800 text-slate-400">
