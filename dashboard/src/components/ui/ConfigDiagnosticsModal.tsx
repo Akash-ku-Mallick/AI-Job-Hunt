@@ -19,6 +19,8 @@ import {
   ChevronUp,
   ExternalLink
 } from 'lucide-react';
+import { useAppDispatch, useAppSelector } from '@/lib/store/hooks';
+import { dismissHealthCheck } from '@/lib/store/slices/uiSlice';
 
 export interface HealthCheckItem {
   id: string;
@@ -40,6 +42,8 @@ interface HealthResponse {
 }
 
 export default function ConfigDiagnosticsModal() {
+  const dispatch = useAppDispatch();
+  const healthCheckDismissed = useAppSelector((state) => state.ui.healthCheckDismissed);
   const [mounted, setMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -58,8 +62,7 @@ export default function ConfigDiagnosticsModal() {
         // Auto-open on initial load if any failure occurs or on first visit
         if (!manual && !hasAutoOpened) {
           const hasFailures = json.checks.some((c) => c.status === 'FAIL');
-          const alreadyDismissed = sessionStorage.getItem('ai_job_hunt_health_checked');
-          if (hasFailures || !alreadyDismissed) {
+          if (hasFailures || !healthCheckDismissed) {
             setIsOpen(true);
             setHasAutoOpened(true);
           }
@@ -91,7 +94,7 @@ export default function ConfigDiagnosticsModal() {
 
   const handleClose = () => {
     setIsOpen(false);
-    sessionStorage.setItem('ai_job_hunt_health_checked', 'true');
+    dispatch(dismissHealthCheck());
   };
 
   const getCategoryIcon = (category: string) => {

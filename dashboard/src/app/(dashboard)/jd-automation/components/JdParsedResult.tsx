@@ -22,6 +22,8 @@ import {
   Trash2
 } from "lucide-react";
 import { ParseResponse } from "../types";
+import { useAppDispatch, useAppSelector } from "@/lib/store/hooks";
+import { setInitialJdUrl } from "@/lib/store/slices/jdAutomationSlice";
 
 
 interface JdParsedResultProps {
@@ -30,6 +32,8 @@ interface JdParsedResultProps {
 }
 
 export default function JdParsedResult({ result, onDiscard }: JdParsedResultProps) {
+  const dispatch = useAppDispatch();
+  const reduxInitialUrl = useAppSelector((state) => state.jdAutomation.initialJdUrl);
   const [showSnippets, setShowSnippets] = useState(false);
   const [editingUrl, setEditingUrl] = useState(false);
   const [customUrl, setCustomUrl] = useState("");
@@ -54,7 +58,7 @@ export default function JdParsedResult({ result, onDiscard }: JdParsedResultProp
     result.companyResearch?.sourceUrl ||
     (result.companyResearch?.source_links && result.companyResearch.source_links[0]?.url) ||
     (result.companyResearch?.sourceLinks && result.companyResearch.sourceLinks[0]?.url) ||
-    (typeof window !== "undefined" ? sessionStorage.getItem("initialJdUrl") : null);
+    reduxInitialUrl;
 
   const cleanUrl = rawUrl && typeof rawUrl === "string" && (rawUrl.startsWith("http") || rawUrl.includes(".")) && !rawUrl.includes("undefined")
     ? (rawUrl.startsWith("http") ? rawUrl : `https://${rawUrl}`)
@@ -140,9 +144,7 @@ export default function JdParsedResult({ result, onDiscard }: JdParsedResultProp
                     }
                     setCustomUrl(formatted);
                     if (job) job.ReferenceURL = formatted;
-                    try {
-                      sessionStorage.setItem("initialJdUrl", formatted);
-                    } catch (e) {}
+                    dispatch(setInitialJdUrl(formatted));
                     setEditingUrl(false);
                     toast.success("Original JD link attached!");
                   }

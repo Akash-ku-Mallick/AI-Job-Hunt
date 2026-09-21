@@ -23,6 +23,7 @@ const LinkedinIcon = ({ className = "w-4 h-4" }: { className?: string }) => (
 
 import { toast } from "react-hot-toast";
 import { HRContact, ParseResponse } from "../types";
+import { useAppSelector } from "@/lib/store/hooks";
 import JdLinkedinOutreachTab from "./JdLinkedinOutreachTab";
 
 import { useSendOutreachEmailMutation } from "@/lib/store/api/emailConfigApi";
@@ -41,6 +42,7 @@ export default function OutreachSuite({
   setSelectedContact,
   onJobStatusUpdate
 }: OutreachSuiteProps) {
+  const reduxInitialUrl = useAppSelector((state) => state.jdAutomation.initialJdUrl);
   const [activeTab, setActiveTab] = useState<"email" | "whatsapp" | "linkedin">("email");
 
   const [sendOutreachEmail] = useSendOutreachEmailMutation();
@@ -273,7 +275,7 @@ export default function OutreachSuite({
     (result.job as any)?.ReferenceUrl || 
     result.companyResearch?.source_url || 
     result.companyResearch?.sourceUrl ||
-    (typeof window !== "undefined" ? sessionStorage.getItem("initialJdUrl") : null);
+    reduxInitialUrl;
 
   const originalJdUrl = rawJdUrl && typeof rawJdUrl === "string" && (rawJdUrl.startsWith("http") || rawJdUrl.includes(".")) && !rawJdUrl.includes("undefined")
     ? (rawJdUrl.startsWith("http") ? rawJdUrl : `https://${rawJdUrl}`)

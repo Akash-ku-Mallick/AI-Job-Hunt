@@ -10,6 +10,8 @@ import OutreachSuite from "./components/OutreachSuite";
 
 import { useAnalyzeJdMutation } from "@/lib/store/api/jdAutomationApi";
 import { useDeleteJobMutation } from "@/lib/store/api/jobsApi";
+import { useAppDispatch, useAppSelector } from "@/lib/store/hooks";
+import { clearForwardedJob } from "@/lib/store/slices/jdAutomationSlice";
 import { Trash2, X, AlertTriangle, Loader2 } from "lucide-react";
 
 const POST_PARSE_REASONS = [
@@ -22,6 +24,9 @@ const POST_PARSE_REASONS = [
 ];
 
 export default function JDAutomationAnalyzePage() {
+  const dispatch = useAppDispatch();
+  const { followUpJob, autoAnalyzeOnLoad, initialJdText, initialJdUrl } = useAppSelector((state) => state.jdAutomation);
+
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<ParseResponse | null>(null);
   const [selectedContact, setSelectedContact] = useState<HRContact | null>(null);
@@ -38,15 +43,17 @@ export default function JDAutomationAnalyzePage() {
     setIsDiscarding(true);
     const jobId = result.job._id;
     const refUrl = result.job.ReferenceURL || (result.job as any).url || "";
+
     try {
       await deleteJob({
         id: jobId,
         refUrl,
         reason: "rejected_post_parsing",
         subReason: discardSubReason,
-        customNote: discardNote.trim() || undefined
+        customNote: discardNote.trim() || undefined,
       }).unwrap();
-      toast.success("Job rejected & soft-deleted from pipeline (AI feedback recorded).");
+
+      toast.success("Job discarded and soft-deleted from active records.");
       setResult(null);
       setSelectedContact(null);
       setIsDiscardModalOpen(false);
@@ -59,40 +66,30 @@ export default function JDAutomationAnalyzePage() {
     }
   };
 
-  // Check if a job was loaded for follow-up from the History tab or forwarded from Scraped Jobs via sessionStorage
+  // Check if a job was loaded for follow-up from History tab or forwarded from Scraped Jobs via Redux state
   useEffect(() => {
-    try {
-      const storedFollowUp = sessionStorage.getItem("followUpJob");
-      const shouldAutoAnalyze = sessionStorage.getItem("autoAnalyzeOnLoad") === "true";
-      const storedText = sessionStorage.getItem("initialJdText") || "";
-      const storedUrl = sessionStorage.getItem("initialJdUrl") || "";
+    if (followUpJob) {
+      setResult(followUpJob);
 
-      if (storedFollowUp) {
-        const parseResp: ParseResponse = JSON.parse(storedFollowUp);
-        setResult(parseResp);
-
-        if (parseResp.extractedEmail || parseResp.extractedPhone) {
-          setSelectedContact({
-            firstName: "HR",
-            lastName: "Recruiter",
-            company_name: parseResp.job?.Company || "Company",
-            proEmail: parseResp.extractedEmail,
-            proPhone: parseResp.extractedPhone,
-            job_title: "Hiring/Recruiting Team",
-          });
-        }
-
-        sessionStorage.removeItem("followUpJob");
+      if (followUpJob.extractedEmail || followUpJob.extractedPhone) {
+        setSelectedContact({
+          firstName: "HR",
+          lastName: "Recruiter",
+          company_name: followUpJob.job?.Company || "Company",
+          proEmail: followUpJob.extractedEmail,
+          proPhone: followUpJob.extractedPhone,
+          job_title: "Hiring/Recruiting Team",
+        });
       }
 
-      if (shouldAutoAnalyze && (storedText || storedUrl)) {
-        sessionStorage.removeItem("autoAnalyzeOnLoad");
-        handleAnalyze({ text: storedText || undefined, url: storedUrl || undefined });
-      }
-    } catch (e) {
-      console.error("Error reading followUpJob from sessionStorage:", e);
+      dispatch(clearForwardedJob());
+    } else if (autoAnalyzeOnLoad && (initialJdText || initialJdUrl)) {
+      const textToAnalyze = initialJdText;
+      const urlToAnalyze = initialJdUrl;
+      dispatch(clearForwardedJob());
+      handleAnalyze({ text: textToAnalyze || undefined, url: urlToAnalyze || undefined });
     }
-  }, []);
+  }, [followUpJob, autoAnalyzeOnLoad, initialJdText, initialJdUrl, dispatch]);
 
   const handleAnalyze = async (payload: { url?: string; text?: string }) => {
     setLoading(true);

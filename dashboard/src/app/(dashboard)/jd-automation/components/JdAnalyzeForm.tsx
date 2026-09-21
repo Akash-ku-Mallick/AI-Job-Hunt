@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { Link2, FileText, Loader2, ArrowRight, Info, Check } from "lucide-react";
 import { toast } from "react-hot-toast";
+import { useAppSelector } from "@/lib/store/hooks";
 
 interface JdAnalyzeFormProps {
   onAnalyze: (payload: { url?: string; text?: string }) => Promise<void>;
@@ -10,6 +11,7 @@ interface JdAnalyzeFormProps {
 }
 
 export default function JdAnalyzeForm({ onAnalyze, loading }: JdAnalyzeFormProps) {
+  const { initialJdText, initialJdUrl } = useAppSelector((state) => state.jdAutomation);
   const [inputType, setInputType] = useState<"url" | "text">("url");
   const [urlInput, setUrlInput] = useState("");
   const [textInput, setTextInput] = useState("");
@@ -18,21 +20,17 @@ export default function JdAnalyzeForm({ onAnalyze, loading }: JdAnalyzeFormProps
   const [progressMsg, setProgressMsg] = useState("");
 
   useEffect(() => {
-    try {
-      const storedText = sessionStorage.getItem("initialJdText");
-      const storedUrl = sessionStorage.getItem("initialJdUrl");
-      if (storedText) {
-        setTextInput(storedText);
-        setInputType("text");
+    if (initialJdText) {
+      setTextInput(initialJdText);
+      setInputType("text");
+    }
+    if (initialJdUrl) {
+      setUrlInput(initialJdUrl);
+      if (!initialJdText) {
+        setInputType("url");
       }
-      if (storedUrl) {
-        setUrlInput(storedUrl);
-        if (!storedText) {
-          setInputType("url");
-        }
-      }
-    } catch (e) {}
-  }, []);
+    }
+  }, [initialJdText, initialJdUrl]);
 
   const steps = [
     "Scraping Job Description page content...",

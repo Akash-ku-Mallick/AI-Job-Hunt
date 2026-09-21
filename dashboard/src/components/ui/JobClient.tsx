@@ -31,6 +31,8 @@ import toast from "react-hot-toast";
 import Select, { StylesConfig } from "react-select";
 import { Pagination } from "@/components/Pagination";
 import { useDeleteJobMutation, useRestoreJobMutation, useGetJobsQuery } from "@/lib/store/api/jobsApi";
+import { useAppDispatch } from "@/lib/store/hooks";
+import { setForwardedJob } from "@/lib/store/slices/jdAutomationSlice";
 
 interface SortOption {
   value: string;
@@ -197,6 +199,7 @@ export function getScoreColor(score: number): string {
 
 export default function JobClient({ initialJobs = [] }: JobClientProps) {
   const router = useRouter();
+  const dispatch = useAppDispatch();
   const searchParams = useSearchParams();
   const pathname = usePathname();
   const [deleteJob] = useDeleteJobMutation();
@@ -349,30 +352,29 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
       reasoning: reasoning
     };
 
-    try {
-      sessionStorage.setItem("followUpJob", JSON.stringify(payload));
-      sessionStorage.setItem("initialJdText", description);
-      sessionStorage.setItem("initialJdUrl", refUrl);
-      sessionStorage.setItem("autoAnalyzeOnLoad", "true");
+    dispatch(
+      setForwardedJob({
+        followUpJob: payload as any,
+        initialJdText: description,
+        initialJdUrl: refUrl,
+        autoAnalyzeOnLoad: true,
+      })
+    );
 
-      // Auto soft-delete from active feed so it doesn't clutter current qualified jobs
-      deleteJob({
-        id: jobId,
-        refUrl,
-        reason: "forwarded_to_parser",
-        subReason: "pipeline_forwarded",
-        customNote: "Forwarded to JD Automation Suite"
-      });
+    // Auto soft-delete from active feed so it doesn't clutter current qualified jobs
+    deleteJob({
+      id: jobId,
+      refUrl,
+      reason: "forwarded_to_parser",
+      subReason: "pipeline_forwarded",
+      customNote: "Forwarded to JD Automation Suite"
+    });
 
-      // Optimistically remove from active list
-      setJobs(prev => prev.filter(j => (j._id && j._id !== jobId) || (j.ReferenceURL && j.ReferenceURL !== refUrl)));
+    // Optimistically remove from active list
+    setJobs(prev => prev.filter(j => (j._id && j._id !== jobId) || (j.ReferenceURL && j.ReferenceURL !== refUrl)));
 
-      toast.success(`Forwarding '${title}' to JD Parser (archived from feed)...`);
-      router.push("/jd-automation");
-    } catch (err) {
-      console.error("Storage error:", err);
-      router.push("/jd-automation");
-    }
+    toast.success(`Forwarding '${title}' to JD Parser (archived from feed)...`);
+    router.push("/jd-automation");
   };
 
   const handleRestoreJob = async (job: Job, e?: React.MouseEvent) => {

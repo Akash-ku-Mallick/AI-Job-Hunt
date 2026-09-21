@@ -6,8 +6,12 @@ import { toast } from "react-hot-toast";
 import JdHistoryTab from "../components/JdHistoryTab";
 import { Job, ParseResponse } from "../types";
 
+import { useAppDispatch } from "@/lib/store/hooks";
+import { setFollowUpJob } from "@/lib/store/slices/jdAutomationSlice";
+
 export default function JdHistoryPage() {
   const router = useRouter();
+  const dispatch = useAppDispatch();
 
   const handleLoadJobForFollowUp = (job: Job) => {
     const parseResp: ParseResponse = {
@@ -29,13 +33,9 @@ export default function JdHistoryPage() {
       extractedPhone: job.ContactPhone,
     };
 
-    try {
-      sessionStorage.setItem("followUpJob", JSON.stringify(parseResp));
-      toast.success(`Loaded ${job.Title} into Outreach Suite! Redirecting...`);
-      router.push("/jd-automation");
-    } catch (e) {
-      console.error("Failed to store follow-up job in sessionStorage:", e);
-    }
+    dispatch(setFollowUpJob(parseResp));
+    toast.success(`Loaded ${job.Title} into Outreach Suite! Redirecting...`);
+    router.push("/jd-automation");
   };
 
   return <JdHistoryTab onLoadJobForFollowUp={handleLoadJobForFollowUp} />;
