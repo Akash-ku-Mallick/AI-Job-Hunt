@@ -49,6 +49,9 @@ export async function GET(request: Request) {
     const exactDate = searchParams.get('exactDate') || ''; // YYYY-MM-DD
     const startDate = searchParams.get('startDate') || ''; // YYYY-MM-DD
     const endDate = searchParams.get('endDate') || ''; // YYYY-MM-DD
+    const deletedParam = searchParams.get('deleted') || searchParams.get('isDeleted');
+    const isDeletedQuery = deletedParam === 'true';
+    const deletionReasonFilter = searchParams.get('deletionReason') || searchParams.get('reason');
 
     if (!db) {
       // Fallback to reading frontend_jobs.json
@@ -62,6 +65,16 @@ export async function GET(request: Request) {
 
       // Filter in-memory
       let filtered = fileJobs.filter((job: any) => {
+        // Soft delete filter
+        if (isDeletedQuery) {
+          if (!job.isDeleted) return false;
+          if (deletionReasonFilter && deletionReasonFilter !== 'ALL' && job.deletionReason !== deletionReasonFilter) {
+            return false;
+          }
+        } else {
+          if (job.isDeleted) return false;
+        }
+
         const title = (job.Title || job.title || '').toLowerCase();
         const company = (job.Company || job.company || '').toLowerCase();
         const loc = (job.Location || job.location || '').toLowerCase();
@@ -145,6 +158,16 @@ export async function GET(request: Request) {
     const query: any = {};
     if (authUser) {
       query.userId = new ObjectId(authUser.userId);
+    }
+
+    // Soft delete filtering
+    if (isDeletedQuery) {
+      query.isDeleted = true;
+      if (deletionReasonFilter && deletionReasonFilter !== 'ALL') {
+        query.deletionReason = deletionReasonFilter;
+      }
+    } else {
+      query.isDeleted = { $ne: true };
     }
 
     // Search filter
@@ -309,6 +332,19 @@ export async function DELETE(request: Request) {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
     const refUrl = searchParams.get('refUrl');
+    let reason = searchParams.get('reason') || 'manual_reject';
+    let subReason = searchParams.get('subReason') || 'general_dislike';
+    let customNote = searchParams.get('customNote') || '';
+
+    // Check optional JSON body for rich feedback options
+    try {
+      if (request.headers.get('content-type')?.includes('application/json')) {
+        const body = await request.json();
+        if (body.reason) reason = body.reason;
+        if (body.subReason) subReason = body.subReason;
+        if (body.customNote) customNote = body.customNote;
+      }
+    } catch (_) {}
 
     if (!id && !refUrl) {
       return NextResponse.json({ error: "Job ID or ReferenceURL is required" }, { status: 400 });
@@ -337,53 +373,204 @@ export async function DELETE(request: Request) {
     }
 
     const targetRefUrl = jobToDelete.ReferenceURL || refUrl || "";
-    const targetTitle = jobToDelete.Title || "";
-    const targetCompany = jobToDelete.Company || "";
+    const targetTitle = jobToDelete.Title || jobToDelete.title || "";
+    const targetCompany = jobToDelete.Company || jobToDelete.company || "";
 
-    // 2. Delete from MongoDB jobs collection
-    const deleteResult = await db.collection('jobs').deleteOne({ _id: jobToDelete._id });
+    // 2. Perform SOFT DELETE in MongoDB jobs collection
+    const updateResult = await db.collection('jobs').updateOne(
+      { _id: jobToDelete._id },
+      {
+        $set: {
+          isDeleted: true,
+          deletedAt: new Date(),
+          deletionReason: reason,
+          subReason: subReason,
+          customFeedbackNote: customNote,
+          updated_at: new Date()
+        }
+      }
+    );
 
-    // 3. Sync deletion to frontend_jobs.json
+    // 3. Sync soft deletion to frontend_jobs.json
     const jobsPath = path.join(process.cwd(), '..', 'frontend_jobs.json');
     if (fs.existsSync(jobsPath)) {
       try {
         const fileContent = fs.readFileSync(jobsPath, 'utf8');
         const jobs = JSON.parse(fileContent);
-        const filteredJobs = jobs.filter((j: any) => {
+        const updatedJobs = jobs.map((j: any) => {
           const jRef = j.ReferenceURL || j.url || "";
-          if (targetRefUrl && jRef === targetRefUrl) return false;
-          if (j.Title === targetTitle && j.Company === targetCompany) return false;
-          return true;
+          if ((targetRefUrl && jRef === targetRefUrl) || (j.Title === targetTitle && j.Company === targetCompany)) {
+            return {
+              ...j,
+              isDeleted: true,
+              deletedAt: new Date().toISOString(),
+              deletionReason: reason,
+              subReason: subReason,
+              customFeedbackNote: customNote
+            };
+          }
+          return j;
         });
-        fs.writeFileSync(jobsPath, JSON.stringify(filteredJobs, null, 2), 'utf8');
+        fs.writeFileSync(jobsPath, JSON.stringify(updatedJobs, null, 2), 'utf8');
       } catch (fileErr) {
-        console.error("Failed to sync deletion to frontend_jobs.json:", fileErr);
+        console.error("Failed to sync soft deletion to frontend_jobs.json:", fileErr);
       }
     }
 
-    // 4. Log into activity_logs with userId
+    // 4. Log interaction telemetry into ai_interaction_feedback for AI training
+    try {
+      await db.collection('ai_interaction_feedback').insertOne({
+        userId: authUser ? new ObjectId(authUser.userId) : jobToDelete.userId,
+        jobId: jobToDelete._id,
+        referenceUrl: targetRefUrl,
+        feedback: reason === 'forwarded_to_parser' ? 'POSITIVE' : 'NEGATIVE',
+        interactionType: reason, // 'manual_reject' | 'forwarded_to_parser' | 'rejected_post_parsing'
+        subReason: subReason,
+        customNote: customNote,
+        jobMetadata: {
+          title: targetTitle,
+          company: targetCompany,
+          score: jobToDelete.Score ?? 0,
+          source: jobToDelete.Source || jobToDelete.source || 'unknown',
+          datePosted: jobToDelete.DatePosted || jobToDelete.date_posted || null,
+          reasoning: jobToDelete.reasoning || ''
+        },
+        timestamp: new Date()
+      });
+    } catch (telemetryErr) {
+      console.warn("Failed to insert into ai_interaction_feedback:", telemetryErr);
+    }
+
+    // 5. Log into activity_logs
     await db.collection('activity_logs').insertOne({
       userId: authUser ? new ObjectId(authUser.userId) : jobToDelete.userId,
-      type: "JOB_DELETED",
-      title: `Job Removed: ${targetCompany}`,
-      description: `Removed job posting for '${targetTitle}' at ${targetCompany}.`,
+      type: reason === 'forwarded_to_parser' ? "JOB_FORWARDED" : "JOB_DELETED",
+      title: reason === 'forwarded_to_parser' ? `Forwarded to Parser: ${targetCompany}` : `Job Soft-Deleted: ${targetCompany}`,
+      description: reason === 'forwarded_to_parser' 
+        ? `Forwarded '${targetTitle}' at ${targetCompany} to JD Automation Suite.`
+        : `Soft-deleted job posting '${targetTitle}' at ${targetCompany} (Reason: ${subReason}).`,
       metadata: {
         company: targetCompany,
         jobTitle: targetTitle,
-        refUrl: targetRefUrl
+        refUrl: targetRefUrl,
+        deletionReason: reason,
+        subReason,
+        customNote
       },
-      color: "slate",
+      color: reason === 'forwarded_to_parser' ? "amber" : "slate",
       timestamp: new Date(),
       date_str: new Date().toISOString().split('T')[0]
     });
 
     return NextResponse.json({ 
       success: true, 
-      message: "Job deleted successfully", 
-      deletedCount: deleteResult.deletedCount 
+      message: "Job soft-deleted successfully", 
+      modifiedCount: updateResult.modifiedCount,
+      jobId: jobToDelete._id
     });
   } catch (error: any) {
-    console.error("Error deleting job:", error);
-    return NextResponse.json({ error: error.message || "Failed to delete job" }, { status: 500 });
+    console.error("Error soft-deleting job:", error);
+    return NextResponse.json({ error: error.message || "Failed to soft-delete job" }, { status: 500 });
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const authUser = await getAuthUser(request);
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get('id');
+    const refUrl = searchParams.get('refUrl');
+    const action = searchParams.get('action') || 'restore';
+
+    if (!id && !refUrl) {
+      return NextResponse.json({ error: "Job ID or ReferenceURL is required" }, { status: 400 });
+    }
+
+    const db = await getDb();
+    if (!db) {
+      return NextResponse.json({ error: "Database not connected" }, { status: 500 });
+    }
+
+    const query: any = {};
+    if (id && ObjectId.isValid(id)) {
+      query._id = new ObjectId(id);
+    } else if (refUrl) {
+      query.ReferenceURL = refUrl;
+    }
+
+    if (authUser) {
+      query.userId = new ObjectId(authUser.userId);
+    }
+
+    const jobToRestore = await db.collection('jobs').findOne(query);
+    if (!jobToRestore) {
+      return NextResponse.json({ error: "Job not found or unauthorized" }, { status: 404 });
+    }
+
+    if (action === 'restore') {
+      await db.collection('jobs').updateOne(
+        { _id: jobToRestore._id },
+        {
+          $set: {
+            isDeleted: false,
+            restoredAt: new Date(),
+            updated_at: new Date()
+          },
+          $unset: {
+            deletionReason: "",
+            subReason: "",
+            customFeedbackNote: ""
+          }
+        }
+      );
+
+      // Sync restore to frontend_jobs.json if exists
+      const jobsPath = path.join(process.cwd(), '..', 'frontend_jobs.json');
+      if (fs.existsSync(jobsPath)) {
+        try {
+          const fileContent = fs.readFileSync(jobsPath, 'utf8');
+          const jobs = JSON.parse(fileContent);
+          const updatedJobs = jobs.map((j: any) => {
+            const jRef = j.ReferenceURL || j.url || "";
+            if ((jobToRestore.ReferenceURL && jRef === jobToRestore.ReferenceURL) || (j.Title === jobToRestore.Title && j.Company === jobToRestore.Company)) {
+              const clone = { ...j, isDeleted: false };
+              delete clone.deletionReason;
+              delete clone.subReason;
+              delete clone.customFeedbackNote;
+              return clone;
+            }
+            return j;
+          });
+          fs.writeFileSync(jobsPath, JSON.stringify(updatedJobs, null, 2), 'utf8');
+        } catch (_) {}
+      }
+
+      // Log into activity_logs
+      await db.collection('activity_logs').insertOne({
+        userId: authUser ? new ObjectId(authUser.userId) : jobToRestore.userId,
+        type: "JOB_RESTORED",
+        title: `Job Restored: ${jobToRestore.Company || 'Company'}`,
+        description: `Restored job posting '${jobToRestore.Title || 'Job'}' back to active feed.`,
+        metadata: {
+          company: jobToRestore.Company,
+          jobTitle: jobToRestore.Title,
+          refUrl: jobToRestore.ReferenceURL
+        },
+        color: "emerald",
+        timestamp: new Date(),
+        date_str: new Date().toISOString().split('T')[0]
+      });
+
+      return NextResponse.json({
+        success: true,
+        message: "Job restored successfully",
+        jobId: jobToRestore._id
+      });
+    }
+
+    return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+  } catch (error: any) {
+    console.error("Error updating job:", error);
+    return NextResponse.json({ error: error.message || "Failed to update job" }, { status: 500 });
   }
 }

@@ -1,4 +1,6 @@
 export interface Job {
+  _id?: string;
+  id?: string;
   Title: string;
   Company: string;
   normalized_company?: string;
@@ -8,6 +10,10 @@ export interface Job {
   ReferenceURL: string;
   Description: string;
   Score?: number;
+  isDeleted?: boolean;
+  deletedAt?: string;
+  deletionReason?: string;
+  subReason?: string;
   Status: string;
   cvEvaluated?: boolean;
   reasoning?: string;

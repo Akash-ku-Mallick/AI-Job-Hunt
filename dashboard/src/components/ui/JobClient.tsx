@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { 
   Briefcase, 
   Search, 
@@ -22,12 +22,15 @@ import {
   X,
   ArrowUpDown,
   Loader2,
-  AlertTriangle
+  AlertTriangle,
+  RotateCcw,
+  Archive,
+  Inbox
 } from "lucide-react";
 import toast from "react-hot-toast";
 import Select, { StylesConfig } from "react-select";
 import { Pagination } from "@/components/Pagination";
-import { useDeleteJobMutation, useGetJobsQuery } from "@/lib/store/api/jobsApi";
+import { useDeleteJobMutation, useRestoreJobMutation, useGetJobsQuery } from "@/lib/store/api/jobsApi";
 
 interface SortOption {
   value: string;
@@ -137,15 +140,37 @@ export interface Job {
   autoApplied?: boolean;
   sent_emails?: string[];
   updated_at?: string;
+  isDeleted?: boolean;
+  deletedAt?: string;
+  deletionReason?: string;
+  subReason?: string;
+  customFeedbackNote?: string;
+  restoredAt?: string;
 }
 
 interface JobClientProps {
   initialJobs: Job[];
 }
 
+const DELETION_REASONS = [
+  { id: "tech_mismatch", label: "Tech Stack Mismatch", icon: "🛠️", desc: "Wrong framework/language (e.g. Angular, PHP, Java)" },
+  { id: "exp_mismatch", label: "Experience Mismatch", icon: "📈", desc: "Too senior/junior or requires management" },
+  { id: "location_onsite", label: "Location / On-site", icon: "📍", desc: "Not remote or non-desired city" },
+  { id: "agency_recruiter", label: "Agency / Recruiter", icon: "🏢", desc: "Third-party staffing agency or body shop" },
+  { id: "poor_jd", label: "Vague / Ghost Job", icon: "⚠️", desc: "Incomplete description or spam posting" },
+  { id: "general_dislike", label: "Not Interested", icon: "👎", desc: "General mismatch / not a fit" },
+];
+
 export default function JobClient({ initialJobs }: JobClientProps) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const pathname = usePathname();
   const [deleteJob] = useDeleteJobMutation();
+  const [restoreJob, { isLoading: isRestoring }] = useRestoreJobMutation();
+
+  const [viewMode, setViewMode] = useState<"active" | "deleted">("active");
+  const [selectedSubReason, setSelectedSubReason] = useState("tech_mismatch");
+  const [customNote, setCustomNote] = useState("");
 
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -155,9 +180,21 @@ export default function JobClient({ initialJobs }: JobClientProps) {
   const [jobToDelete, setJobToDelete] = useState<Job | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // Sorting: 'score' | 'date' (New to Old / Old to New)
-  const [sortBy, setSortBy] = useState<"score" | "date">("date");
-  const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
+  // Sorting derived directly from URL search params (URL as single source of truth)
+  const sortByParam = searchParams.get("sortBy");
+  const sortOrderParam = searchParams.get("sortOrder");
+  const sortBy: "score" | "date" = sortByParam === "score" ? "score" : "date";
+  const sortOrder: "desc" | "asc" = sortOrderParam === "asc" ? "asc" : "desc";
+
+  const handleSortChange = (opt: SortOption | null) => {
+    if (!opt) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("sortBy", opt.sortBy);
+    params.set("sortOrder", opt.sortOrder);
+    params.set("page", "1");
+    setCurrentPage(1);
+    router.push(`${pathname}?${params.toString()}`, { scroll: false });
+  };
 
   // Date Filtering: Posted At vs Scraped At (exact date or range)
   const [dateField, setDateField] = useState<"posted" | "scraped">("posted");
@@ -197,6 +234,7 @@ export default function JobClient({ initialJobs }: JobClientProps) {
     exactDate: dateType === "exact" && exactDate ? exactDate : undefined,
     startDate: dateType === "range" && startDate ? startDate : undefined,
     endDate: dateType === "range" && endDate ? endDate : undefined,
+    deleted: viewMode === "deleted" ? true : undefined,
   };
 
   const { data: jobsResponse, refetch: refetchJobs, isFetching } = useGetJobsQuery(queryParams);
@@ -214,6 +252,8 @@ export default function JobClient({ initialJobs }: JobClientProps) {
   const openDeleteModal = (job: Job, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     setJobToDelete(job);
+    setSelectedSubReason("tech_mismatch");
+    setCustomNote("");
   };
 
   const confirmDeleteJob = async () => {
@@ -223,13 +263,21 @@ export default function JobClient({ initialJobs }: JobClientProps) {
 
     setIsDeleting(true);
     try {
-      await deleteJob({ id: jobId, refUrl }).unwrap();
-      toast.success("Job removed from saved list.");
+      await deleteJob({ 
+        id: jobId, 
+        refUrl,
+        reason: "manual_reject",
+        subReason: selectedSubReason,
+        customNote: customNote.trim() || undefined
+      }).unwrap();
+      toast.success("Job hidden from feed (feedback recorded for AI tuning).");
       setJobs(prev => prev.filter(j => (j._id && j._id !== jobId) || (j.ReferenceURL && j.ReferenceURL !== refUrl)));
       if (selectedJob?._id === jobId || (refUrl && (selectedJob?.ReferenceURL === refUrl || selectedJob?.url === refUrl))) {
         setSelectedJob(null);
       }
       setJobToDelete(null);
+      setCustomNote("");
+      setSelectedSubReason("tech_mismatch");
     } catch (err: any) {
       toast.error(err?.data?.error || "Failed to delete job.");
     } finally {
@@ -247,10 +295,12 @@ export default function JobClient({ initialJobs }: JobClientProps) {
     const contactEmail = job.ContactEmail || job.contactEmail || "";
     const score = job.Score || 0;
     const reasoning = job.reasoning || "";
+    const jobId = job._id;
 
     const payload = {
       success: true,
       job: {
+        _id: jobId,
         Title: title,
         Company: company,
         Location: job.Location || job.location || "Remote",
@@ -270,11 +320,41 @@ export default function JobClient({ initialJobs }: JobClientProps) {
       sessionStorage.setItem("initialJdText", description);
       sessionStorage.setItem("initialJdUrl", refUrl);
       sessionStorage.setItem("autoAnalyzeOnLoad", "true");
-      toast.success(`Forwarding '${title}' to JD Parser & Outreach Suite...`);
+
+      // Auto soft-delete from active feed so it doesn't clutter current qualified jobs
+      deleteJob({
+        id: jobId,
+        refUrl,
+        reason: "forwarded_to_parser",
+        subReason: "pipeline_forwarded",
+        customNote: "Forwarded to JD Automation Suite"
+      });
+
+      // Optimistically remove from active list
+      setJobs(prev => prev.filter(j => (j._id && j._id !== jobId) || (j.ReferenceURL && j.ReferenceURL !== refUrl)));
+
+      toast.success(`Forwarding '${title}' to JD Parser (archived from feed)...`);
       router.push("/jd-automation");
     } catch (err) {
       console.error("Storage error:", err);
       router.push("/jd-automation");
+    }
+  };
+
+  const handleRestoreJob = async (job: Job, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    const jobId = job._id;
+    const refUrl = job.ReferenceURL || job.ReferenceUrl || job.url || "";
+
+    try {
+      await restoreJob({ id: jobId, refUrl }).unwrap();
+      toast.success(`Restored '${job.Title || "Job"}' back to active feed!`);
+      setJobs(prev => prev.filter(j => (j._id && j._id !== jobId) || (j.ReferenceURL && j.ReferenceURL !== refUrl)));
+      if (selectedJob?._id === jobId || (refUrl && (selectedJob?.ReferenceURL === refUrl || selectedJob?.url === refUrl))) {
+        setSelectedJob(null);
+      }
+    } catch (err: any) {
+      toast.error(err?.data?.error || "Failed to restore job.");
     }
   };
 
@@ -291,19 +371,47 @@ export default function JobClient({ initialJobs }: JobClientProps) {
           <div className="flex items-center gap-2">
             <h2 className="text-xl font-bold text-white flex items-center gap-2">
               <Briefcase className="w-5 h-5 text-indigo-400" />
-              Filtered & Scraped Job Postings
+              {viewMode === "active" ? "Filtered & Scraped Job Postings" : "Archived & Soft-Deleted JDs"}
             </h2>
             <span className="text-xs font-mono font-bold px-2.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 flex items-center gap-1.5">
               {isFetching && <Loader2 size={12} className="animate-spin text-indigo-400" />}
-              {totalItems} Qualified
+              {totalItems} {viewMode === "active" ? "Qualified" : "Archived"}
             </span>
           </div>
           <p className="text-xs text-slate-400 mt-1">
-            Jobs passing your 2-tier filter rules. Click <span className="text-amber-300 font-semibold">'Forward to JD Parser'</span> on any card to tailor resumes & dispatch outreach.
+            {viewMode === "active" 
+              ? <>Jobs passing your 2-tier filter rules. Click <span className="text-amber-300 font-semibold">'Forward to JD Parser'</span> on any card to tailor resumes & dispatch outreach.</>
+              : "Soft-deleted jobs hidden from your active feed. Review recorded AI feedback reasons or restore any job back to your feed."}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Feed View Switcher Tabs */}
+          <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-semibold">
+            <button
+              onClick={() => { setViewMode("active"); setCurrentPage(1); }}
+              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
+                viewMode === "active"
+                  ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              <Inbox size={13} />
+              Active Feed
+            </button>
+            <button
+              onClick={() => { setViewMode("deleted"); setCurrentPage(1); }}
+              className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
+                viewMode === "deleted"
+                  ? "bg-rose-600/90 text-white shadow-md shadow-rose-600/30"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              <Archive size={13} />
+              Archived JDs
+            </button>
+          </div>
+
           <button 
             onClick={() => { refetchJobs(); router.refresh(); toast.success("Refreshed jobs list"); }}
             disabled={isFetching}
@@ -351,9 +459,9 @@ export default function JobClient({ initialJobs }: JobClientProps) {
                 <button
                   key={src}
                   onClick={() => { setSourceFilter(src); setCurrentPage(1); }}
-                  className={`px-3 py-1 rounded-lg font-semibold transition-all cursor-pointer ${
-                    sourceFilter === src 
-                      ? "bg-indigo-600 text-white shadow-sm" 
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                    sourceFilter === src
+                      ? "bg-indigo-600 text-white shadow-sm"
                       : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
@@ -363,108 +471,88 @@ export default function JobClient({ initialJobs }: JobClientProps) {
             </div>
 
             {/* Status Selector */}
-            <div className="flex items-center bg-slate-950 rounded-xl p-1 border border-slate-800 text-xs overflow-x-auto max-w-full">
-              {[
-                { id: "ALL", label: "All" },
-                { id: "FILTERED", label: "Filtered" },
-                { id: "AUTO-APPLIED", label: "Auto-Applied" },
-                { id: "OUTREACH SENT", label: "Outreach Sent" },
-              ].map(st => (
+            <div className="flex items-center bg-slate-950 rounded-xl p-1 border border-slate-800 text-xs">
+              {["ALL", "FILTERED", "AUTO-APPLIED", "OUTREACH SENT"].map(st => (
                 <button
-                  key={st.id}
-                  onClick={() => { setStatusFilter(st.id); setCurrentPage(1); }}
-                  className={`px-3 py-1 rounded-lg font-semibold transition-all whitespace-nowrap cursor-pointer ${
-                    statusFilter === st.id 
-                      ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" 
+                  key={st}
+                  onClick={() => { setStatusFilter(st); setCurrentPage(1); }}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                    statusFilter === st
+                      ? "bg-indigo-600 text-white shadow-sm"
                       : "text-slate-400 hover:text-slate-200"
                   }`}
                 >
-                  {st.label}
+                  {st === "ALL" ? "All Statuses" : st}
                 </button>
               ))}
             </div>
           </div>
         </div>
 
-        {/* Row 2: Sorting & Date Filters */}
-        <div className="pt-3 border-t border-slate-800/70 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 text-xs">
+        {/* Row 2: Sort & Date Filters */}
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 pt-2 border-t border-slate-800/60 text-xs">
           
-          {/* Sorting Control */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-slate-400 text-[11px] font-semibold flex items-center gap-1.5 uppercase tracking-wider">
-              <ArrowUpDown size={13} className="text-indigo-400" />
-              Sort:
-            </span>
-            <div className="w-64 sm:w-72">
-              {isMounted ? (
-                <Select<SortOption, false>
-                  instanceId="job-sort-select"
-                  options={sortOptions}
-                  value={sortOptions.find(opt => opt.sortBy === sortBy && opt.sortOrder === sortOrder) || sortOptions[0]}
-                  onChange={(selected) => {
-                    if (!selected) return;
-                    setSortBy(selected.sortBy);
-                    setSortOrder(selected.sortOrder);
-                    setCurrentPage(1);
-                  }}
-                  styles={customSortSelectStyles}
-                  isSearchable={false}
-                />
-              ) : (
-                <div className="bg-slate-950 border border-slate-800 text-slate-200 font-semibold rounded-xl px-3 py-1.5 text-xs h-[34px] flex items-center">
-                  {sortOptions.find(opt => opt.sortBy === sortBy && opt.sortOrder === sortOrder)?.label || sortOptions[0].label}
-                </div>
-              )}
-            </div>
+          {/* Left: Sorting Select */}
+          <div className="w-full lg:w-96">
+            {isMounted ? (
+              <Select<SortOption, false>
+                instanceId="job-sort-select"
+                options={sortOptions}
+                value={sortOptions.find(o => o.sortBy === sortBy && o.sortOrder === sortOrder) || sortOptions[2]}
+                onChange={handleSortChange}
+                styles={customSortSelectStyles}
+                isSearchable={false}
+                aria-label="Sort options"
+              />
+            ) : (
+              <div className="bg-slate-950 border border-slate-800 text-slate-200 font-semibold rounded-xl px-3 py-1.5 text-xs h-[34px] flex items-center">
+                {sortOptions.find(o => o.sortBy === sortBy && o.sortOrder === sortOrder)?.label || sortOptions[2].label}
+              </div>
+            )}
           </div>
 
-          {/* Date Filter Controls */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-slate-400 text-[11px] font-semibold flex items-center gap-1.5 uppercase tracking-wider">
-              <Calendar size={13} className="text-amber-400" />
-              Date:
-            </span>
-
-            {/* Target Field: Posted vs Scraped */}
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800">
+          {/* Right: Date Filter Controls */}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {/* Date Field Switcher */}
+            <div className="flex items-center bg-slate-950 rounded-xl p-1 border border-slate-800">
               <button
                 type="button"
-                onClick={() => { setDateField("posted"); setCurrentPage(1); }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                onClick={() => setDateField("posted")}
+                className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-all cursor-pointer ${
                   dateField === "posted"
-                    ? "bg-amber-500/20 text-amber-300 border border-amber-500/30 shadow-sm"
-                    : "text-slate-400 hover:text-slate-200"
+                    ? "bg-slate-800 text-indigo-300"
+                    : "text-slate-500 hover:text-slate-300"
                 }`}
               >
-                Posted Date
+                Date Posted
               </button>
               <button
                 type="button"
-                onClick={() => { setDateField("scraped"); setCurrentPage(1); }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                onClick={() => setDateField("scraped")}
+                className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-all cursor-pointer ${
                   dateField === "scraped"
-                    ? "bg-amber-500/20 text-amber-300 border border-amber-500/30 shadow-sm"
-                    : "text-slate-400 hover:text-slate-200"
+                    ? "bg-slate-800 text-indigo-300"
+                    : "text-slate-500 hover:text-slate-300"
                 }`}
               >
-                Scraped Date
+                Date Scraped
               </button>
             </div>
 
-            {/* Date Mode: Any / Exact / Range */}
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800">
-              {(["all", "exact", "range"] as const).map(mode => (
+            {/* Date Type Selector */}
+            <div className="flex items-center bg-slate-950 rounded-xl p-1 border border-slate-800">
+              {(["all", "exact", "range"] as const).map(dt => (
                 <button
-                  key={mode}
+                  key={dt}
                   type="button"
-                  onClick={() => { setDateType(mode); setCurrentPage(1); }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
-                    dateType === mode
+                  onClick={() => { setDateType(dt); setCurrentPage(1); }}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-all cursor-pointer ${
+                    dateType === dt
                       ? "bg-indigo-600 text-white shadow-sm"
-                      : "text-slate-400 hover:text-slate-200"
+                      : "text-slate-500 hover:text-slate-300"
                   }`}
                 >
-                  {mode === "all" ? "Any Time" : mode === "exact" ? "Exact Date" : "Date Range"}
+                  {dt === "all" ? "Any Date" : dt === "exact" ? "Exact Date" : "Date Range"}
                 </button>
               ))}
             </div>
@@ -475,7 +563,7 @@ export default function JobClient({ initialJobs }: JobClientProps) {
                 type="date"
                 value={exactDate}
                 onChange={(e) => { setExactDate(e.target.value); setCurrentPage(1); }}
-                className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 [color-scheme:dark]"
+                className="px-2.5 py-1 bg-slate-950 border border-slate-800 rounded-xl text-[11px] text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 [color-scheme:dark]"
               />
             )}
 
@@ -486,111 +574,72 @@ export default function JobClient({ initialJobs }: JobClientProps) {
                   type="date"
                   value={startDate}
                   onChange={(e) => { setStartDate(e.target.value); setCurrentPage(1); }}
-                  placeholder="From"
-                  className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 [color-scheme:dark]"
+                  className="px-2.5 py-1 bg-slate-950 border border-slate-800 rounded-xl text-[11px] text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 [color-scheme:dark]"
+                  placeholder="Start"
                 />
-                <span className="text-slate-500 text-xs">to</span>
+                <span className="text-slate-600">to</span>
                 <input
                   type="date"
                   value={endDate}
                   onChange={(e) => { setEndDate(e.target.value); setCurrentPage(1); }}
-                  placeholder="To"
-                  className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 [color-scheme:dark]"
+                  className="px-2.5 py-1 bg-slate-950 border border-slate-800 rounded-xl text-[11px] text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 [color-scheme:dark]"
+                  placeholder="End"
                 />
               </div>
             )}
-
-            {/* Clear Date Filter Button */}
-            {(dateType !== "all" || exactDate || startDate || endDate) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setDateType("all");
-                  setExactDate("");
-                  setStartDate("");
-                  setEndDate("");
-                  setCurrentPage(1);
-                }}
-                className="px-2 py-1 rounded-lg bg-slate-950 hover:bg-rose-950/60 text-slate-400 hover:text-rose-300 border border-slate-800 text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
-                title="Reset date filter"
-              >
-                <X size={12} />
-                Reset Date
-              </button>
-            )}
-
           </div>
-
         </div>
       </div>
 
-      {/* Jobs Grid */}
+      {/* Main Jobs Listing Grid */}
       {displayJobs.length === 0 ? (
-        <div className="bg-slate-900/40 border border-slate-800/80 rounded-3xl p-16 text-center space-y-3">
-          <Briefcase className="w-10 h-10 text-slate-600 mx-auto" />
-          <h3 className="text-base font-bold text-slate-300">No qualifying jobs found</h3>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
-            {searchTerm || statusFilter !== "ALL" || sourceFilter !== "ALL" || dateType !== "all"
-              ? "No postings match your active filter criteria. Try resetting filters."
-              : "No jobs have been scraped yet. Configure your rules above and start the Scraper Engine to discover matching opportunities."}
+        <div className="bg-slate-900/40 border border-slate-800/60 rounded-3xl p-12 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 text-indigo-400 flex items-center justify-center mx-auto">
+            {viewMode === "active" ? <Briefcase size={24} /> : <Archive size={24} />}
+          </div>
+          <h3 className="text-base font-bold text-white">
+            {viewMode === "active" ? "No qualified jobs found" : "No archived or soft-deleted jobs"}
+          </h3>
+          <p className="text-xs text-slate-400 max-w-sm mx-auto">
+            {viewMode === "active"
+              ? "Try adjusting your search query, clearing filters, or running a fresh scraper run to discover opportunities."
+              : "When you remove jobs from your active feed or forward them to the parser, they will be preserved here."}
           </p>
         </div>
       ) : (
         <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 transition-opacity duration-200 ${isFetching ? "opacity-60" : "opacity-100"}`}>
           {displayJobs.map((job, idx) => {
-            const title = job.Title || job.title || "Job Title";
-            const company = job.Company || job.company || "Company";
-            const location = job.Location || job.location || "Remote";
+            const title = job.Title || job.title || "Untitled Position";
+            const company = job.Company || job.company || "Unknown Company";
+            const location = job.Location || job.location || "Location not specified";
             const score = typeof job.Score === "number" ? job.Score : 0;
             const refUrl = job.ReferenceURL || job.ReferenceUrl || job.url || "";
-            const status = job.Status || "Filtered";
-            const source = (job.Source || job.source || (refUrl.includes("linkedin") ? "LinkedIn" : "Indeed"));
-            const datePosted = job.DatePosted || job.date_posted || "Recent";
-
-            const isAutoApplied = status.toLowerCase().includes("auto-applied") || job.autoApplied;
-            const isOutreachSent = status.toLowerCase().includes("outreach sent") || (job.sent_emails && job.sent_emails.length > 0);
+            const isLinkedIn = (job.Source || job.source || "").toLowerCase().includes("linkedin") || refUrl.includes("linkedin");
+            const datePosted = job.DatePosted || job.date_posted || "Recently";
 
             return (
-              <div
+              <div 
                 key={job._id || idx}
                 onClick={() => setSelectedJob(job)}
                 className="bg-slate-900/80 hover:bg-slate-900 border border-slate-800/80 hover:border-indigo-500/40 rounded-3xl p-5 shadow-xl transition-all group flex flex-col justify-between cursor-pointer space-y-4 relative overflow-hidden"
               >
                 <div className="space-y-3">
-                  {/* Top Bar: Source & Status Badges */}
+                  {/* Top Meta: Source Tag & Status */}
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-950 border border-slate-800 text-slate-400 uppercase">
-                      {source}
+                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider flex items-center gap-1 ${
+                      isLinkedIn ? "bg-sky-500/10 text-sky-400 border border-sky-500/20" : "bg-indigo-500/10 text-indigo-400 border border-indigo-500/20"
+                    }`}>
+                      {isLinkedIn ? "LinkedIn" : "Indeed"}
                     </span>
 
-                    <div className="flex items-center gap-1.5">
-                      {isAutoApplied ? (
-                        <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-800 flex items-center gap-1">
-                          <CheckCircle size={10} />
-                          AUTO-APPLIED
-                        </span>
-                      ) : isOutreachSent ? (
-                        <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-800 flex items-center gap-1">
-                          <CheckCircle size={10} />
-                          OUTREACH SENT
-                        </span>
-                      ) : status === "Enriched" ? (
-                        <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-800 flex items-center gap-1">
-                          <Sparkles size={10} />
-                          ENRICHED
-                        </span>
-                      ) : (
-                        <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-950/80 text-amber-300 border border-amber-800/80 flex items-center gap-1">
-                          <Tag size={10} />
-                          FILTERED
-                        </span>
-                      )}
-                    </div>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-950 border border-slate-800 text-slate-400">
+                      {job.Status || "Filtered"}
+                    </span>
                   </div>
 
                   {/* Title & Company */}
                   <div>
-                    <h3 className="text-base font-extrabold text-white group-hover:text-indigo-300 transition-colors line-clamp-1 leading-snug">
+                    <h3 className="text-base font-extrabold text-white group-hover:text-indigo-300 transition-colors line-clamp-1 leading-snug" title={title}>
                       {title}
                     </h3>
                     <p className="text-xs font-semibold text-slate-400 flex items-center gap-1.5 mt-1">
@@ -603,7 +652,7 @@ export default function JobClient({ initialJobs }: JobClientProps) {
                     </p>
                   </div>
 
-                  {/* Match Score & Date */}
+                  {/* Score Indicator */}
                   <div className="bg-slate-950/70 p-3 rounded-2xl border border-slate-800/80 space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-slate-400 font-medium flex items-center gap-1">
@@ -628,25 +677,52 @@ export default function JobClient({ initialJobs }: JobClientProps) {
                     {datePosted}
                   </span>
 
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={(e) => openDeleteModal(job, e)}
-                      className="p-2 rounded-xl bg-slate-950 hover:bg-rose-950/80 text-slate-500 hover:text-rose-300 border border-slate-800 transition-colors"
-                      title="Remove job"
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                  {viewMode === "active" ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={(e) => openDeleteModal(job, e)}
+                        className="p-2 rounded-xl bg-slate-950 hover:bg-rose-950/80 text-slate-500 hover:text-rose-300 border border-slate-800 transition-colors cursor-pointer"
+                        title="Remove / soft-delete job from feed"
+                      >
+                        <Trash2 size={13} />
+                      </button>
 
-                    <button
-                      onClick={(e) => handleForwardToParser(job, e)}
-                      className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition-all shadow-md shadow-amber-500/10 active:scale-95 shrink-0"
-                      title="Forward to JD Automation Suite"
-                    >
-                      <Sparkles size={13} />
-                      Forward to JD Parser
-                      <ArrowRight size={13} />
-                    </button>
-                  </div>
+                      <button
+                        onClick={(e) => handleForwardToParser(job, e)}
+                        className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition-all shadow-md shadow-amber-500/10 active:scale-95 shrink-0 cursor-pointer"
+                        title="Forward to JD Automation Suite (archives from active feed)"
+                      >
+                        <Sparkles size={13} />
+                        Forward to JD Parser
+                        <ArrowRight size={13} />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      {job.deletionReason === 'forwarded_to_parser' ? (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/20 truncate max-w-[130px]" title="Forwarded to parser">
+                          Forwarded
+                        </span>
+                      ) : job.deletionReason === 'rejected_post_parsing' ? (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-orange-500/10 text-orange-300 border border-orange-500/20 truncate max-w-[130px]" title={job.subReason || "Post-parse rejection"}>
+                          Parsed Reject
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-rose-500/10 text-rose-300 border border-rose-500/20 truncate max-w-[130px]" title={job.customFeedbackNote || job.subReason || "Soft-deleted"}>
+                          {job.subReason ? job.subReason.replace(/_/g, ' ') : "Rejected"}
+                        </span>
+                      )}
+
+                      <button
+                        onClick={(e) => handleRestoreJob(job, e)}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 border border-emerald-800 font-semibold text-xs flex items-center gap-1.5 transition-all shadow-md shadow-emerald-950/20 active:scale-95 shrink-0 cursor-pointer"
+                        title="Restore this job back to your active feed"
+                      >
+                        <RotateCcw size={13} />
+                        Restore
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -769,42 +845,40 @@ export default function JobClient({ initialJobs }: JobClientProps) {
         </div>
       )}
 
-      {/* Delete Confirmation Modal */}
+      {/* Soft-Delete & AI Feedback Categorization Modal */}
       {jobToDelete && (
         <div 
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200"
-          onClick={() => {
-            if (!isDeleting) setJobToDelete(null);
-          }}
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200"
+          onClick={() => !isDeleting && setJobToDelete(null)}
         >
           <div 
-            className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-5 text-left relative"
+            className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 text-left relative"
             onClick={e => e.stopPropagation()}
           >
             <div className="flex items-start gap-4">
               <div className="w-11 h-11 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
-                <AlertTriangle size={22} />
+                <Trash2 size={22} />
               </div>
               <div className="flex-1 min-w-0">
                 <h3 className="text-base font-bold text-slate-100 leading-snug">
-                  Remove Saved Job?
+                  Soft-Delete & Categorize Job
                 </h3>
-                <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                  Are you sure you want to remove this job from your saved jobs? This action cannot be undone.
+                <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                  This job will be hidden from your qualified feed and archived. Select a reason below to improve future AI matching rules.
                 </p>
               </div>
               <button
                 type="button"
                 disabled={isDeleting}
                 onClick={() => setJobToDelete(null)}
-                className="text-slate-500 hover:text-slate-300 transition-colors p-1 rounded-lg"
+                className="text-slate-500 hover:text-slate-300 transition-colors p-1 rounded-lg cursor-pointer"
               >
                 <X size={18} />
               </button>
             </div>
 
             {/* Target Job Info Card */}
-            <div className="bg-slate-950/80 border border-slate-800/80 rounded-xl p-3.5 space-y-1.5">
+            <div className="bg-slate-950/80 border border-slate-800/80 rounded-xl p-3 space-y-1">
               <div className="text-sm font-semibold text-slate-200 truncate">
                 {jobToDelete.Title || jobToDelete.title || "Untitled Position"}
               </div>
@@ -821,13 +895,59 @@ export default function JobClient({ initialJobs }: JobClientProps) {
               </div>
             </div>
 
+            {/* 1-Click Preset Reason Badges */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
+                <span>Why are you removing this?</span>
+                <span className="text-[10px] text-indigo-400 font-mono">1-Click Feedback</span>
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {DELETION_REASONS.map((r) => {
+                  const isSelected = selectedSubReason === r.id;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setSelectedSubReason(r.id)}
+                      className={`p-2 rounded-xl text-left border transition-all cursor-pointer ${
+                        isSelected 
+                          ? "bg-indigo-950/80 border-indigo-500 text-white shadow-sm shadow-indigo-500/20" 
+                          : "bg-slate-950/60 border-slate-800/80 text-slate-400 hover:text-slate-200 hover:border-slate-700"
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-semibold">
+                        <span>{r.icon}</span>
+                        <span className="truncate">{r.label}</span>
+                      </div>
+                      <p className="text-[10px] text-slate-500 truncate mt-0.5">{r.desc}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Optional Custom Note Input */}
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium text-slate-400 flex items-center justify-between">
+                <span>Custom feedback note</span>
+                <span className="text-slate-500 text-[10px]">(Optional - parsed for AI rules)</span>
+              </label>
+              <input
+                type="text"
+                value={customNote}
+                onChange={(e) => setCustomNote(e.target.value)}
+                placeholder="e.g. Wants 5+ years Angular or non-remote daily commute..."
+                className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+
             {/* Actions */}
-            <div className="flex items-center justify-end gap-3 pt-2">
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-800/60">
               <button
                 type="button"
                 disabled={isDeleting}
                 onClick={() => setJobToDelete(null)}
-                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold transition-colors disabled:opacity-50"
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
               >
                 Cancel
               </button>
@@ -835,17 +955,17 @@ export default function JobClient({ initialJobs }: JobClientProps) {
                 type="button"
                 disabled={isDeleting}
                 onClick={confirmDeleteJob}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all shadow-lg shadow-rose-600/20 disabled:opacity-50"
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all shadow-lg shadow-rose-600/20 disabled:opacity-50 cursor-pointer"
               >
                 {isDeleting ? (
                   <>
                     <Loader2 size={14} className="animate-spin" />
-                    Removing...
+                    Hiding...
                   </>
                 ) : (
                   <>
                     <Trash2 size={14} />
-                    Remove Job
+                    Soft-Delete & Hide
                   </>
                 )}
               </button>

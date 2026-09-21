@@ -1,15 +1,15 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { 
-  Terminal, 
-  Play, 
-  RotateCcw, 
-  AlertTriangle, 
-  CheckCircle, 
-  Pause, 
-  Sliders, 
-  Layers, 
+import {
+  Terminal,
+  Play,
+  RotateCcw,
+  AlertTriangle,
+  CheckCircle,
+  Pause,
+  Sliders,
+  Layers,
   Sparkles,
   Info,
   ExternalLink,
@@ -44,16 +44,16 @@ export default function PipelineRunner() {
   const logs = Array.isArray(pipelineData?.logs)
     ? pipelineData.logs.join("\n")
     : typeof pipelineData?.logs === "string"
-    ? pipelineData.logs
-    : "";
+      ? pipelineData.logs
+      : "";
 
   const isEmailConfigured = !!emailConfigData?.email && !!emailConfigData?.password;
   const isLoading = isStarting || isPausing || isResuming;
 
   const [autoApply, setAutoApply] = useState(false);
-  const [sources, setSources] = useState<{ linkedin: boolean; indeed: boolean }>({ 
-    linkedin: true, 
-    indeed: false 
+  const [sources, setSources] = useState<{ linkedin: boolean; indeed: boolean }>({
+    linkedin: true,
+    indeed: false
   });
   const [copiedLogs, setCopiedLogs] = useState(false);
   const logContainerRef = useRef<HTMLDivElement>(null);
@@ -99,20 +99,20 @@ export default function PipelineRunner() {
         return;
       }
 
-      await startPipeline({ 
-        autoApply, 
-        clearData, 
-        sources: activeSources, 
-        config: { autoApply, clearData, sources: activeSources } 
+      await startPipeline({
+        autoApply,
+        clearData,
+        sources: activeSources,
+        config: { autoApply, clearData, sources: activeSources }
       } as any).unwrap();
 
-      const sourceLabel = activeSources.length === 2 
-        ? "LinkedIn & Indeed" 
+      const sourceLabel = activeSources.length === 2
+        ? "LinkedIn & Indeed"
         : activeSources[0] === "linkedin" ? "LinkedIn" : "Indeed";
 
       toast.success(
-        autoApply 
-          ? `${sourceLabel} scraper started with Auto-Apply enabled!` 
+        autoApply
+          ? `${sourceLabel} scraper started with Auto-Apply enabled!`
           : `${sourceLabel} scraper started!`
       );
       refetchStatus();
@@ -226,7 +226,7 @@ export default function PipelineRunner() {
 
         {/* Global Pipeline Action Controls */}
         <div className="flex flex-wrap items-center gap-3">
-          
+
           {/* Auto-Apply Toggle */}
           <div className="flex items-center gap-2.5 bg-slate-950 px-3.5 py-1.5 rounded-full border border-slate-800" title="When ON: automatically parses newly scraped jobs in background and sends emails to resolved HR contacts">
             <div className="flex flex-col">
@@ -247,26 +247,24 @@ export default function PipelineRunner() {
               <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-sm absolute transition-transform ${autoApply ? 'translate-x-4' : 'translate-x-0.5'}`} />
             </button>
           </div>
-          
+
           {/* Sources Checkboxes */}
-          <div className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-xs transition-colors ${
-            !hasSelectedSources 
-              ? "bg-slate-950 border-amber-500/50 shadow-sm shadow-amber-500/10" 
+          <div className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-xs transition-colors ${!hasSelectedSources
+              ? "bg-slate-950 border-amber-500/50 shadow-sm shadow-amber-500/10"
               : "bg-slate-950 border-slate-800"
-          }`}>
+            }`}>
             <span className="text-[10px] uppercase font-bold text-slate-500 mr-0.5">Sources:</span>
-            
-            <label 
+
+            <label
               title={status === "Running" ? "Cannot change sources while scraper is running" : "Toggle LinkedIn as scraper source"}
-              className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md cursor-pointer text-xs font-medium transition-all ${
-                sources.linkedin 
-                  ? "text-sky-300 bg-sky-950/50 border border-sky-800/60 font-semibold" 
+              className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md cursor-pointer text-xs font-medium transition-all ${sources.linkedin
+                  ? "text-sky-300 bg-sky-950/50 border border-sky-800/60 font-semibold"
                   : "text-slate-400 hover:text-slate-200 border border-transparent"
-              } ${isLoading || status === "Running" ? "cursor-not-allowed opacity-60" : ""}`}
+                } ${isLoading || status === "Running" ? "cursor-not-allowed opacity-60" : ""}`}
             >
-              <input 
-                type="checkbox" 
-                checked={sources.linkedin} 
+              <input
+                type="checkbox"
+                checked={sources.linkedin}
                 onChange={(e) => setSources(prev => ({ ...prev, linkedin: e.target.checked }))}
                 className="w-3.5 h-3.5 rounded text-sky-600 focus:ring-sky-500 cursor-pointer bg-slate-900 border-slate-700"
                 disabled={isLoading || status === "Running"}
@@ -274,17 +272,16 @@ export default function PipelineRunner() {
               LinkedIn
             </label>
 
-            <label 
+            <label
               title={status === "Running" ? "Cannot change sources while scraper is running" : "Toggle Indeed as scraper source"}
-              className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md cursor-pointer text-xs font-medium transition-all ${
-                sources.indeed 
-                  ? "text-blue-300 bg-blue-950/50 border border-blue-800/60 font-semibold" 
+              className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md cursor-pointer text-xs font-medium transition-all ${sources.indeed
+                  ? "text-blue-300 bg-blue-950/50 border border-blue-800/60 font-semibold"
                   : "text-slate-400 hover:text-slate-200 border border-transparent"
-              } ${isLoading || status === "Running" ? "cursor-not-allowed opacity-60" : ""}`}
+                } ${isLoading || status === "Running" ? "cursor-not-allowed opacity-60" : ""}`}
             >
-              <input 
-                type="checkbox" 
-                checked={sources.indeed} 
+              <input
+                type="checkbox"
+                checked={sources.indeed}
                 onChange={(e) => setSources(prev => ({ ...prev, indeed: e.target.checked }))}
                 className="w-3.5 h-3.5 rounded text-blue-600 focus:ring-blue-500 cursor-pointer bg-slate-900 border-slate-700"
                 disabled={isLoading || status === "Running"}
@@ -330,19 +327,18 @@ export default function PipelineRunner() {
                 }}
                 disabled={isLoading || !hasSelectedSources}
                 title={
-                  !hasSelectedSources 
-                    ? "Select a source to restart scraper" 
-                    : isOnlyLinkedIn 
-                    ? "Clear Data & Restart LinkedIn Scraper" 
-                    : isOnlyIndeed 
-                    ? "Clear Data & Restart Indeed Scraper" 
-                    : "Clear Data & Restart (All Sources)"
+                  !hasSelectedSources
+                    ? "Select a source to restart scraper"
+                    : isOnlyLinkedIn
+                      ? "Clear Data & Restart LinkedIn Scraper"
+                      : isOnlyIndeed
+                        ? "Clear Data & Restart Indeed Scraper"
+                        : "Clear Data & Restart (All Sources)"
                 }
-                className={`p-2 rounded-full transition-all border ${
-                  hasSelectedSources 
-                    ? "bg-rose-950/80 text-rose-300 border-rose-800 hover:bg-rose-900 active:scale-90" 
+                className={`p-2 rounded-full transition-all border ${hasSelectedSources
+                    ? "bg-rose-950/80 text-rose-300 border-rose-800 hover:bg-rose-900 active:scale-90"
                     : "bg-slate-800/50 text-slate-600 border-slate-700/50 cursor-not-allowed opacity-50"
-                }`}
+                  }`}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
@@ -381,23 +377,21 @@ export default function PipelineRunner() {
         <div className="flex items-center gap-2">
           <button
             onClick={() => setActiveTab("console")}
-            className={`px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
-              activeTab === "console" 
-                ? "bg-indigo-600/20 text-indigo-400 border border-indigo-500/30" 
+            className={`px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${activeTab === "console"
+                ? "bg-indigo-600/20 text-indigo-400 border border-indigo-500/30"
                 : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
-            }`}
+              }`}
           >
             <Terminal size={14} />
             Execution Console
           </button>
-          
+
           <button
             onClick={() => setActiveTab("linkedin")}
-            className={`px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
-              activeTab === "linkedin" 
-                ? "bg-sky-600/20 text-sky-400 border border-sky-500/30" 
+            className={`px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${activeTab === "linkedin"
+                ? "bg-sky-600/20 text-sky-400 border border-sky-500/30"
                 : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
-            }`}
+              }`}
           >
             <Sliders size={14} />
             LinkedIn Rules
@@ -408,11 +402,10 @@ export default function PipelineRunner() {
 
           <button
             onClick={() => setActiveTab("indeed")}
-            className={`px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
-              activeTab === "indeed" 
-                ? "bg-blue-600/20 text-blue-400 border border-blue-500/30" 
+            className={`px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${activeTab === "indeed"
+                ? "bg-blue-600/20 text-blue-400 border border-blue-500/30"
                 : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
-            }`}
+              }`}
           >
             <Sliders size={14} />
             Indeed Rules
@@ -454,7 +447,7 @@ export default function PipelineRunner() {
                 </button>
               </div>
             )}
-            <div ref={logContainerRef} className="bg-slate-950 rounded-2xl p-4 pr-32 overflow-x-auto overflow-y-auto font-mono text-xs text-emerald-400 h-[340px] border border-slate-800 shadow-inner relative w-full leading-relaxed">
+            <div ref={logContainerRef} className="bg-slate-950 rounded-2xl p-4 pr-32 overflow-x-auto overflow-y-auto font-mono text-xs scrollbar-thin scrollbar-thumb-slate-700 scrollbar-track-slate-950 text-emerald-400 h-[340px] border border-slate-800 shadow-inner relative w-full leading-relaxed">
               {logs ? (
                 <pre className="whitespace-pre-wrap break-all">{logs}</pre>
               ) : (

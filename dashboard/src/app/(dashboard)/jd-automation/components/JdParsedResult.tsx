@@ -18,16 +18,18 @@ import {
   Globe,
   Users,
   DollarSign,
-  Target
+  Target,
+  Trash2
 } from "lucide-react";
 import { ParseResponse } from "../types";
 
 
 interface JdParsedResultProps {
   result: ParseResponse;
+  onDiscard?: () => void;
 }
 
-export default function JdParsedResult({ result }: JdParsedResultProps) {
+export default function JdParsedResult({ result, onDiscard }: JdParsedResultProps) {
   const [showSnippets, setShowSnippets] = useState(false);
   const [editingUrl, setEditingUrl] = useState(false);
   const [customUrl, setCustomUrl] = useState("");
@@ -76,28 +78,41 @@ export default function JdParsedResult({ result }: JdParsedResultProps) {
             </span>
           </div>
 
-          {/* Prominent Action to Open Original JD Page or Add Link */}
-          {cleanUrl ? (
-            <a
-              href={cleanUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 transition-all hover:scale-[1.02] active:scale-95 cursor-pointer"
-              title="Open original job posting in a new tab"
-            >
-              <ExternalLink size={13} />
-              Open Original JD Page
-            </a>
-          ) : (
-            <button
-              onClick={() => setEditingUrl(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-amber-300 text-xs font-semibold transition-all cursor-pointer"
-              title="Attach original JD URL"
-            >
-              <ExternalLink size={12} />
-              + Add JD Page Link
-            </button>
-          )}
+          {/* Action to Open Original JD Page or Discard Job */}
+          <div className="flex items-center gap-2">
+            {cleanUrl ? (
+              <a
+                href={cleanUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-bold text-xs shadow-md shadow-amber-500/20 transition-all hover:scale-[1.02] active:scale-95 cursor-pointer"
+                title="Open original job posting in a new tab"
+              >
+                <ExternalLink size={13} />
+                Open JD
+              </a>
+            ) : (
+              <button
+                onClick={() => setEditingUrl(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-amber-300 text-xs font-semibold transition-all cursor-pointer"
+                title="Attach original JD URL"
+              >
+                <ExternalLink size={12} />
+                + URL
+              </button>
+            )}
+
+            {onDiscard && (
+              <button
+                onClick={onDiscard}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-rose-950/80 text-slate-400 hover:text-rose-300 border border-slate-800 text-xs font-semibold transition-all cursor-pointer shadow-sm"
+                title="Discard and soft-delete this job from pipeline"
+              >
+                <Trash2 size={13} />
+                Discard
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Inline URL Input Form */}

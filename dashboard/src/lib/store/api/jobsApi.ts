@@ -30,6 +30,12 @@ export interface JobItem {
   outreach_history?: any[];
   updated_at?: string;
   created_at?: string;
+  isDeleted?: boolean;
+  deletedAt?: string;
+  deletionReason?: string;
+  subReason?: string;
+  customFeedbackNote?: string;
+  restoredAt?: string;
 }
 
 export interface GetJobsParams {
@@ -39,13 +45,17 @@ export interface GetJobsParams {
   search?: string;
   status?: string;
   source?: string;
-  sortBy?: 'score' | 'date' | string;
+  sortBy?: 'score' | 'date' | 'deletedAt' | string;
   sortOrder?: 'asc' | 'desc' | string;
   dateField?: 'posted' | 'scraped' | string;
   dateType?: 'all' | 'exact' | 'range' | string;
   exactDate?: string;
   startDate?: string;
   endDate?: string;
+  deleted?: boolean | string;
+  isDeleted?: boolean | string;
+  deletionReason?: string;
+  subReason?: string;
 }
 
 export interface JobsResponse {
@@ -83,17 +93,36 @@ export const jobsApi = baseApi.injectEndpoints({
           : [{ type: 'Jobs', id: 'LIST' }],
     }),
 
+    getDeletedJobs: builder.query<JobsResponse, GetJobsParams | void>({
+      query: (params) => {
+        if (!params) return '/jobs/deleted';
+        const searchParams = new URLSearchParams();
+        Object.entries(params).forEach(([key, value]) => {
+          if (value !== undefined && value !== null && value !== '') {
+            searchParams.set(key, String(value));
+          }
+        });
+        const qs = searchParams.toString();
+        return qs ? `/jobs/deleted?${qs}` : '/jobs/deleted';
+      },
+      providesTags: [{ type: 'Jobs', id: 'LIST' }],
+    }),
+
     deleteJob: builder.mutation<
-      { success: boolean; message: string; deletedCount?: number },
-      { id?: string; refUrl?: string }
+      { success: boolean; message: string; modifiedCount?: number; jobId?: string },
+      { id?: string; refUrl?: string; reason?: string; subReason?: string; customNote?: string }
     >({
-      query: ({ id, refUrl }) => {
+      query: ({ id, refUrl, reason, subReason, customNote }) => {
         const params = new URLSearchParams();
         if (id) params.set('id', id);
         if (refUrl) params.set('refUrl', refUrl);
+        if (reason) params.set('reason', reason);
+        if (subReason) params.set('subReason', subReason);
+        if (customNote) params.set('customNote', customNote);
         return {
           url: `/jobs?${params.toString()}`,
           method: 'DELETE',
+          body: { reason, subReason, customNote }
         };
       },
       async onQueryStarted({ id, refUrl }, { dispatch, queryFulfilled }) {
@@ -114,6 +143,23 @@ export const jobsApi = baseApi.injectEndpoints({
         } catch {
           patchResult.undo();
         }
+      },
+      invalidatesTags: [{ type: 'Jobs', id: 'LIST' }, 'Activities'],
+    }),
+
+    restoreJob: builder.mutation<
+      { success: boolean; message: string; jobId?: string },
+      { id?: string; refUrl?: string }
+    >({
+      query: ({ id, refUrl }) => {
+        const params = new URLSearchParams();
+        if (id) params.set('id', id);
+        if (refUrl) params.set('refUrl', refUrl);
+        params.set('action', 'restore');
+        return {
+          url: `/jobs?${params.toString()}`,
+          method: 'PATCH',
+        };
       },
       invalidatesTags: [{ type: 'Jobs', id: 'LIST' }, 'Activities'],
     }),
@@ -143,7 +189,9 @@ export const jobsApi = baseApi.injectEndpoints({
 
 export const {
   useGetJobsQuery,
+  useGetDeletedJobsQuery,
   useDeleteJobMutation,
+  useRestoreJobMutation,
   useRerunJobMutation,
   useUpdateJobsMutation,
 } = jobsApi;

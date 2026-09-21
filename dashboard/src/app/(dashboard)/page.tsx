@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { Suspense } from 'react';
 import JobClient, { Job } from '@/components/ui/JobClient';
 import PipelineRunner from '@/components/ui/PipelineRunner';
 import CustomSearchBar from '@/components/ui/CustomSearchBar';
@@ -169,7 +170,9 @@ export default async function Home() {
 
         {/* Filtered Scraped Jobs Grid with 'Forward to JD Parser' CTAs */}
         <div className="pt-4 border-t border-slate-800/80">
-          <JobClient initialJobs={jobList} />
+          <Suspense fallback={<div className="p-8 text-center text-xs text-slate-500">Loading jobs...</div>}>
+            <JobClient initialJobs={jobList} />
+          </Suspense>
         </div>
 
       </div>
