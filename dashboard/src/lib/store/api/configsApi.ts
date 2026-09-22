@@ -25,10 +25,33 @@ export interface HiristConfigData {
   [key: string]: any;
 }
 
+export interface LinkedInSearchTarget {
+  location: string;
+  role: string;
+  salaryMin?: string;
+  salaryCurrency?: string;
+  salaryPeriod?: string;
+  workMode: string[]; // ["1", "2"] where 1=On-site, 2=Remote, 3=Hybrid
+  llmModel?: string;
+  customInstructions?: string;
+}
+
 export interface LinkedinConfigData {
+  minScore: number;
+  llmModel: string;
+  searches: LinkedInSearchTarget[];
+  // Legacy / fallback fields
+  role?: string;
+  location?: string;
+  workMode?: string | string[];
+  salaryMin?: string;
+  salaryCurrency?: string;
+  salaryPeriod?: string;
+  customInstructions?: string;
+  resumeLink?: string;
+  customUrl?: string;
   sessionCookie?: string;
   keywords?: string[];
-  location?: string;
   [key: string]: any;
 }
 

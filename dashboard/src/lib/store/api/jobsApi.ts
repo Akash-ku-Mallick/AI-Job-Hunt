@@ -1,4 +1,6 @@
 import { baseApi } from './baseApi';
+import { JobStatus } from '@/types/jobStatus';
+export { JobStatus } from '@/types/jobStatus';
 
 export interface JobItem {
   _id?: string;
@@ -17,7 +19,7 @@ export interface JobItem {
   ReferenceURL?: string;
   ReferenceUrl?: string;
   url?: string;
-  Status?: string;
+  Status?: JobStatus | string;
   Score?: number;
   Source?: string;
   source?: string;
@@ -56,6 +58,16 @@ export interface GetJobsParams {
   isDeleted?: boolean | string;
   deletionReason?: string;
   subReason?: string;
+}
+
+export interface CleanUpJobsParams {
+  dateRange: 'all' | 'range';
+  startDate?: string;
+  endDate?: string;
+  dateField?: 'scraped' | 'posted';
+  deleteType: 'soft' | 'permanent';
+  permanentScope?: 'active_only' | 'all_including_archived';
+  target?: 'unprocessed' | 'all';
 }
 
 export interface JobStatsResponse {
@@ -127,20 +139,21 @@ export const jobsApi = baseApi.injectEndpoints({
     }),
 
     deleteJob: builder.mutation<
-      { success: boolean; message: string; modifiedCount?: number; jobId?: string },
-      { id?: string; refUrl?: string; reason?: string; subReason?: string; customNote?: string }
+      { success: boolean; message: string; modifiedCount?: number; jobId?: string; deleteType?: string },
+      { id?: string; refUrl?: string; reason?: string; subReason?: string; customNote?: string; permanent?: boolean }
     >({
-      query: ({ id, refUrl, reason, subReason, customNote }) => {
+      query: ({ id, refUrl, reason, subReason, customNote, permanent }) => {
         const params = new URLSearchParams();
         if (id) params.set('id', id);
         if (refUrl) params.set('refUrl', refUrl);
         if (reason) params.set('reason', reason);
         if (subReason) params.set('subReason', subReason);
         if (customNote) params.set('customNote', customNote);
+        if (permanent) params.set('permanent', 'true');
         return {
           url: `/jobs?${params.toString()}`,
           method: 'DELETE',
-          body: { reason, subReason, customNote }
+          body: { reason, subReason, customNote, permanent }
         };
       },
       async onQueryStarted({ id, refUrl }, { dispatch, queryFulfilled }) {
@@ -202,6 +215,18 @@ export const jobsApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: [{ type: 'Jobs', id: 'LIST' }, { type: 'Jobs', id: 'STATS' }, 'Activities'],
     }),
+
+    cleanUpJobs: builder.mutation<
+      { success: boolean; message: string; count: number; deleteType: string },
+      CleanUpJobsParams
+    >({
+      query: (body) => ({
+        url: '/jobs/clean-up',
+        method: 'DELETE',
+        body,
+      }),
+      invalidatesTags: [{ type: 'Jobs', id: 'LIST' }, { type: 'Jobs', id: 'STATS' }, 'Activities'],
+    }),
   }),
 });
 
@@ -213,4 +238,5 @@ export const {
   useRestoreJobMutation,
   useRerunJobMutation,
   useUpdateJobsMutation,
+  useCleanUpJobsMutation,
 } = jobsApi;
