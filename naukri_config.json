@@ -10,5 +10,5 @@
   "salaryPeriod": "Yearly",
   "customInstructions": "Prioritize Full Stack roles with React, Next.js, Node.js or Java Fullstack. Check AI integrations (LLM, RAG).",
   "minScore": 75,
-  "llmModel": "llama-3.1-8b-instant"
+  "llmModel": "openai/gpt-oss-120b"
 }

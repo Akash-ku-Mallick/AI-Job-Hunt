@@ -103,7 +103,7 @@ const createDefaultTarget = (location = "Remote", role = "Full Stack Developer")
   salaryCurrency: "INR",
   salaryPeriod: "Monthly",
   workMode: ["2"], // Remote by default
-  llmModel: "llama3.2",
+  llmModel: "openai/gpt-oss-120b",
   customInstructions: "",
 });
 
@@ -113,7 +113,7 @@ export default function LinkedInConfigurator() {
 
   const [commonConfig, setCommonConfig] = useState<{ minScore: number; llmModel: string }>({
     minScore: 80,
-    llmModel: "llama3.2",
+    llmModel: "openai/gpt-oss-120b",
   });
 
   const [targets, setTargets] = useState<LinkedInSearchTarget[]>([
@@ -127,7 +127,7 @@ export default function LinkedInConfigurator() {
   useEffect(() => {
     if (fetchedConfig) {
       const minScore = typeof fetchedConfig.minScore === "number" ? fetchedConfig.minScore : 80;
-      const llmModel = fetchedConfig.llmModel || "llama3.2";
+      const llmModel = fetchedConfig.llmModel || "openai/gpt-oss-120b";
 
       let initialTargets: LinkedInSearchTarget[] = [];
       if (Array.isArray(fetchedConfig.searches) && fetchedConfig.searches.length > 0) {
@@ -359,12 +359,12 @@ export default function LinkedInConfigurator() {
                 onChange={(e) => setEditCommon((prev) => ({ ...prev, llmModel: e.target.value }))}
                 className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
               >
-                <option value="llama3.2">Llama 3.2 (Default Fast)</option>
-                <option value="llama3.1">Llama 3.1</option>
-                <option value="llama-3.1-8b-instant">Llama 3.1 8B Instant (Groq)</option>
-                <option value="llama-3.3-70b-versatile">Llama 3.3 70B Versatile (Groq)</option>
-                <option value="mistral">Mistral</option>
-                <option value="gemma2">Gemma 2</option>
+                <option value="openai/gpt-oss-120b">OpenAI GPT-OSS 120B (Groq ~500 tps - Recommended)</option>
+                <option value="openai/gpt-oss-20b">OpenAI GPT-OSS 20B (Groq ~1000 tps - Ultra Fast)</option>
+                <option value="qwen/qwen3.8-27b">Qwen 3.8 27B (Groq ~450 tps)</option>
+                <option value="llama-3.1-8b-instant">Llama 3.1 8B (Groq Legacy)</option>
+                <option value="llama-3.3-70b-versatile">Llama 3.3 70B (Groq Legacy)</option>
+                <option value="llama3.2">Llama 3.2 (Local Ollama)</option>
               </select>
             </div>
           </div>
@@ -608,12 +608,12 @@ export default function LinkedInConfigurator() {
                           onChange={(e) => updateTargetField(idx, "llmModel", e.target.value)}
                           className="w-full px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                         >
-                          <option value="llama3.2">Llama 3.2</option>
-                          <option value="llama3.1">Llama 3.1</option>
-                          <option value="llama-3.1-8b-instant">Llama 3.1 8B</option>
-                          <option value="llama-3.3-70b-versatile">Llama 3.3 70B</option>
-                          <option value="mistral">Mistral</option>
-                          <option value="gemma2">Gemma 2</option>
+                          <option value="openai/gpt-oss-120b">OpenAI GPT-OSS 120B (Groq ~500 tps - Recommended)</option>
+                          <option value="openai/gpt-oss-20b">OpenAI GPT-OSS 20B (Groq ~1000 tps - Ultra Fast)</option>
+                          <option value="qwen/qwen3.8-27b">Qwen 3.8 27B (Groq ~450 tps)</option>
+                          <option value="llama-3.1-8b-instant">Llama 3.1 8B (Groq Legacy)</option>
+                          <option value="llama-3.3-70b-versatile">Llama 3.3 70B (Groq Legacy)</option>
+                          <option value="llama3.2">Llama 3.2 (Local Ollama)</option>
                         </select>
                       </div>
                     </div>

@@ -22,7 +22,7 @@ export default function NaukriConfigurator() {
     salaryPeriod: "Yearly",
     customInstructions: "Prioritize Full Stack roles with React, Next.js, Node.js or Java Fullstack. Check AI integrations (LLM, RAG).",
     minScore: 75,
-    llmModel: "llama-3.1-8b-instant"
+    llmModel: "openai/gpt-oss-120b"
   });
 
   const [isEditing, setIsEditing] = useState(false);
@@ -320,18 +320,20 @@ export default function NaukriConfigurator() {
             </label>
             {isEditing ? (
               <select
-                value={editConfig.llmModel || "llama-3.1-8b-instant"}
+                value={editConfig.llmModel || "openai/gpt-oss-120b"}
                 onChange={(e) => updateConfig("llmModel", e.target.value)}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
               >
-                <option value="llama-3.1-8b-instant">Groq: llama-3.1-8b-instant (Fastest, Recommended)</option>
-                <option value="llama-3.3-70b-versatile">Groq: llama-3.3-70b-versatile (Deep Reasoner)</option>
-                <option value="mixtral-8x7b-32768">Groq: mixtral-8x7b-32768</option>
-                <option value="gemini-2.0-flash">Google: gemini-2.0-flash</option>
+                <option value="openai/gpt-oss-120b">OpenAI GPT-OSS 120B (Groq ~500 tps - Recommended)</option>
+                <option value="openai/gpt-oss-20b">OpenAI GPT-OSS 20B (Groq ~1000 tps - Ultra Fast)</option>
+                <option value="qwen/qwen3.8-27b">Qwen 3.8 27B (Groq ~450 tps)</option>
+                <option value="llama-3.1-8b-instant">Llama 3.1 8B (Groq Legacy)</option>
+                <option value="llama-3.3-70b-versatile">Llama 3.3 70B (Groq Legacy)</option>
+                <option value="llama3.2">Llama 3.2 (Local Ollama)</option>
               </select>
             ) : (
               <div className="text-xs font-semibold text-indigo-300 bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80 font-mono">
-                {config.llmModel || "llama-3.1-8b-instant"}
+                {config.llmModel || "openai/gpt-oss-120b"}
               </div>
             )}
           </div>

@@ -9,6 +9,9 @@ interface IndeedConfig {
   isEnabled?: boolean;
   role: string;
   location: string;
+  fromage?: string;
+  radius?: string;
+  customUrl?: string;
   salaryMin: string;
   salaryCurrency: string;
   salaryPeriod: string;
@@ -17,6 +20,7 @@ interface IndeedConfig {
   minScore?: number;
   llmModel?: string;
   resumeLink?: string;
+  [key: string]: any;
 }
 
 export default function IndeedConfigurator() {
@@ -33,7 +37,7 @@ export default function IndeedConfigurator() {
     workMode: "Remote",
     customInstructions: "",
     minScore: 80,
-    llmModel: "llama3.2",
+    llmModel: "openai/gpt-oss-120b",
     resumeLink: ""
   });
 
@@ -160,7 +164,7 @@ export default function IndeedConfigurator() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="border border-slate-800/80 p-4 rounded-2xl bg-slate-950/60">
                 <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">AI LLM Model</p>
-                <h3 className="font-bold text-cyan-300 text-sm">{config.llmModel || "llama3.2"}</h3>
+                <h3 className="font-bold text-cyan-300 text-sm">{config.llmModel || "openai/gpt-oss-120b"}</h3>
               </div>
               <div className="border border-slate-800/80 p-4 rounded-2xl bg-slate-950/60">
                 <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">Min Score Threshold</p>
@@ -169,8 +173,8 @@ export default function IndeedConfigurator() {
             </div>
 
             <div className="border border-slate-800/80 p-4 rounded-2xl bg-slate-950/60">
-              <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">Custom Evaluation Instructions</p>
-              <p className="font-mono text-xs text-slate-300 bg-slate-900/90 p-3 border border-slate-800 rounded-xl whitespace-pre-wrap leading-relaxed">{config.customInstructions || "No custom instructions provided."}</p>
+              <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">Filtering & Match Instructions</p>
+              <p className="text-xs text-slate-300 leading-relaxed italic">{config.customInstructions || "None provided"}</p>
             </div>
           </div>
         </div>
@@ -195,6 +199,9 @@ export default function IndeedConfigurator() {
                 className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
               />
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Work Mode</label>
               <select
@@ -208,7 +215,28 @@ export default function IndeedConfigurator() {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Minimum Salary</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Max Age (Days)</label>
+              <input
+                type="number"
+                value={editConfig.fromage}
+                onChange={(e) => updateConfig("fromage", e.target.value)}
+                className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Radius (Miles)</label>
+              <input
+                type="number"
+                value={editConfig.radius}
+                onChange={(e) => updateConfig("radius", e.target.value)}
+                className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Min Salary</label>
               <div className="flex gap-2">
                 <select
                   value={editConfig.salaryCurrency}
@@ -233,14 +261,15 @@ export default function IndeedConfigurator() {
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">AI Model</label>
                 <select
-                  value={editConfig.llmModel || "llama3.2"}
+                  value={editConfig.llmModel || "openai/gpt-oss-120b"}
                   onChange={(e) => updateConfig("llmModel", e.target.value)}
                   className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
                 >
-                  <option value="llama3.2">Llama 3.2</option>
-                  <option value="llama3.1">Llama 3.1</option>
-                  <option value="mistral">Mistral</option>
-                  <option value="gemma2">Gemma 2</option>
+                  <option value="openai/gpt-oss-120b">OpenAI GPT-OSS 120B (Groq ~500 tps - Recommended)</option>
+                  <option value="openai/gpt-oss-20b">OpenAI GPT-OSS 20B (Groq ~1000 tps - Ultra Fast)</option>
+                  <option value="qwen/qwen3.8-27b">Qwen 3.8 27B (Groq ~450 tps)</option>
+                  <option value="llama-3.1-8b-instant">Llama 3.1 8B (Groq Legacy)</option>
+                  <option value="llama3.2">Llama 3.2 (Local Ollama)</option>
                 </select>
               </div>
               <div>

@@ -10,5 +10,5 @@
   "salaryPeriod": "Monthly",
   "customInstructions": "Filter for React, Node.js, and TypeScript engineering roles.",
   "minScore": 75,
-  "llmModel": "llama-3.1-8b-instant"
+  "llmModel": "openai/gpt-oss-120b"
 }

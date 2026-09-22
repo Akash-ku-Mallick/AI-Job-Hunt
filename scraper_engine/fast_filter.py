@@ -97,14 +97,14 @@ def tier2_parallel_llm_filter(
     max_workers: int = 5
 ) -> List[Dict[str, Any]]:
     """
-    Tier 2: Fast Parallel LLM Fit Evaluation using fast-tier models (llama-3.1-8b-instant).
+    Tier 2: Fast Parallel LLM Fit Evaluation using production Groq models (openai/gpt-oss-120b).
     Evaluates only the candidate jobs passing Tier 1 in seconds.
     """
     if not jobs:
         return []
         
     min_score = config.get("minScore", 70)
-    llm_model = config.get("llmModel", "llama-3.1-8b-instant")
+    llm_model = config.get("llmModel", "openai/gpt-oss-120b")
     custom_instructions = config.get("customInstructions", "")
     
     # Salary instruction addition

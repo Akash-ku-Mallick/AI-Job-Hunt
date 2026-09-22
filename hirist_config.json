@@ -11,6 +11,6 @@
   "salaryPeriod": "Yearly",
   "customInstructions": "Prioritize Next.js, MERN, React Native, and AI integrations (LLM, RAG, OpenAI API). Ignore Angular and .NET.",
   "minScore": 75,
-  "llmModel": "llama-3.1-8b-instant",
+  "llmModel": "openai/gpt-oss-120b",
   "resumeLink": "https://collection.cloudinary.com/ddcwkfmxq/ca498b940120d359388d949e70307c69"
 }

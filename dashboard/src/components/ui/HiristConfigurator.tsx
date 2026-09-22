@@ -23,7 +23,7 @@ export default function HiristConfigurator() {
     salaryPeriod: "Yearly",
     customInstructions: "Prioritize Next.js, MERN, React Native, and AI integrations (LLM, RAG). Ignore Angular/.NET.",
     minScore: 75,
-    llmModel: "llama-3.1-8b-instant",
+    llmModel: "openai/gpt-oss-120b",
     resumeLink: ""
   });
 
@@ -303,15 +303,20 @@ export default function HiristConfigurator() {
           <div className="space-y-1">
             <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">LLM Evaluation Model</label>
             {isEditing ? (
-              <input
-                type="text"
-                value={editConfig.llmModel || "llama-3.1-8b-instant"}
+              <select
+                value={editConfig.llmModel || "openai/gpt-oss-120b"}
                 onChange={(e) => updateConfig("llmModel", e.target.value)}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
-              />
+              >
+                <option value="openai/gpt-oss-120b">OpenAI GPT-OSS 120B (Groq ~500 tps - Recommended)</option>
+                <option value="openai/gpt-oss-20b">OpenAI GPT-OSS 20B (Groq ~1000 tps - Ultra Fast)</option>
+                <option value="qwen/qwen3.8-27b">Qwen 3.8 27B (Groq ~450 tps)</option>
+                <option value="llama-3.1-8b-instant">Llama 3.1 8B (Groq Legacy)</option>
+                <option value="llama3.2">Llama 3.2 (Local Ollama)</option>
+              </select>
             ) : (
               <div className="text-xs font-semibold text-indigo-400 font-mono bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
-                {config.llmModel || "llama-3.1-8b-instant"}
+                {config.llmModel || "openai/gpt-oss-120b"}
               </div>
             )}
           </div>

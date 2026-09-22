@@ -21,8 +21,24 @@ load_dotenv()
 
 DEFAULT_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip().strip("'\"")
-GROQ_MODEL = os.getenv("GROQ_MODEL", "groq/compound-mini")
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
+GROQ_MODEL = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL)
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+GROQ_MODEL_MAP = {
+    # Deprecated / decommissioned Groq models
+    "groq/compound-mini": "openai/gpt-oss-120b",
+    "groq/compound": "openai/gpt-oss-120b",
+    "compound-mini": "openai/gpt-oss-120b",
+    "compound": "openai/gpt-oss-120b",
+    # Enterprise-only IDs mapped to accessible high-speed models on developer key
+    "llama-3.1-8b-instant": "openai/gpt-oss-120b",
+    "llama-3.3-70b-versatile": "openai/gpt-oss-120b",
+    # Local ollama names mapped to Groq cloud equivalents
+    "llama3.2": "openai/gpt-oss-120b",
+    "llama3.1": "openai/gpt-oss-120b",
+    "llama3": "openai/gpt-oss-120b",
+}
 
 def safe_parse_json(content):
     """
@@ -81,7 +97,7 @@ def get_ollama_url():
 
 OLLAMA_URL = get_ollama_url()
 
-def call_ai_chat(messages, format_json=True, temperature=0.0, timeout=15, fallback_model=DEFAULT_MODEL):
+def call_ai_chat(messages, format_json=True, temperature=0.0, timeout=15, fallback_model=DEFAULT_MODEL, model=None):
     """
     Executes an AI chat completion.
     Prefers Groq Cloud (sub-second high-speed inference) if GROQ_API_KEY is available.
@@ -90,12 +106,15 @@ def call_ai_chat(messages, format_json=True, temperature=0.0, timeout=15, fallba
     # 1. Try Groq Cloud if key is present
     if GROQ_API_KEY and len(GROQ_API_KEY) > 20 and not GROQ_API_KEY.startswith("your_"):
         try:
+            chosen = model or fallback_model or GROQ_MODEL
+            active_model = GROQ_MODEL_MAP.get(chosen, chosen)
+
             headers = {
                 "Authorization": f"Bearer {GROQ_API_KEY}",
                 "Content-Type": "application/json"
             }
             body = {
-                "model": GROQ_MODEL,
+                "model": active_model,
                 "messages": messages,
                 "temperature": temperature,
                 "max_tokens": 2048
@@ -118,8 +137,8 @@ def call_ai_chat(messages, format_json=True, temperature=0.0, timeout=15, fallba
                 print(f"[Groq Cloud] Rate limited (429). Retrying after {retry_after}s...", file=sys.stderr)
                 time.sleep(retry_after)
 
-                # Alternate model if primary model hit token limit
-                alt_model = "groq/compound" if body["model"] == "groq/compound-mini" else "groq/compound-mini"
+                # Alternate production model if primary model hit token limit (120B <-> 20B)
+                alt_model = "openai/gpt-oss-20b" if body["model"] == "openai/gpt-oss-120b" else "openai/gpt-oss-120b"
                 body["model"] = alt_model
                 retry_resp = requests.post(GROQ_API_URL, headers=headers, json=body, timeout=timeout)
                 if retry_resp.status_code == 200:

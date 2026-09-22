@@ -63,7 +63,7 @@ DEFAULT_SEARCH_CONFIG = {
         "linkedin": {
             "isEnabled": True,
             "minScore": 80,
-            "llmModel": "llama3.2",
+            "llmModel": "openai/gpt-oss-120b",
             "searches": [
                 {
                     "role": "Full Stack Developer",
@@ -73,7 +73,7 @@ DEFAULT_SEARCH_CONFIG = {
                     "salaryPeriod": "Monthly",
                     "workMode": ["1", "2"],
                     "customInstructions": "Prioritize React, Next.js, MERN, and AI integrations. Require at least 2+ years exp.",
-                    "llmModel": "llama3.2"
+                    "llmModel": "openai/gpt-oss-120b"
                 },
                 {
                     "role": "Full Stack Developer",
@@ -108,7 +108,7 @@ DEFAULT_SEARCH_CONFIG = {
             "salaryPeriod": "Monthly",
             "customInstructions": "Filter for React, Node.js, and TypeScript engineering roles.",
             "minScore": 75,
-            "llmModel": "llama-3.1-8b-instant"
+            "llmModel": "openai/gpt-oss-120b"
         },
         "hirist": {
             "isEnabled": True,
@@ -124,7 +124,7 @@ DEFAULT_SEARCH_CONFIG = {
             "salaryPeriod": "Yearly",
             "customInstructions": "Prioritize Next.js, MERN, React Native, and AI integrations (LLM, RAG, OpenAI API). Ignore Angular and .NET.",
             "minScore": 75,
-            "llmModel": "llama-3.1-8b-instant",
+            "llmModel": "openai/gpt-oss-120b",
             "resumeLink": "https://collection.cloudinary.com/ddcwkfmxq/ca498b940120d359388d949e70307c69"
         },
         "naukri": {
@@ -140,7 +140,7 @@ DEFAULT_SEARCH_CONFIG = {
             "salaryPeriod": "Yearly",
             "customInstructions": "Prioritize Full Stack roles with React, Next.js, Node.js or Java Fullstack. Check AI integrations (LLM, RAG).",
             "minScore": 75,
-            "llmModel": "llama-3.1-8b-instant"
+            "llmModel": "openai/gpt-oss-120b"
         }
     }
 }
