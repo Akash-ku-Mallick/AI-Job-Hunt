@@ -55,6 +55,22 @@ export interface LinkedinConfigData {
   [key: string]: any;
 }
 
+export interface NaukriConfigData {
+  role?: string;
+  location?: string;
+  experience?: string;
+  jobAge?: string;
+  workMode?: string;
+  customUrl?: string;
+  salaryMin?: string;
+  salaryCurrency?: string;
+  salaryPeriod?: string;
+  customInstructions?: string;
+  minScore?: number;
+  llmModel?: string;
+  [key: string]: any;
+}
+
 export interface AiPromptConfigData {
   systemPrompt?: string;
   temperature?: number;
@@ -96,6 +112,23 @@ export const configsApi = baseApi.injectEndpoints({
     >({
       query: (body) => ({
         url: '/hirist-config',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['EmailConfig'],
+    }),
+
+    getNaukriConfig: builder.query<NaukriConfigData, void>({
+      query: () => '/naukri-config',
+      providesTags: ['EmailConfig'],
+    }),
+
+    updateNaukriConfig: builder.mutation<
+      { success: boolean; message: string },
+      NaukriConfigData
+    >({
+      query: (body) => ({
+        url: '/naukri-config',
         method: 'POST',
         body,
       }),
@@ -179,6 +212,8 @@ export const {
   useUpdateIndeedConfigMutation,
   useGetHiristConfigQuery,
   useUpdateHiristConfigMutation,
+  useGetNaukriConfigQuery,
+  useUpdateNaukriConfigMutation,
   useGetLinkedinConfigQuery,
   useUpdateLinkedinConfigMutation,
   useGetAiPromptConfigQuery,

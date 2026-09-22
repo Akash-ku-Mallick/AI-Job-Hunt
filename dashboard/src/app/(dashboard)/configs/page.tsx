@@ -1,5 +1,7 @@
 import LinkedInConfigurator from '@/components/ui/LinkedInConfigurator';
 import IndeedConfigurator from '@/components/ui/IndeedConfigurator';
+import HiristConfigurator from '@/components/ui/HiristConfigurator';
+import NaukriConfigurator from '@/components/ui/NaukriConfigurator';
 import TemplateConfigurator from '@/components/ui/TemplateConfigurator';
 import AIPromptConfigurator from '@/components/ui/AIPromptConfigurator';
 import OffersTracker from '@/components/ui/OffersTracker';
@@ -33,6 +35,8 @@ export default function ConfigsPage() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <LinkedInConfigurator />
           <IndeedConfigurator />
+          <HiristConfigurator />
+          <NaukriConfigurator />
           <AIPromptConfigurator />
         </div>
 

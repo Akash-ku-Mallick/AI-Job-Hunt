@@ -3,6 +3,7 @@ from .base import BaseScraperProvider
 from .linkedin_provider import LinkedInProvider
 from .indeed_provider import IndeedProvider
 from .hirist_provider import HiristProvider
+from .naukri_provider import NaukriProvider
 
 class ProviderRegistry:
     def __init__(self):
@@ -11,6 +12,7 @@ class ProviderRegistry:
         self.register(LinkedInProvider())
         self.register(IndeedProvider())
         self.register(HiristProvider())
+        self.register(NaukriProvider())
 
     def register(self, provider: BaseScraperProvider):
         self._providers[provider.provider_id.lower()] = provider

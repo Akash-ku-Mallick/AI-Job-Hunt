@@ -93,9 +93,11 @@ export async function GET(request: Request) {
         }
 
         if (source !== 'ALL') {
-          const src = (job.Source || job.source || (job.ReferenceURL?.includes('linkedin') ? 'linkedin' : 'indeed')).toLowerCase();
+          const src = (job.Source || job.source || (job.ReferenceURL?.includes('linkedin') ? 'linkedin' : job.ReferenceURL?.includes('hirist') ? 'hirist' : job.ReferenceURL?.includes('naukri') ? 'naukri' : 'indeed')).toLowerCase();
           if (source === 'LINKEDIN' && !src.includes('linkedin')) return false;
           if (source === 'INDEED' && !src.includes('indeed')) return false;
+          if (source === 'HIRIST' && !src.includes('hirist')) return false;
+          if (source === 'NAUKRI' && !src.includes('naukri')) return false;
         }
 
         if (dateType === 'exact' && exactDate) {
@@ -227,6 +229,18 @@ export async function GET(request: Request) {
           { Source: { $regex: 'indeed', $options: 'i' } },
           { source: { $regex: 'indeed', $options: 'i' } },
           { ReferenceURL: { $regex: 'indeed', $options: 'i' } }
+        ];
+      } else if (source === 'HIRIST') {
+        query.$or = [
+          { Source: { $regex: 'hirist', $options: 'i' } },
+          { source: { $regex: 'hirist', $options: 'i' } },
+          { ReferenceURL: { $regex: 'hirist', $options: 'i' } }
+        ];
+      } else if (source === 'NAUKRI') {
+        query.$or = [
+          { Source: { $regex: 'naukri', $options: 'i' } },
+          { source: { $regex: 'naukri', $options: 'i' } },
+          { ReferenceURL: { $regex: 'naukri', $options: 'i' } }
         ];
       }
     }

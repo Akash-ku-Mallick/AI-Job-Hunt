@@ -33,33 +33,6 @@ def get_browser_act_path():
             return p
     return "browser-act"
 
-class LinkedInProvider(BaseScraperProvider):
-    provider_id = "linkedin"
-    name = "LinkedIn Jobs"
-    description = "Authenticated and stealth job extraction from LinkedIn"
-
-    def _run_browser_cmd(self, args):
-        browser_act_path = get_browser_act_path()
-        cmd = [browser_act_path] + args
-        try:
-            return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
-        except Exception as e:
-            print(f"[LinkedIn Provider] Browser command error: {e}")
-            return subprocess.CompletedProcess(args=cmd, returncode=1, stdout="", stderr=str(e))
-
-    def _get_or_create_browser(self):
-        res = self._run_browser_cmd(["browser", "list"])
-        if res.stdout:
-            match = re.search(r'id=([a-zA-Z0-9_]+)', res.stdout)
-            if match:
-                return match.group(1)
-        res = self._run_browser_cmd(["browser", "create", "--type", "chrome-direct", "--name", "linkedin-scraper", "--desc", "AI Job Hunt LinkedIn", "--objective", "Job Scraping"])
-        if res.stdout:
-            match = re.search(r'id=([a-zA-Z0-9_]+)', res.stdout)
-            if match:
-                return match.group(1)
-        return None
-
 def format_f_wt(work_modes) -> str:
     """
     Translates work_modes into LinkedIn f_WT query param.
@@ -99,6 +72,33 @@ def format_f_wt(work_modes) -> str:
     if not codes:
         return "2"
     return "%2C".join(codes)
+
+class LinkedInProvider(BaseScraperProvider):
+    provider_id = "linkedin"
+    name = "LinkedIn Jobs"
+    description = "Authenticated and stealth job extraction from LinkedIn"
+
+    def _run_browser_cmd(self, args):
+        browser_act_path = get_browser_act_path()
+        cmd = [browser_act_path] + args
+        try:
+            return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+        except Exception as e:
+            print(f"[LinkedIn Provider] Browser command error: {e}")
+            return subprocess.CompletedProcess(args=cmd, returncode=1, stdout="", stderr=str(e))
+
+    def _get_or_create_browser(self):
+        res = self._run_browser_cmd(["browser", "list"])
+        if res.stdout:
+            match = re.search(r'id=([a-zA-Z0-9_]+)', res.stdout)
+            if match:
+                return match.group(1)
+        res = self._run_browser_cmd(["browser", "create", "--type", "chrome-direct", "--name", "linkedin-scraper", "--desc", "AI Job Hunt LinkedIn", "--objective", "Job Scraping"])
+        if res.stdout:
+            match = re.search(r'id=([a-zA-Z0-9_]+)', res.stdout)
+            if match:
+                return match.group(1)
+        return None
 
     def scrape(self, config: dict, max_jobs: int = 25) -> list:
         searches = config.get("searches")
