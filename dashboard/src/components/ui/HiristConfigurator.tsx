@@ -10,6 +10,7 @@ export default function HiristConfigurator() {
   const [updateHiristConfig, { isLoading: isSaving }] = useUpdateHiristConfigMutation();
 
   const [config, setConfig] = useState<HiristConfigData>({
+    isEnabled: true,
     role: "Full Stack Developer",
     location: "Gurgaon/Gurugram",
     minexp: "2",
@@ -82,7 +83,30 @@ export default function HiristConfigurator() {
           </div>
         </div>
 
-        <div>
+        <div className="flex items-center gap-3">
+          {/* isEnabled toggle */}
+          <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-full border border-slate-800" title="Enable or disable Hirist scraper across the application">
+            <span className="text-xs font-semibold text-slate-300">
+              {config.isEnabled !== false ? "Enabled" : "Disabled"}
+            </span>
+            <button
+              onClick={async () => {
+                const nextVal = config.isEnabled === false ? true : false;
+                setConfig(prev => ({ ...prev, isEnabled: nextVal }));
+                setEditConfig(prev => ({ ...prev, isEnabled: nextVal }));
+                try {
+                  await updateHiristConfig({ ...config, isEnabled: nextVal }).unwrap();
+                  toast.success(`Hirist scraper ${nextVal ? "enabled" : "disabled"}`);
+                } catch {
+                  toast.error("Failed to update status");
+                }
+              }}
+              className={`w-9 h-5 rounded-full transition-colors relative flex items-center ${config.isEnabled !== false ? 'bg-teal-600' : 'bg-slate-700'}`}
+            >
+              <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-sm absolute transition-transform ${config.isEnabled !== false ? 'translate-x-4' : 'translate-x-0.5'}`} />
+            </button>
+          </div>
+
           {isEditing ? (
             <div className="flex gap-2">
               <button

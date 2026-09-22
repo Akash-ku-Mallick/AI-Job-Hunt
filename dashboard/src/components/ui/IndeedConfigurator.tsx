@@ -6,6 +6,7 @@ import toast from "react-hot-toast";
 import { useGetIndeedConfigQuery, useUpdateIndeedConfigMutation } from "@/lib/store/api/configsApi";
 
 interface IndeedConfig {
+  isEnabled?: boolean;
   role: string;
   location: string;
   salaryMin: string;
@@ -23,6 +24,7 @@ export default function IndeedConfigurator() {
   const [updateIndeedConfig, { isLoading: isSaving }] = useUpdateIndeedConfigMutation();
 
   const [config, setConfig] = useState<IndeedConfig>({
+    isEnabled: false,
     role: "Frontend Engineer",
     location: "Remote",
     salaryMin: "100000",
@@ -80,31 +82,56 @@ export default function IndeedConfigurator() {
           </div>
         </div>
 
-        {!isEditing ? (
-          <button
-            onClick={() => setIsEditing(true)}
-            className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-full font-semibold text-xs transition-all active:scale-95"
-          >
-            Edit Rules
-          </button>
-        ) : (
-          <div className="flex gap-2">
+        <div className="flex items-center gap-3">
+          {/* isEnabled toggle */}
+          <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-full border border-slate-800" title="Enable or disable Indeed scraper across the application">
+            <span className="text-xs font-semibold text-slate-300">
+              {config.isEnabled ? "Enabled" : "Disabled"}
+            </span>
             <button
-              onClick={handleCancel}
-              disabled={isSaving}
-              className="px-3.5 py-1.5 border border-slate-700 hover:bg-slate-800 text-slate-300 rounded-full font-semibold text-xs flex items-center gap-1.5"
+              onClick={async () => {
+                const nextVal = !config.isEnabled;
+                setConfig(prev => ({ ...prev, isEnabled: nextVal }));
+                setEditConfig(prev => ({ ...prev, isEnabled: nextVal }));
+                try {
+                  await updateIndeedConfig({ ...config, isEnabled: nextVal } as any).unwrap();
+                  toast.success(`Indeed scraper ${nextVal ? "enabled" : "disabled"}`);
+                } catch {
+                  toast.error("Failed to update status");
+                }
+              }}
+              className={`w-9 h-5 rounded-full transition-colors relative flex items-center ${config.isEnabled ? 'bg-blue-600' : 'bg-slate-700'}`}
             >
-              <X size={14} /> Cancel
-            </button>
-            <button
-              onClick={handleSave}
-              disabled={isSaving}
-              className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-full font-semibold text-xs flex items-center gap-1.5 uppercase tracking-wider shadow-lg shadow-blue-600/30 active:scale-95 transition-all"
-            >
-              <Save size={14} /> {isSaving ? "Saving..." : "Save Rules"}
+              <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-sm absolute transition-transform ${config.isEnabled ? 'translate-x-4' : 'translate-x-0.5'}`} />
             </button>
           </div>
-        )}
+
+          {!isEditing ? (
+            <button
+              onClick={() => setIsEditing(true)}
+              className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-full font-semibold text-xs transition-all active:scale-95"
+            >
+              Edit Rules
+            </button>
+          ) : (
+            <div className="flex gap-2">
+              <button
+                onClick={handleCancel}
+                disabled={isSaving}
+                className="px-3.5 py-1.5 border border-slate-700 hover:bg-slate-800 text-slate-300 rounded-full font-semibold text-xs flex items-center gap-1.5"
+              >
+                <X size={14} /> Cancel
+              </button>
+              <button
+                onClick={handleSave}
+                disabled={isSaving}
+                className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-full font-semibold text-xs flex items-center gap-1.5 uppercase tracking-wider shadow-lg shadow-blue-600/30 active:scale-95 transition-all"
+              >
+                <Save size={14} /> {isSaving ? "Saving..." : "Save Rules"}
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {!isEditing ? (

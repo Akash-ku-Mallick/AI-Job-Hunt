@@ -51,6 +51,133 @@ def get_primary_user_id(db=None):
         pass
     return None
 
+DEFAULT_SEARCH_CONFIG = {
+    "selectedSources": {
+        "linkedin": True,
+        "indeed": False,
+        "hirist": True,
+        "naukri": True,
+    },
+    "autoApply": False,
+    "providers": {
+        "linkedin": {
+            "isEnabled": True,
+            "minScore": 80,
+            "llmModel": "llama3.2",
+            "searches": [
+                {
+                    "role": "Full Stack Developer",
+                    "location": "Gurugram",
+                    "salaryMin": "100000",
+                    "salaryCurrency": "INR",
+                    "salaryPeriod": "Monthly",
+                    "workMode": ["1", "2"],
+                    "customInstructions": "Prioritize React, Next.js, MERN, and AI integrations. Require at least 2+ years exp.",
+                    "llmModel": "llama3.2"
+                },
+                {
+                    "role": "Full Stack Developer",
+                    "location": "Bengaluru",
+                    "salaryMin": "100000",
+                    "salaryCurrency": "INR",
+                    "salaryPeriod": "Monthly",
+                    "workMode": ["2", "3"],
+                    "customInstructions": "Prioritize React, Next.js, MERN, and AI integrations. Require at least 2+ years exp.",
+                    "llmModel": "llama3.2"
+                }
+            ],
+            "role": "Full Stack Developer",
+            "location": "Gurugram",
+            "salaryMin": "100000",
+            "salaryCurrency": "INR",
+            "salaryPeriod": "Monthly",
+            "workMode": "1,2",
+            "customInstructions": "Prioritize React, Next.js, MERN, and AI integrations. Require at least 2+ years exp.",
+            "customUrl": "",
+            "resumeLink": "https://collection.cloudinary.com/ddcwkfmxq/ca498b940120d359388d949e70307c69"
+        },
+        "indeed": {
+            "isEnabled": False,
+            "role": "Full Stack Developer",
+            "location": "Remote",
+            "fromage": "1",
+            "radius": "50",
+            "customUrl": "",
+            "salaryMin": "100000",
+            "salaryCurrency": "INR",
+            "salaryPeriod": "Monthly",
+            "customInstructions": "Filter for React, Node.js, and TypeScript engineering roles.",
+            "minScore": 75,
+            "llmModel": "llama-3.1-8b-instant"
+        },
+        "hirist": {
+            "isEnabled": True,
+            "role": "Full Stack Developer",
+            "location": "Gurgaon/Gurugram",
+            "minexp": "2",
+            "maxexp": "3",
+            "posting": "3",
+            "workMode": "All",
+            "customUrl": "https://www.hirist.tech/c/full-stack-jobs?ref=homepagecat&minexp=2&maxexp=3&loc=Bangalore_Bhubaneshwar_Chandigarh_Gurgaon%2FGurugram&posting=3",
+            "salaryMin": "1200000",
+            "salaryCurrency": "INR",
+            "salaryPeriod": "Yearly",
+            "customInstructions": "Prioritize Next.js, MERN, React Native, and AI integrations (LLM, RAG, OpenAI API). Ignore Angular and .NET.",
+            "minScore": 75,
+            "llmModel": "llama-3.1-8b-instant",
+            "resumeLink": "https://collection.cloudinary.com/ddcwkfmxq/ca498b940120d359388d949e70307c69"
+        },
+        "naukri": {
+            "isEnabled": True,
+            "role": "Full Stack Developer, Full Stack Development, Java Full Stack",
+            "location": "Mohali, Noida, Gurgaon, Delhi NCR",
+            "experience": "3",
+            "jobAge": "3",
+            "workMode": "All",
+            "customUrl": "https://www.naukri.com/fullstack-developer-fullstack-development-java-fullstack-jobs-in-mohali?k=fullstack%20developer%2C%20fullstack%20development%2C%20java%20fullstack&l=mohali%2C%20noida&nignbevent_src=jobsearchDeskGNB&experience=3",
+            "salaryMin": "1000000",
+            "salaryCurrency": "INR",
+            "salaryPeriod": "Yearly",
+            "customInstructions": "Prioritize Full Stack roles with React, Next.js, Node.js or Java Fullstack. Check AI integrations (LLM, RAG).",
+            "minScore": 75,
+            "llmModel": "llama-3.1-8b-instant"
+        }
+    }
+}
+
+def get_user_search_config(user_id=None, db=None) -> dict:
+    """
+    Retrieves the user's search and scraper configurations from MongoDB (user_search_configs collection).
+    Falls back to DEFAULT_SEARCH_CONFIG if not connected or unconfigured.
+    """
+    if db is None:
+        db = get_db()
+    if db is None:
+        return DEFAULT_SEARCH_CONFIG
+
+    try:
+        coll = db["user_search_configs"]
+        doc = None
+        if user_id:
+            doc = coll.find_one({"userId": user_id})
+        else:
+            primary_id = get_primary_user_id(db)
+            if primary_id:
+                doc = coll.find_one({"userId": primary_id})
+            if not doc:
+                doc = coll.find_one({"isDefault": True}) or coll.find_one({})
+
+        if doc:
+            if "_id" in doc:
+                doc["_id"] = str(doc["_id"])
+            if "userId" in doc and doc["userId"]:
+                doc["userId"] = str(doc["userId"])
+            return doc
+    except Exception as e:
+        print(f"[Warning] Failed to fetch user_search_configs from MongoDB: {e}")
+
+    return DEFAULT_SEARCH_CONFIG
+
 def normalize_company_name(name):
     if not name:
         return ""

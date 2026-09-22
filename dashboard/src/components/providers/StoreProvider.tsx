@@ -4,6 +4,7 @@ import { useRef, useEffect } from 'react';
 import { Provider } from 'react-redux';
 import { makeStore, AppStore } from '@/lib/store/store';
 import { initializeAuth } from '@/lib/store/slices/authSlice';
+import { initializeConfig } from '@/lib/store/slices/configSlice';
 
 export default function StoreProvider({
   children,
@@ -18,6 +19,7 @@ export default function StoreProvider({
   useEffect(() => {
     if (storeRef.current) {
       storeRef.current.dispatch(initializeAuth());
+      storeRef.current.dispatch(initializeConfig());
     }
   }, []);
 

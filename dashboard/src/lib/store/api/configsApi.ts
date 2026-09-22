@@ -1,75 +1,23 @@
 import { baseApi } from './baseApi';
+import {
+  UserSearchConfig,
+  ProviderMeta,
+  LinkedInSearchTarget,
+  LinkedinConfigData,
+  IndeedConfigData,
+  HiristConfigData,
+  NaukriConfigData,
+} from '@/types/configs';
 
-export interface IndeedConfigData {
-  keywords?: string[];
-  location?: string;
-  maxPages?: number;
-  [key: string]: any;
-}
-
-export interface HiristConfigData {
-  role?: string;
-  location?: string;
-  minexp?: string;
-  maxexp?: string;
-  posting?: string;
-  workMode?: string;
-  customUrl?: string;
-  salaryMin?: string;
-  salaryCurrency?: string;
-  salaryPeriod?: string;
-  customInstructions?: string;
-  minScore?: number;
-  llmModel?: string;
-  resumeLink?: string;
-  [key: string]: any;
-}
-
-export interface LinkedInSearchTarget {
-  location: string;
-  role: string;
-  salaryMin?: string;
-  salaryCurrency?: string;
-  salaryPeriod?: string;
-  workMode: string[]; // ["1", "2"] where 1=On-site, 2=Remote, 3=Hybrid
-  llmModel?: string;
-  customInstructions?: string;
-}
-
-export interface LinkedinConfigData {
-  minScore: number;
-  llmModel: string;
-  searches: LinkedInSearchTarget[];
-  // Legacy / fallback fields
-  role?: string;
-  location?: string;
-  workMode?: string | string[];
-  salaryMin?: string;
-  salaryCurrency?: string;
-  salaryPeriod?: string;
-  customInstructions?: string;
-  resumeLink?: string;
-  customUrl?: string;
-  sessionCookie?: string;
-  keywords?: string[];
-  [key: string]: any;
-}
-
-export interface NaukriConfigData {
-  role?: string;
-  location?: string;
-  experience?: string;
-  jobAge?: string;
-  workMode?: string;
-  customUrl?: string;
-  salaryMin?: string;
-  salaryCurrency?: string;
-  salaryPeriod?: string;
-  customInstructions?: string;
-  minScore?: number;
-  llmModel?: string;
-  [key: string]: any;
-}
+export type {
+  UserSearchConfig,
+  ProviderMeta,
+  LinkedInSearchTarget,
+  LinkedinConfigData,
+  IndeedConfigData,
+  HiristConfigData,
+  NaukriConfigData,
+};
 
 export interface AiPromptConfigData {
   systemPrompt?: string;
@@ -204,6 +152,31 @@ export const configsApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['EmailConfig'],
     }),
+
+    getUserConfig: builder.query<UserSearchConfig, void>({
+      query: () => '/user-config',
+      providesTags: ['EmailConfig'],
+    }),
+
+    updateUserConfig: builder.mutation<
+      { success: boolean; config: UserSearchConfig },
+      Partial<UserSearchConfig>
+    >({
+      query: (body) => ({
+        url: '/user-config',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['EmailConfig'],
+    }),
+
+    getAvailableProviders: builder.query<
+      { providers: ProviderMeta[]; enabledProviders: ProviderMeta[] },
+      void
+    >({
+      query: () => '/user-config/providers',
+      providesTags: ['EmailConfig'],
+    }),
   }),
 });
 
@@ -216,6 +189,9 @@ export const {
   useUpdateNaukriConfigMutation,
   useGetLinkedinConfigQuery,
   useUpdateLinkedinConfigMutation,
+  useGetUserConfigQuery,
+  useUpdateUserConfigMutation,
+  useGetAvailableProvidersQuery,
   useGetAiPromptConfigQuery,
   useUpdateAiPromptConfigMutation,
   useGetTelegramChatsQuery,

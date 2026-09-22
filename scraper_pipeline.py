@@ -7,7 +7,7 @@ import subprocess
 from datetime import datetime
 from pypdf import PdfReader
 from scraper_engine import registry, tier1_heuristic_prefilter, tier2_parallel_llm_filter
-from mongo_client import upsert_scraped_job, update_job_status, record_sent_email, get_db
+from mongo_client import upsert_scraped_job, update_job_status, record_sent_email, get_db, get_user_search_config
 
 def extract_pdf_text(pdf_path: str) -> str:
     if not os.path.exists(pdf_path):
@@ -130,11 +130,14 @@ def main():
     if cv_text:
         print(f"Loaded Master CV ({len(cv_text)} characters).")
 
-    # 2. Load configurations
-    linkedin_cfg = load_json_config(os.path.join(root_dir, "linkedin_config.json"))
-    indeed_cfg = load_json_config(os.path.join(root_dir, "indeed_config.json"))
-    hirist_cfg = load_json_config(os.path.join(root_dir, "hirist_config.json"))
-    naukri_cfg = load_json_config(os.path.join(root_dir, "naukri_config.json"))
+    # 2. Load configurations from MongoDB (user_search_configs)
+    user_search_config = get_user_search_config()
+    providers_cfg = user_search_config.get("providers", {})
+
+    linkedin_cfg = providers_cfg.get("linkedin") or load_json_config(os.path.join(root_dir, "linkedin_config.json"))
+    indeed_cfg = providers_cfg.get("indeed") or load_json_config(os.path.join(root_dir, "indeed_config.json"))
+    hirist_cfg = providers_cfg.get("hirist") or load_json_config(os.path.join(root_dir, "hirist_config.json"))
+    naukri_cfg = providers_cfg.get("naukri") or load_json_config(os.path.join(root_dir, "naukri_config.json"))
     email_cfg = load_json_config(os.path.join(root_dir, "email_config.json"))
 
     config_map = {

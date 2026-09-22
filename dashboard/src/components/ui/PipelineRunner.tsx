@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import {
   Terminal,
   Play,
@@ -26,17 +26,69 @@ import {
   useResumePipelineMutation,
 } from "@/lib/store/api/pipelineApi";
 import { useGetEmailConfigQuery } from "@/lib/store/api/emailConfigApi";
+import {
+  useGetUserConfigQuery,
+  useUpdateUserConfigMutation,
+  useGetAvailableProvidersQuery,
+} from "@/lib/store/api/configsApi";
+import { useAppDispatch, useAppSelector } from "@/lib/store/hooks";
+import { toggleSource, setAutoApply as setAutoApplyAction } from "@/lib/store/slices/configSlice";
+import { ProviderMeta } from "@/types/configs";
 import LinkedInConfigurator from "@/components/ui/LinkedInConfigurator";
 import IndeedConfigurator from "@/components/ui/IndeedConfigurator";
 import HiristConfigurator from "@/components/ui/HiristConfigurator";
 import NaukriConfigurator from "@/components/ui/NaukriConfigurator";
 
-type ActiveTab = "console" | "linkedin" | "indeed" | "hirist" | "naukri";
+type ActiveTab = "console" | "linkedin" | "indeed" | "hirist" | "naukri" | string;
+
+const PROVIDER_STYLES: Record<string, { activeText: string; activeBg: string; activeBorder: string; dot: string; checkboxText: string }> = {
+  linkedin: {
+    activeText: "text-sky-300",
+    activeBg: "bg-sky-950/50",
+    activeBorder: "border-sky-800/60",
+    dot: "bg-sky-400",
+    checkboxText: "text-sky-600 focus:ring-sky-500",
+  },
+  indeed: {
+    activeText: "text-blue-300",
+    activeBg: "bg-blue-950/50",
+    activeBorder: "border-blue-800/60",
+    dot: "bg-blue-400",
+    checkboxText: "text-blue-600 focus:ring-blue-500",
+  },
+  hirist: {
+    activeText: "text-teal-300",
+    activeBg: "bg-teal-950/50",
+    activeBorder: "border-teal-800/60",
+    dot: "bg-teal-400",
+    checkboxText: "text-teal-600 focus:ring-teal-500",
+  },
+  naukri: {
+    activeText: "text-amber-300",
+    activeBg: "bg-amber-950/50",
+    activeBorder: "border-amber-800/60",
+    dot: "bg-amber-400",
+    checkboxText: "text-amber-600 focus:ring-amber-500",
+  },
+};
+
+const DEFAULT_PROVIDER_LIST: ProviderMeta[] = [
+  { id: "linkedin", name: "LinkedIn", description: "LinkedIn Jobs", isEnabled: true, isSelected: true },
+  { id: "indeed", name: "Indeed", description: "Indeed Jobs", isEnabled: false, isSelected: false },
+  { id: "hirist", name: "Hirist", description: "Hirist.tech Jobs", isEnabled: true, isSelected: true },
+  { id: "naukri", name: "Naukri", description: "Naukri.com Jobs", isEnabled: true, isSelected: true },
+];
 
 export default function PipelineRunner() {
+  const dispatch = useAppDispatch();
+  const reduxConfig = useAppSelector((state) => state.config.config);
+
   const [activeTab, setActiveTab] = useState<ActiveTab>("console");
   const { data: pipelineData, refetch: refetchStatus } = useGetPipelineStatusQuery();
   const { data: emailConfigData } = useGetEmailConfigQuery();
+  const { data: providersResponse } = useGetAvailableProvidersQuery();
+  const { data: userConfigData } = useGetUserConfigQuery();
+  const [updateUserConfig] = useUpdateUserConfigMutation();
 
   const [startPipeline, { isLoading: isStarting }] = useStartPipelineMutation();
   const [pausePipeline, { isLoading: isPausing }] = usePausePipelineMutation();
@@ -52,28 +104,58 @@ export default function PipelineRunner() {
   const isEmailConfigured = !!emailConfigData?.email && !!emailConfigData?.password;
   const isLoading = isStarting || isPausing || isResuming;
 
-  const [autoApply, setAutoApply] = useState(false);
-  const [sources, setSources] = useState<{ linkedin: boolean; indeed: boolean; hirist: boolean; naukri: boolean }>({
-    linkedin: true,
-    indeed: false,
-    hirist: true,
-    naukri: true
-  });
+  // Compute enabled providers list dynamically from API or Redux providers config
+  const enabledProviders = useMemo<ProviderMeta[]>(() => {
+    if (providersResponse?.enabledProviders && providersResponse.enabledProviders.length > 0) {
+      return providersResponse.enabledProviders;
+    }
+    const providers = reduxConfig?.providers;
+    if (providers) {
+      return Object.entries(providers)
+        .filter(([_, p]) => p && (p.isEnabled === undefined || p.isEnabled === true))
+        .map(([id, p]) => {
+          const meta = DEFAULT_PROVIDER_LIST.find((dp) => dp.id === id);
+          return {
+            id,
+            name: meta?.name || id.charAt(0).toUpperCase() + id.slice(1),
+            description: meta?.description || "",
+            badgeColor: meta?.badgeColor,
+            isEnabled: true,
+            isSelected: Boolean(reduxConfig.selectedSources?.[id]),
+          };
+        });
+    }
+    return DEFAULT_PROVIDER_LIST.filter((p) => p.isEnabled);
+  }, [providersResponse, reduxConfig]);
+
+  // Read selected sources and autoApply directly from Redux / DB
+  const selectedSources = reduxConfig.selectedSources || {};
+  const autoApply = Boolean(reduxConfig.autoApply);
+
+  // Active sources selected among currently enabled providers
+  const activeSources = useMemo(() => {
+    return enabledProviders.filter((p) => selectedSources[p.id]).map((p) => p.id);
+  }, [enabledProviders, selectedSources]);
+
+  const hasSelectedSources = activeSources.length > 0;
+
+  // Fallback active tab to console if its provider was disabled
+  useEffect(() => {
+    if (activeTab !== "console") {
+      const isStillEnabled = enabledProviders.some((p) => p.id === activeTab);
+      if (!isStillEnabled) {
+        setActiveTab("console");
+      }
+    }
+  }, [enabledProviders, activeTab]);
+
   const [copiedLogs, setCopiedLogs] = useState(false);
   const logContainerRef = useRef<HTMLDivElement>(null);
-
-  // Derived source combinations
-  const selectedSourcesCount = (sources.linkedin ? 1 : 0) + (sources.indeed ? 1 : 0) + (sources.hirist ? 1 : 0) + (sources.naukri ? 1 : 0);
-  const hasSelectedSources = selectedSourcesCount > 0;
-  const isOnlyLinkedIn = sources.linkedin && !sources.indeed && !sources.hirist && !sources.naukri;
-  const isOnlyIndeed = !sources.linkedin && sources.indeed && !sources.hirist && !sources.naukri;
-  const isOnlyHirist = !sources.linkedin && !sources.indeed && sources.hirist && !sources.naukri;
-  const isOnlyNaukri = !sources.linkedin && !sources.indeed && !sources.hirist && sources.naukri;
 
   // Active running sources from backend status or current user selection
   const runningSources = (pipelineData?.sources && pipelineData.sources.length > 0)
     ? pipelineData.sources.map(s => s.toLowerCase())
-    : (['linkedin', 'indeed', 'hirist', 'naukri'] as const).filter(s => sources[s]);
+    : activeSources;
 
   useEffect(() => {
     if (logContainerRef.current) {
@@ -96,11 +178,38 @@ export default function PipelineRunner() {
     }
   };
 
+  const handleToggleSource = async (providerId: string) => {
+    const nextVal = !selectedSources[providerId];
+    dispatch(toggleSource(providerId));
+    try {
+      await updateUserConfig({
+        selectedSources: {
+          ...selectedSources,
+          [providerId]: nextVal,
+        },
+      }).unwrap();
+    } catch (err) {
+      console.error("Failed to persist source selection:", err);
+    }
+  };
+
+  const handleToggleAutoApply = async () => {
+    if (!isEmailConfigured && !autoApply) {
+      toast.error("Configure SMTP Email in Settings before enabling Auto-Apply.");
+    }
+    const nextVal = !autoApply;
+    dispatch(setAutoApplyAction(nextVal));
+    try {
+      await updateUserConfig({ autoApply: nextVal }).unwrap();
+    } catch (err) {
+      console.error("Failed to persist auto-apply setting:", err);
+    }
+  };
+
   const handleStart = async (clearData: boolean = false) => {
     try {
-      const activeSources = (['linkedin', 'indeed', 'hirist', 'naukri'] as const).filter(s => sources[s]);
       if (activeSources.length === 0) {
-        toast.error("Please select at least one source (LinkedIn, Indeed, Hirist, or Naukri).");
+        toast.error("Please select at least one active source.");
         return;
       }
 
@@ -111,7 +220,10 @@ export default function PipelineRunner() {
         config: { autoApply, clearData, sources: activeSources }
       } as any).unwrap();
 
-      const sourceNames = activeSources.map(s => s === "linkedin" ? "LinkedIn" : s === "indeed" ? "Indeed" : s === "hirist" ? "Hirist" : "Naukri");
+      const sourceNames = activeSources.map(s => {
+        const found = enabledProviders.find(p => p.id === s);
+        return found ? found.name : s.charAt(0).toUpperCase() + s.slice(1);
+      });
       const sourceLabel = sourceNames.join(" & ");
 
       toast.success(
@@ -154,36 +266,21 @@ export default function PipelineRunner() {
     const isRestart = status === "Failed";
     const prefix = isRestart ? "Restart" : "Start";
 
-    if (isOnlyLinkedIn) {
-      return `${prefix} LinkedIn Scraper`;
-    }
-    if (isOnlyIndeed) {
-      return `${prefix} Indeed Scraper`;
-    }
-    if (isOnlyHirist) {
-      return `${prefix} Hirist Scraper`;
-    }
-    if (isOnlyNaukri) {
-      return `${prefix} Naukri Scraper`;
+    if (activeSources.length === 1) {
+      const found = enabledProviders.find(p => p.id === activeSources[0]);
+      const name = found ? found.name : activeSources[0];
+      return `${prefix} ${name} Scraper`;
     }
     return `${prefix} Scraper (All Sources)`;
   };
 
   const getStartButtonTooltip = () => {
     if (!hasSelectedSources) {
-      return "Please select at least one source (LinkedIn, Indeed, Hirist, or Naukri) to begin scraping.";
+      return "Please select at least one source to begin scraping.";
     }
-    if (isOnlyLinkedIn) {
-      return "Scrapes and filters jobs exclusively from LinkedIn";
-    }
-    if (isOnlyIndeed) {
-      return "Scrapes and filters jobs exclusively from Indeed";
-    }
-    if (isOnlyHirist) {
-      return "Scrapes and filters jobs exclusively from Hirist.tech";
-    }
-    if (isOnlyNaukri) {
-      return "Scrapes and filters jobs across multiple target locations from Naukri.com in a single query";
+    if (activeSources.length === 1) {
+      const found = enabledProviders.find(p => p.id === activeSources[0]);
+      return `Scrapes and filters jobs exclusively from ${found ? found.name : activeSources[0]}`;
     }
     return "Scrapes and filters jobs concurrently across selected platforms";
   };
@@ -200,13 +297,14 @@ export default function PipelineRunner() {
 
   const getRunningStatusLabel = () => {
     if (runningSources.length === 1) {
-      const s = runningSources[0];
-      if (s === "linkedin") return "Running LinkedIn Scraper...";
-      if (s === "indeed") return "Running Indeed Scraper...";
-      if (s === "hirist") return "Running Hirist Scraper...";
-      if (s === "naukri") return "Running Naukri Scraper...";
+      const found = enabledProviders.find(p => p.id === runningSources[0]);
+      const name = found ? found.name : runningSources[0];
+      return `Running ${name} Scraper...`;
     }
-    const names = runningSources.map(s => s === "linkedin" ? "LinkedIn" : s === "indeed" ? "Indeed" : s === "hirist" ? "Hirist" : "Naukri");
+    const names = runningSources.map(s => {
+      const found = enabledProviders.find(p => p.id === s);
+      return found ? found.name : s.charAt(0).toUpperCase() + s.slice(1);
+    });
     return `Running Scraper (${names.join(" + ")})...`;
   };
 
@@ -252,12 +350,7 @@ export default function PipelineRunner() {
               </span>
             </div>
             <button
-              onClick={() => {
-                if (!isEmailConfigured && !autoApply) {
-                  toast.error("Configure SMTP Email in Settings before enabling Auto-Apply.");
-                }
-                setAutoApply(!autoApply);
-              }}
+              onClick={handleToggleAutoApply}
               className={`w-9 h-5 rounded-full transition-colors relative flex items-center ${autoApply ? 'bg-emerald-600' : 'bg-slate-700'}`}
             >
               <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-sm absolute transition-transform ${autoApply ? 'translate-x-4' : 'translate-x-0.5'}`} />
@@ -271,73 +364,35 @@ export default function PipelineRunner() {
             }`}>
             <span className="text-[10px] uppercase font-bold text-slate-500 mr-0.5">Sources:</span>
 
-            <label
-              title={status === "Running" ? "Cannot change sources while scraper is running" : "Toggle LinkedIn as scraper source"}
-              className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md cursor-pointer text-xs font-medium transition-all ${sources.linkedin
-                  ? "text-sky-300 bg-sky-950/50 border border-sky-800/60 font-semibold"
-                  : "text-slate-400 hover:text-slate-200 border border-transparent"
-                } ${isLoading || status === "Running" ? "cursor-not-allowed opacity-60" : ""}`}
-            >
-              <input
-                type="checkbox"
-                checked={sources.linkedin}
-                onChange={(e) => setSources(prev => ({ ...prev, linkedin: e.target.checked }))}
-                className="w-3.5 h-3.5 rounded text-sky-600 focus:ring-sky-500 cursor-pointer bg-slate-900 border-slate-700"
-                disabled={isLoading || status === "Running"}
-              />
-              LinkedIn
-            </label>
-
-            <label
-              title={status === "Running" ? "Cannot change sources while scraper is running" : "Toggle Indeed as scraper source"}
-              className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md cursor-pointer text-xs font-medium transition-all ${sources.indeed
-                  ? "text-blue-300 bg-blue-950/50 border border-blue-800/60 font-semibold"
-                  : "text-slate-400 hover:text-slate-200 border border-transparent"
-                } ${isLoading || status === "Running" ? "cursor-not-allowed opacity-60" : ""}`}
-            >
-              <input
-                type="checkbox"
-                checked={sources.indeed}
-                onChange={(e) => setSources(prev => ({ ...prev, indeed: e.target.checked }))}
-                className="w-3.5 h-3.5 rounded text-blue-600 focus:ring-blue-500 cursor-pointer bg-slate-900 border-slate-700"
-                disabled={isLoading || status === "Running"}
-              />
-              Indeed
-            </label>
-
-            <label
-              title={status === "Running" ? "Cannot change sources while scraper is running" : "Toggle Hirist as scraper source"}
-              className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md cursor-pointer text-xs font-medium transition-all ${sources.hirist
-                  ? "text-teal-300 bg-teal-950/50 border border-teal-800/60 font-semibold"
-                  : "text-slate-400 hover:text-slate-200 border border-transparent"
-                } ${isLoading || status === "Running" ? "cursor-not-allowed opacity-60" : ""}`}
-            >
-              <input
-                type="checkbox"
-                checked={sources.hirist}
-                onChange={(e) => setSources(prev => ({ ...prev, hirist: e.target.checked }))}
-                className="w-3.5 h-3.5 rounded text-teal-600 focus:ring-teal-500 cursor-pointer bg-slate-900 border-slate-700"
-                disabled={isLoading || status === "Running"}
-              />
-              Hirist
-            </label>
-
-            <label
-              title={status === "Running" ? "Cannot change sources while scraper is running" : "Toggle Naukri as scraper source"}
-              className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md cursor-pointer text-xs font-medium transition-all ${sources.naukri
-                  ? "text-amber-300 bg-amber-950/50 border border-amber-800/60 font-semibold"
-                  : "text-slate-400 hover:text-slate-200 border border-transparent"
-                } ${isLoading || status === "Running" ? "cursor-not-allowed opacity-60" : ""}`}
-            >
-              <input
-                type="checkbox"
-                checked={sources.naukri}
-                onChange={(e) => setSources(prev => ({ ...prev, naukri: e.target.checked }))}
-                className="w-3.5 h-3.5 rounded text-amber-600 focus:ring-amber-500 cursor-pointer bg-slate-900 border-slate-700"
-                disabled={isLoading || status === "Running"}
-              />
-              Naukri
-            </label>
+            {enabledProviders.map((provider) => {
+              const isSelected = Boolean(selectedSources[provider.id]);
+              const style = PROVIDER_STYLES[provider.id] || {
+                activeText: "text-indigo-300",
+                activeBg: "bg-indigo-950/50",
+                activeBorder: "border-indigo-800/60",
+                dot: "bg-indigo-400",
+                checkboxText: "text-indigo-600 focus:ring-indigo-500",
+              };
+              return (
+                <label
+                  key={provider.id}
+                  title={status === "Running" ? "Cannot change sources while scraper is running" : `Toggle ${provider.name} as scraper source`}
+                  className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md cursor-pointer text-xs font-medium transition-all ${isSelected
+                      ? `${style.activeText} ${style.activeBg} border ${style.activeBorder} font-semibold`
+                      : "text-slate-400 hover:text-slate-200 border border-transparent"
+                    } ${isLoading || status === "Running" ? "cursor-not-allowed opacity-60" : ""}`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={isSelected}
+                    onChange={() => handleToggleSource(provider.id)}
+                    className={`w-3.5 h-3.5 rounded cursor-pointer bg-slate-900 border-slate-700 ${style.checkboxText}`}
+                    disabled={isLoading || status === "Running"}
+                  />
+                  {provider.name}
+                </label>
+              );
+            })}
 
             {!hasSelectedSources && (
               <span className="text-[10px] text-amber-400 font-semibold flex items-center gap-1 ml-1 animate-pulse" title="Please check at least one source">
@@ -379,15 +434,9 @@ export default function PipelineRunner() {
                 title={
                   !hasSelectedSources
                     ? "Select a source to restart scraper"
-                    : isOnlyLinkedIn
-                      ? "Clear Data & Restart LinkedIn Scraper"
-                      : isOnlyIndeed
-                        ? "Clear Data & Restart Indeed Scraper"
-                        : isOnlyHirist
-                          ? "Clear Data & Restart Hirist Scraper"
-                          : isOnlyNaukri
-                            ? "Clear Data & Restart Naukri Scraper"
-                            : "Clear Data & Restart (All Sources)"
+                    : activeSources.length === 1
+                      ? `Clear Data & Restart ${enabledProviders.find(p => p.id === activeSources[0])?.name || activeSources[0]} Scraper`
+                      : "Clear Data & Restart (All Sources)"
                 }
                 className={`p-2 rounded-full transition-all border ${hasSelectedSources
                     ? "bg-rose-950/80 text-rose-300 border-rose-800 hover:bg-rose-900 active:scale-90"
@@ -440,61 +489,34 @@ export default function PipelineRunner() {
             Execution Console
           </button>
 
-          <button
-            onClick={() => setActiveTab("linkedin")}
-            className={`px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${activeTab === "linkedin"
-                ? "bg-sky-600/20 text-sky-400 border border-sky-500/30"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
-              }`}
-          >
-            <Sliders size={14} />
-            LinkedIn Rules
-            {sources.linkedin && (
-              <span className="w-1.5 h-1.5 rounded-full bg-sky-400" title="Active source" />
-            )}
-          </button>
+          {enabledProviders.map((provider) => {
+            const isSelected = Boolean(selectedSources[provider.id]);
+            const style = PROVIDER_STYLES[provider.id] || {
+              activeText: "text-indigo-400",
+              activeBg: "bg-indigo-600/20",
+              activeBorder: "border-indigo-500/30",
+              dot: "bg-indigo-400",
+              checkboxText: "",
+            };
+            const isActive = activeTab === provider.id;
 
-          <button
-            onClick={() => setActiveTab("indeed")}
-            className={`px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${activeTab === "indeed"
-                ? "bg-blue-600/20 text-blue-400 border border-blue-500/30"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
-              }`}
-          >
-            <Sliders size={14} />
-            Indeed Rules
-            {sources.indeed && (
-              <span className="w-1.5 h-1.5 rounded-full bg-blue-400" title="Active source" />
-            )}
-          </button>
-
-          <button
-            onClick={() => setActiveTab("hirist")}
-            className={`px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${activeTab === "hirist"
-                ? "bg-teal-600/20 text-teal-400 border border-teal-500/30"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
-              }`}
-          >
-            <Sliders size={14} />
-            Hirist Rules
-            {sources.hirist && (
-              <span className="w-1.5 h-1.5 rounded-full bg-teal-400" title="Active source" />
-            )}
-          </button>
-
-          <button
-            onClick={() => setActiveTab("naukri")}
-            className={`px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${activeTab === "naukri"
-                ? "bg-amber-600/20 text-amber-400 border border-amber-500/30"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
-              }`}
-          >
-            <Sliders size={14} />
-            Naukri Rules
-            {sources.naukri && (
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400" title="Active source" />
-            )}
-          </button>
+            return (
+              <button
+                key={provider.id}
+                onClick={() => setActiveTab(provider.id)}
+                className={`px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${isActive
+                    ? `${style.activeBg} ${style.activeText} border ${style.activeBorder}`
+                    : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+                  }`}
+              >
+                <Sliders size={14} />
+                {provider.name} Rules
+                {isSelected && (
+                  <span className={`w-1.5 h-1.5 rounded-full ${style.dot}`} title="Active source" />
+                )}
+              </button>
+            );
+          })}
         </div>
 
         <span className="text-[11px] text-slate-500 hidden sm:inline-flex items-center gap-1">
