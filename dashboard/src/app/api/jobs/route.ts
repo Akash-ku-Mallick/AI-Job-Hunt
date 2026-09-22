@@ -93,9 +93,11 @@ export async function GET(request: Request) {
         }
 
         if (source !== 'ALL') {
-          const src = (job.Source || job.source || (job.ReferenceURL?.includes('linkedin') ? 'linkedin' : 'indeed')).toLowerCase();
+          const src = (job.Source || job.source || (job.ReferenceURL?.includes('linkedin') ? 'linkedin' : job.ReferenceURL?.includes('hirist') ? 'hirist' : job.ReferenceURL?.includes('naukri') ? 'naukri' : 'indeed')).toLowerCase();
           if (source === 'LINKEDIN' && !src.includes('linkedin')) return false;
           if (source === 'INDEED' && !src.includes('indeed')) return false;
+          if (source === 'HIRIST' && !src.includes('hirist')) return false;
+          if (source === 'NAUKRI' && !src.includes('naukri')) return false;
         }
 
         if (dateType === 'exact' && exactDate) {
@@ -228,6 +230,18 @@ export async function GET(request: Request) {
           { source: { $regex: 'indeed', $options: 'i' } },
           { ReferenceURL: { $regex: 'indeed', $options: 'i' } }
         ];
+      } else if (source === 'HIRIST') {
+        query.$or = [
+          { Source: { $regex: 'hirist', $options: 'i' } },
+          { source: { $regex: 'hirist', $options: 'i' } },
+          { ReferenceURL: { $regex: 'hirist', $options: 'i' } }
+        ];
+      } else if (source === 'NAUKRI') {
+        query.$or = [
+          { Source: { $regex: 'naukri', $options: 'i' } },
+          { source: { $regex: 'naukri', $options: 'i' } },
+          { ReferenceURL: { $regex: 'naukri', $options: 'i' } }
+        ];
       }
     }
 
@@ -335,6 +349,7 @@ export async function DELETE(request: Request) {
     let reason = searchParams.get('reason') || 'manual_reject';
     let subReason = searchParams.get('subReason') || 'general_dislike';
     let customNote = searchParams.get('customNote') || '';
+    let isPermanent = searchParams.get('permanent') === 'true' || searchParams.get('mode') === 'permanent';
 
     // Check optional JSON body for rich feedback options
     try {
@@ -343,6 +358,7 @@ export async function DELETE(request: Request) {
         if (body.reason) reason = body.reason;
         if (body.subReason) subReason = body.subReason;
         if (body.customNote) customNote = body.customNote;
+        if (body.permanent === true || body.mode === 'permanent') isPermanent = true;
       }
     } catch (_) {}
 
@@ -375,6 +391,82 @@ export async function DELETE(request: Request) {
     const targetRefUrl = jobToDelete.ReferenceURL || refUrl || "";
     const targetTitle = jobToDelete.Title || jobToDelete.title || "";
     const targetCompany = jobToDelete.Company || jobToDelete.company || "";
+
+    // If permanent deletion requested:
+    if (isPermanent) {
+      // 1. Permanently delete from MongoDB
+      const deleteResult = await db.collection('jobs').deleteOne({ _id: jobToDelete._id });
+
+      // 2. Permanently remove from frontend_jobs.json
+      const jobsPath = path.join(process.cwd(), '..', 'frontend_jobs.json');
+      if (fs.existsSync(jobsPath)) {
+        try {
+          const fileContent = fs.readFileSync(jobsPath, 'utf8');
+          const jobs = JSON.parse(fileContent);
+          const updatedJobs = jobs.filter((j: any) => {
+            const jRef = j.ReferenceURL || j.url || "";
+            if (targetRefUrl && jRef === targetRefUrl) return false;
+            if (targetTitle && targetCompany && j.Title === targetTitle && j.Company === targetCompany) return false;
+            return true;
+          });
+          fs.writeFileSync(jobsPath, JSON.stringify(updatedJobs, null, 2), 'utf8');
+        } catch (fileErr) {
+          console.error("Failed to sync permanent deletion to frontend_jobs.json:", fileErr);
+        }
+      }
+
+      // 3. Log telemetry into ai_interaction_feedback
+      try {
+        await db.collection('ai_interaction_feedback').insertOne({
+          userId: authUser ? new ObjectId(authUser.userId) : jobToDelete.userId,
+          jobId: jobToDelete._id,
+          referenceUrl: targetRefUrl,
+          feedback: 'NEGATIVE',
+          interactionType: 'permanent_delete',
+          subReason: subReason,
+          customNote: customNote,
+          jobMetadata: {
+            title: targetTitle,
+            company: targetCompany,
+            score: jobToDelete.Score ?? 0,
+            source: jobToDelete.Source || jobToDelete.source || 'unknown',
+            datePosted: jobToDelete.DatePosted || jobToDelete.date_posted || null,
+            reasoning: jobToDelete.reasoning || ''
+          },
+          timestamp: new Date()
+        });
+      } catch (telemetryErr) {
+        console.warn("Failed to insert permanent deletion telemetry:", telemetryErr);
+      }
+
+      // 4. Log into activity_logs
+      await db.collection('activity_logs').insertOne({
+        userId: authUser ? new ObjectId(authUser.userId) : jobToDelete.userId,
+        type: "JOB_PERMANENTLY_DELETED",
+        title: `Job Permanently Deleted: ${targetCompany}`,
+        description: `Permanently removed job posting '${targetTitle}' at ${targetCompany} (Reason: ${subReason}).`,
+        metadata: {
+          company: targetCompany,
+          jobTitle: targetTitle,
+          refUrl: targetRefUrl,
+          deletionReason: reason,
+          subReason,
+          customNote,
+          permanent: true
+        },
+        color: "rose",
+        timestamp: new Date(),
+        date_str: new Date().toISOString().split('T')[0]
+      });
+
+      return NextResponse.json({
+        success: true,
+        message: "Job permanently deleted successfully",
+        deleteType: "permanent",
+        deletedCount: deleteResult.deletedCount,
+        jobId: jobToDelete._id
+      });
+    }
 
     // 2. Perform SOFT DELETE in MongoDB jobs collection
     const updateResult = await db.collection('jobs').updateOne(

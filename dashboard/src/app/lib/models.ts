@@ -1,4 +1,7 @@
 import { ObjectId } from 'mongodb';
+import { JobStatus } from '@/types/jobStatus';
+export { JobStatus, JOB_STATUS_CONFIG, getJobStatusInfo } from '@/types/jobStatus';
+export type { JobStatusConfig } from '@/types/jobStatus';
 
 export type UserType = 'user';
 
@@ -93,7 +96,7 @@ export interface IJob {
   };
   emailDraft?: { subject: string; body: string };
   whatsappDraft?: string;
-  Status?: string;
+  Status?: JobStatus | string;
   Error?: string;
   sent_emails?: string[];
   sent_phone_outreaches?: {

@@ -6,6 +6,13 @@ import toast from "react-hot-toast";
 
 import { useGetEmailConfigQuery, useUpdateEmailConfigMutation } from "@/lib/store/api/emailConfigApi";
 import { useTestEmailConfigMutation } from "@/lib/store/api/configsApi";
+import DarkSelect from "./DarkSelect";
+
+const EMAIL_PROVIDER_OPTIONS = [
+  { value: "Gmail", label: "Gmail" },
+  { value: "Outlook", label: "Outlook" },
+  { value: "Custom", label: "Custom SMTP" },
+];
 
 export default function EmailConfigurator() {
   const { data: fetchedConfig, isLoading, refetch } = useGetEmailConfigQuery();
@@ -158,15 +165,12 @@ export default function EmailConfigurator() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Email Provider</label>
-              <select 
+              <DarkSelect
+                options={EMAIL_PROVIDER_OPTIONS}
                 value={editConfig.provider}
-                onChange={(e) => handleProviderChange(e.target.value)}
-                className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-cyan-500 focus:outline-none"
-              >
-                <option value="Gmail">Gmail</option>
-                <option value="Outlook">Outlook</option>
-                <option value="Custom">Custom SMTP</option>
-              </select>
+                onChange={handleProviderChange}
+                accentColor="cyan"
+              />
             </div>
             
             <div>

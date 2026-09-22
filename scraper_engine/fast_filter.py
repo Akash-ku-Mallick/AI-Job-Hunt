@@ -35,10 +35,20 @@ def tier1_heuristic_prefilter(
     Filters out blacklisted companies, obvious title mismatches, and negative keywords.
     """
     blacklisted = get_blacklisted_companies()
-    target_role = (config.get("role") or "").strip().lower()
+    target_roles = []
+    if config.get("searches") and isinstance(config["searches"], list):
+        for s in config["searches"]:
+            r = (s.get("role") or "").strip().lower()
+            if r and r not in target_roles:
+                target_roles.append(r)
+    if not target_roles and config.get("role"):
+        target_roles.append((config.get("role") or "").strip().lower())
     
-    # Extract role keywords
-    role_tokens = [w for w in re.split(r'[\s\-_/,\+]+', target_role) if len(w) > 2 and w not in ['senior', 'junior', 'lead', 'staff', 'principal', 'intern']]
+    # Extract role keywords across all targets
+    role_tokens = set()
+    for tr in target_roles:
+        tokens = [w for w in re.split(r'[\s\-_/,\+]+', tr) if len(w) > 2 and w not in ['senior', 'junior', 'lead', 'staff', 'principal', 'intern']]
+        role_tokens.update(tokens)
     
     passed_jobs = []
     rejected_jobs = []
@@ -62,15 +72,15 @@ def tier1_heuristic_prefilter(
             rejected_jobs.append(job)
             continue
             
-        # 3. Minimum role keyword overlap if target_role is specified
+        # 3. Minimum role keyword overlap if target_roles is specified
         if role_tokens:
             matches_token = any(token in title_lower for token in role_tokens)
             # Also allow generic software / engineer if searching technical role
-            if not matches_token and any(tech in target_role for tech in ['frontend', 'backend', 'developer', 'engineer', 'fullstack', 'software']):
+            if not matches_token and any(any(tech in tr for tech in ['frontend', 'backend', 'developer', 'engineer', 'fullstack', 'software']) for tr in target_roles):
                 matches_token = any(tech in title_lower for tech in ['software', 'developer', 'engineer', 'programmer', 'full stack', 'web'])
                 
             if not matches_token:
-                job["filter_reason"] = f"Title '{title}' does not match target role '{config.get('role')}'."
+                job["filter_reason"] = f"Title '{title}' does not match any target roles ({target_roles})."
                 rejected_jobs.append(job)
                 continue
                 
@@ -87,14 +97,14 @@ def tier2_parallel_llm_filter(
     max_workers: int = 5
 ) -> List[Dict[str, Any]]:
     """
-    Tier 2: Fast Parallel LLM Fit Evaluation using fast-tier models (llama-3.1-8b-instant).
+    Tier 2: Fast Parallel LLM Fit Evaluation using production Groq models (openai/gpt-oss-120b).
     Evaluates only the candidate jobs passing Tier 1 in seconds.
     """
     if not jobs:
         return []
         
     min_score = config.get("minScore", 70)
-    llm_model = config.get("llmModel", "llama-3.1-8b-instant")
+    llm_model = config.get("llmModel", "openai/gpt-oss-120b")
     custom_instructions = config.get("customInstructions", "")
     
     # Salary instruction addition

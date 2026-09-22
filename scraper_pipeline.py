@@ -7,7 +7,7 @@ import subprocess
 from datetime import datetime
 from pypdf import PdfReader
 from scraper_engine import registry, tier1_heuristic_prefilter, tier2_parallel_llm_filter
-from mongo_client import upsert_scraped_job, update_job_status, record_sent_email, get_db
+from mongo_client import upsert_scraped_job, update_job_status, record_sent_email, get_db, get_user_search_config
 
 def extract_pdf_text(pdf_path: str) -> str:
     if not os.path.exists(pdf_path):
@@ -130,16 +130,21 @@ def main():
     if cv_text:
         print(f"Loaded Master CV ({len(cv_text)} characters).")
 
-    # 2. Load configurations
-    linkedin_cfg = load_json_config(os.path.join(root_dir, "linkedin_config.json"))
-    indeed_cfg = load_json_config(os.path.join(root_dir, "indeed_config.json"))
-    hirist_cfg = load_json_config(os.path.join(root_dir, "hirist_config.json"))
+    # 2. Load configurations from MongoDB (user_search_configs)
+    user_search_config = get_user_search_config()
+    providers_cfg = user_search_config.get("providers", {})
+
+    linkedin_cfg = providers_cfg.get("linkedin") or load_json_config(os.path.join(root_dir, "linkedin_config.json"))
+    indeed_cfg = providers_cfg.get("indeed") or load_json_config(os.path.join(root_dir, "indeed_config.json"))
+    hirist_cfg = providers_cfg.get("hirist") or load_json_config(os.path.join(root_dir, "hirist_config.json"))
+    naukri_cfg = providers_cfg.get("naukri") or load_json_config(os.path.join(root_dir, "naukri_config.json"))
     email_cfg = load_json_config(os.path.join(root_dir, "email_config.json"))
 
     config_map = {
         "linkedin": linkedin_cfg,
         "indeed": indeed_cfg,
-        "hirist": hirist_cfg
+        "hirist": hirist_cfg,
+        "naukri": naukri_cfg
     }
 
     all_raw_jobs = []
@@ -168,7 +173,7 @@ def main():
     print(f"\nTotal raw jobs extracted across all providers: {len(all_raw_jobs)}")
 
     # 4. Tier 1: Instant 0-Cost Heuristic Pre-Filter
-    primary_cfg = linkedin_cfg if "linkedin" in args.sources else (hirist_cfg if "hirist" in args.sources else indeed_cfg)
+    primary_cfg = linkedin_cfg if "linkedin" in args.sources else (naukri_cfg if "naukri" in args.sources else (hirist_cfg if "hirist" in args.sources else indeed_cfg))
     t1_passed, t1_rejected = tier1_heuristic_prefilter(all_raw_jobs, primary_cfg)
 
     # 5. Tier 2: Parallel Fast-LLM Evaluation

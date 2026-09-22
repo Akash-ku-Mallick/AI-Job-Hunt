@@ -4,10 +4,26 @@ import { useState, useEffect } from "react";
 import { Settings2, Save, X } from "lucide-react";
 import toast from "react-hot-toast";
 import { useGetIndeedConfigQuery, useUpdateIndeedConfigMutation } from "@/lib/store/api/configsApi";
+import DarkSelect, { LLM_MODEL_OPTIONS } from "./DarkSelect";
+
+const WORK_MODE_OPTIONS = [
+  { value: "Remote", label: "Remote" },
+  { value: "Hybrid", label: "Hybrid" },
+  { value: "On-site", label: "On-site" },
+];
+
+const CURRENCY_OPTIONS = [
+  { value: "USD", label: "USD ($)" },
+  { value: "INR", label: "INR (₹)" },
+];
 
 interface IndeedConfig {
+  isEnabled?: boolean;
   role: string;
   location: string;
+  fromage?: string;
+  radius?: string;
+  customUrl?: string;
   salaryMin: string;
   salaryCurrency: string;
   salaryPeriod: string;
@@ -16,6 +32,7 @@ interface IndeedConfig {
   minScore?: number;
   llmModel?: string;
   resumeLink?: string;
+  [key: string]: any;
 }
 
 export default function IndeedConfigurator() {
@@ -23,6 +40,7 @@ export default function IndeedConfigurator() {
   const [updateIndeedConfig, { isLoading: isSaving }] = useUpdateIndeedConfigMutation();
 
   const [config, setConfig] = useState<IndeedConfig>({
+    isEnabled: false,
     role: "Frontend Engineer",
     location: "Remote",
     salaryMin: "100000",
@@ -31,7 +49,7 @@ export default function IndeedConfigurator() {
     workMode: "Remote",
     customInstructions: "",
     minScore: 80,
-    llmModel: "llama3.2",
+    llmModel: "openai/gpt-oss-120b",
     resumeLink: ""
   });
 
@@ -80,31 +98,56 @@ export default function IndeedConfigurator() {
           </div>
         </div>
 
-        {!isEditing ? (
-          <button
-            onClick={() => setIsEditing(true)}
-            className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-full font-semibold text-xs transition-all active:scale-95"
-          >
-            Edit Rules
-          </button>
-        ) : (
-          <div className="flex gap-2">
+        <div className="flex items-center gap-3">
+          {/* isEnabled toggle */}
+          <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-full border border-slate-800" title="Enable or disable Indeed scraper across the application">
+            <span className="text-xs font-semibold text-slate-300">
+              {config.isEnabled ? "Enabled" : "Disabled"}
+            </span>
             <button
-              onClick={handleCancel}
-              disabled={isSaving}
-              className="px-3.5 py-1.5 border border-slate-700 hover:bg-slate-800 text-slate-300 rounded-full font-semibold text-xs flex items-center gap-1.5"
+              onClick={async () => {
+                const nextVal = !config.isEnabled;
+                setConfig(prev => ({ ...prev, isEnabled: nextVal }));
+                setEditConfig(prev => ({ ...prev, isEnabled: nextVal }));
+                try {
+                  await updateIndeedConfig({ ...config, isEnabled: nextVal } as any).unwrap();
+                  toast.success(`Indeed scraper ${nextVal ? "enabled" : "disabled"}`);
+                } catch {
+                  toast.error("Failed to update status");
+                }
+              }}
+              className={`w-9 h-5 rounded-full transition-colors relative flex items-center ${config.isEnabled ? 'bg-blue-600' : 'bg-slate-700'}`}
             >
-              <X size={14} /> Cancel
-            </button>
-            <button
-              onClick={handleSave}
-              disabled={isSaving}
-              className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-full font-semibold text-xs flex items-center gap-1.5 uppercase tracking-wider shadow-lg shadow-blue-600/30 active:scale-95 transition-all"
-            >
-              <Save size={14} /> {isSaving ? "Saving..." : "Save Rules"}
+              <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-sm absolute transition-transform ${config.isEnabled ? 'translate-x-4' : 'translate-x-0.5'}`} />
             </button>
           </div>
-        )}
+
+          {!isEditing ? (
+            <button
+              onClick={() => setIsEditing(true)}
+              className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-full font-semibold text-xs transition-all active:scale-95"
+            >
+              Edit Rules
+            </button>
+          ) : (
+            <div className="flex gap-2">
+              <button
+                onClick={handleCancel}
+                disabled={isSaving}
+                className="px-3.5 py-1.5 border border-slate-700 hover:bg-slate-800 text-slate-300 rounded-full font-semibold text-xs flex items-center gap-1.5"
+              >
+                <X size={14} /> Cancel
+              </button>
+              <button
+                onClick={handleSave}
+                disabled={isSaving}
+                className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-full font-semibold text-xs flex items-center gap-1.5 uppercase tracking-wider shadow-lg shadow-blue-600/30 active:scale-95 transition-all"
+              >
+                <Save size={14} /> {isSaving ? "Saving..." : "Save Rules"}
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {!isEditing ? (
@@ -133,7 +176,7 @@ export default function IndeedConfigurator() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="border border-slate-800/80 p-4 rounded-2xl bg-slate-950/60">
                 <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">AI LLM Model</p>
-                <h3 className="font-bold text-cyan-300 text-sm">{config.llmModel || "llama3.2"}</h3>
+                <h3 className="font-bold text-cyan-300 text-sm">{config.llmModel || "openai/gpt-oss-120b"}</h3>
               </div>
               <div className="border border-slate-800/80 p-4 rounded-2xl bg-slate-950/60">
                 <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">Min Score Threshold</p>
@@ -142,8 +185,8 @@ export default function IndeedConfigurator() {
             </div>
 
             <div className="border border-slate-800/80 p-4 rounded-2xl bg-slate-950/60">
-              <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">Custom Evaluation Instructions</p>
-              <p className="font-mono text-xs text-slate-300 bg-slate-900/90 p-3 border border-slate-800 rounded-xl whitespace-pre-wrap leading-relaxed">{config.customInstructions || "No custom instructions provided."}</p>
+              <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">Filtering & Match Instructions</p>
+              <p className="text-xs text-slate-300 leading-relaxed italic">{config.customInstructions || "None provided"}</p>
             </div>
           </div>
         </div>
@@ -168,29 +211,51 @@ export default function IndeedConfigurator() {
                 className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
               />
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Work Mode</label>
-              <select
-                value={editConfig.workMode}
-                onChange={(e) => updateConfig("workMode", e.target.value)}
-                className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              >
-                <option value="Remote">Remote</option>
-                <option value="Hybrid">Hybrid</option>
-                <option value="On-site">On-site</option>
-              </select>
+              <DarkSelect
+                options={WORK_MODE_OPTIONS}
+                value={editConfig.workMode || "Remote"}
+                onChange={(val) => updateConfig("workMode", val)}
+                accentColor="blue"
+              />
             </div>
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Minimum Salary</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Max Age (Days)</label>
+              <input
+                type="number"
+                value={editConfig.fromage}
+                onChange={(e) => updateConfig("fromage", e.target.value)}
+                className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Radius (Miles)</label>
+              <input
+                type="number"
+                value={editConfig.radius}
+                onChange={(e) => updateConfig("radius", e.target.value)}
+                className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Min Salary</label>
               <div className="flex gap-2">
-                <select
-                  value={editConfig.salaryCurrency}
-                  onChange={(e) => updateConfig("salaryCurrency", e.target.value)}
-                  className="w-1/3 px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                >
-                  <option value="USD">USD ($)</option>
-                  <option value="INR">INR (₹)</option>
-                </select>
+                <div className="w-1/3">
+                  <DarkSelect
+                    options={CURRENCY_OPTIONS}
+                    value={editConfig.salaryCurrency || "USD"}
+                    onChange={(val) => updateConfig("salaryCurrency", val)}
+                    accentColor="blue"
+                    compact
+                  />
+                </div>
                 <input
                   type="number"
                   value={editConfig.salaryMin}
@@ -205,16 +270,13 @@ export default function IndeedConfigurator() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">AI Model</label>
-                <select
-                  value={editConfig.llmModel || "llama3.2"}
-                  onChange={(e) => updateConfig("llmModel", e.target.value)}
-                  className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                >
-                  <option value="llama3.2">Llama 3.2</option>
-                  <option value="llama3.1">Llama 3.1</option>
-                  <option value="mistral">Mistral</option>
-                  <option value="gemma2">Gemma 2</option>
-                </select>
+                <DarkSelect
+                  options={LLM_MODEL_OPTIONS}
+                  value={editConfig.llmModel || "openai/gpt-oss-120b"}
+                  onChange={(val) => updateConfig("llmModel", val)}
+                  accentColor="blue"
+                  isSearchable
+                />
               </div>
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Min Score Threshold (0-100)</label>

@@ -5,6 +5,7 @@ import {
   ChevronsLeft, 
   ChevronsRight 
 } from "lucide-react";
+import DarkSelect from "./ui/DarkSelect";
 
 interface PaginationProps {
   currentPage: number;
@@ -82,19 +83,20 @@ export const Pagination: React.FC<PaginationProps> = ({
         </span>
 
         {onPageSizeChange && (
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <span className="text-slate-400 text-[10px] uppercase tracking-wider font-semibold">Show:</span>
-            <select
-              value={pageSize}
-              onChange={(e) => onPageSizeChange(Number(e.target.value))}
-              className="bg-slate-950 border border-slate-800 text-slate-200 rounded-lg px-2 py-0.5 text-xs font-semibold focus:outline-none focus:border-indigo-500 cursor-pointer"
-            >
-              {pageSizeOptions.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt} / pg
-                </option>
-              ))}
-            </select>
+            <div className="w-24">
+              <DarkSelect
+                options={pageSizeOptions.map((opt) => ({
+                  value: opt,
+                  label: `${opt} / pg`,
+                }))}
+                value={pageSize}
+                onChange={(val) => onPageSizeChange(Number(val))}
+                accentColor="indigo"
+                compact
+              />
+            </div>
           </div>
         )}
       </div>

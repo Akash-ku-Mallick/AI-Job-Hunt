@@ -4,12 +4,27 @@ import { useState, useEffect } from "react";
 import { Settings2, Save, X, Globe, Sparkles, Sliders } from "lucide-react";
 import toast from "react-hot-toast";
 import { useGetHiristConfigQuery, useUpdateHiristConfigMutation, HiristConfigData } from "@/lib/store/api/configsApi";
+import DarkSelect, { LLM_MODEL_OPTIONS } from "./DarkSelect";
+
+const POSTING_OPTIONS = [
+  { value: "1", label: "Past 24 Hours" },
+  { value: "3", label: "Past 3 Days" },
+  { value: "7", label: "Past 7 Days" },
+  { value: "15", label: "Past 15 Days" },
+  { value: "30", label: "Past 30 Days" },
+];
+
+const SALARY_PERIOD_OPTIONS = [
+  { value: "Yearly", label: "LPA (Yearly)" },
+  { value: "Monthly", label: "Monthly" },
+];
 
 export default function HiristConfigurator() {
   const { data: fetchedConfig, isLoading } = useGetHiristConfigQuery();
   const [updateHiristConfig, { isLoading: isSaving }] = useUpdateHiristConfigMutation();
 
   const [config, setConfig] = useState<HiristConfigData>({
+    isEnabled: true,
     role: "Full Stack Developer",
     location: "Gurgaon/Gurugram",
     minexp: "2",
@@ -22,7 +37,7 @@ export default function HiristConfigurator() {
     salaryPeriod: "Yearly",
     customInstructions: "Prioritize Next.js, MERN, React Native, and AI integrations (LLM, RAG). Ignore Angular/.NET.",
     minScore: 75,
-    llmModel: "llama-3.1-8b-instant",
+    llmModel: "openai/gpt-oss-120b",
     resumeLink: ""
   });
 
@@ -82,7 +97,30 @@ export default function HiristConfigurator() {
           </div>
         </div>
 
-        <div>
+        <div className="flex items-center gap-3">
+          {/* isEnabled toggle */}
+          <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-full border border-slate-800" title="Enable or disable Hirist scraper across the application">
+            <span className="text-xs font-semibold text-slate-300">
+              {config.isEnabled !== false ? "Enabled" : "Disabled"}
+            </span>
+            <button
+              onClick={async () => {
+                const nextVal = config.isEnabled === false ? true : false;
+                setConfig(prev => ({ ...prev, isEnabled: nextVal }));
+                setEditConfig(prev => ({ ...prev, isEnabled: nextVal }));
+                try {
+                  await updateHiristConfig({ ...config, isEnabled: nextVal }).unwrap();
+                  toast.success(`Hirist scraper ${nextVal ? "enabled" : "disabled"}`);
+                } catch {
+                  toast.error("Failed to update status");
+                }
+              }}
+              className={`w-9 h-5 rounded-full transition-colors relative flex items-center ${config.isEnabled !== false ? 'bg-teal-600' : 'bg-slate-700'}`}
+            >
+              <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-sm absolute transition-transform ${config.isEnabled !== false ? 'translate-x-4' : 'translate-x-0.5'}`} />
+            </button>
+          </div>
+
           {isEditing ? (
             <div className="flex gap-2">
               <button
@@ -210,17 +248,12 @@ export default function HiristConfigurator() {
           <div className="space-y-1">
             <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Posted Within</label>
             {isEditing ? (
-              <select
+              <DarkSelect
+                options={POSTING_OPTIONS}
                 value={editConfig.posting || "3"}
-                onChange={(e) => updateConfig("posting", e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
-              >
-                <option value="1">Past 24 Hours</option>
-                <option value="3">Past 3 Days</option>
-                <option value="7">Past 7 Days</option>
-                <option value="15">Past 15 Days</option>
-                <option value="30">Past 30 Days</option>
-              </select>
+                onChange={(val) => updateConfig("posting", val)}
+                accentColor="cyan"
+              />
             ) : (
               <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
                 {config.posting === "1" ? "Past 24 Hours" : `Past ${config.posting || "3"} Days`}
@@ -242,14 +275,15 @@ export default function HiristConfigurator() {
                   placeholder="1200000"
                   className="w-2/3 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
                 />
-                <select
-                  value={editConfig.salaryPeriod || "Yearly"}
-                  onChange={(e) => updateConfig("salaryPeriod", e.target.value)}
-                  className="w-1/3 bg-slate-950 border border-slate-800 rounded-xl px-2 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
-                >
-                  <option value="Yearly">LPA (Yearly)</option>
-                  <option value="Monthly">Monthly</option>
-                </select>
+                <div className="w-1/3">
+                  <DarkSelect
+                    options={SALARY_PERIOD_OPTIONS}
+                    value={editConfig.salaryPeriod || "Yearly"}
+                    onChange={(val) => updateConfig("salaryPeriod", val)}
+                    accentColor="cyan"
+                    compact
+                  />
+                </div>
               </div>
             ) : (
               <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
@@ -279,15 +313,16 @@ export default function HiristConfigurator() {
           <div className="space-y-1">
             <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">LLM Evaluation Model</label>
             {isEditing ? (
-              <input
-                type="text"
-                value={editConfig.llmModel || "llama-3.1-8b-instant"}
-                onChange={(e) => updateConfig("llmModel", e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+              <DarkSelect
+                options={LLM_MODEL_OPTIONS}
+                value={editConfig.llmModel || "openai/gpt-oss-120b"}
+                onChange={(val) => updateConfig("llmModel", val)}
+                accentColor="cyan"
+                isSearchable
               />
             ) : (
               <div className="text-xs font-semibold text-indigo-400 font-mono bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
-                {config.llmModel || "llama-3.1-8b-instant"}
+                {config.llmModel || "openai/gpt-oss-120b"}
               </div>
             )}
           </div>

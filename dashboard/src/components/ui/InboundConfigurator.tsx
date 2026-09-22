@@ -5,6 +5,12 @@ import { Mail, Save, Play, CheckCircle, AlertCircle, Key, Send, Eye, EyeOff, Shi
 import toast from "react-hot-toast";
 import { useGetEmailConfigQuery } from "@/lib/store/api/emailConfigApi";
 import { useLazyGetTelegramChatsQuery, useTestInboundEmailMutation } from "@/lib/store/api/configsApi";
+import DarkSelect from "./DarkSelect";
+
+const AUTH_MODE_OPTIONS = [
+  { value: "imap", label: "IMAP Fallback (Uses SMTP Outbound Password)" },
+  { value: "oauth2", label: "OAuth 2.0 Credentials (Gmail / Google Cloud)" },
+];
 
 export default function InboundConfigurator() {
   const { data: emailConfigData, isLoading, refetch: refetchConfig } = useGetEmailConfigQuery();
@@ -257,14 +263,12 @@ export default function InboundConfigurator() {
           
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Inbound Provider Access</label>
-            <select 
+            <DarkSelect
+              options={AUTH_MODE_OPTIONS}
               value={config.authMode}
-              onChange={(e) => setConfig({ ...config, authMode: e.target.value })}
-              className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-            >
-              <option value="imap">IMAP Fallback (Uses SMTP Outbound Password)</option>
-              <option value="oauth2">OAuth 2.0 Credentials (Gmail / Google Cloud)</option>
-            </select>
+              onChange={(val) => setConfig({ ...config, authMode: val })}
+              accentColor="indigo"
+            />
             <p className="text-[10px] text-slate-500 mt-1">
               IMAP mode runs asynchronously checking recent items. OAuth mode allows live push notifications via webhooks.
             </p>
@@ -384,20 +388,23 @@ export default function InboundConfigurator() {
               
               {detectedChats.length > 0 ? (
                 <div className="space-y-2">
-                  <select
+                  <DarkSelect
+                    options={[
+                      { value: "", label: "-- Select Detected User --" },
+                      ...detectedChats.map((c: any) => ({
+                        value: String(c.id),
+                        label: `${c.name} [ID: ${c.id}]`
+                      })),
+                      { value: "custom", label: "-- Custom Chat ID (Enter Below) --" }
+                    ]}
                     value={config.telegram.chatId}
-                    onChange={(e) => setConfig({
+                    onChange={(val) => setConfig({
                       ...config,
-                      telegram: { ...config.telegram, chatId: e.target.value }
+                      telegram: { ...config.telegram, chatId: val }
                     })}
-                    className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                  >
-                    <option value="">-- Select Detected User --</option>
-                    {detectedChats.map((c: any) => (
-                      <option key={c.id} value={c.id}>{c.name} [ID: {c.id}]</option>
-                    ))}
-                    <option value="custom">-- Custom Chat ID (Enter Below) --</option>
-                  </select>
+                    accentColor="indigo"
+                    isSearchable
+                  />
                   
                   {(config.telegram.chatId === "custom" || !detectedChats.some((c: any) => String(c.id) === String(config.telegram.chatId))) && (
                     <input 

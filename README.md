@@ -25,7 +25,7 @@ This repository contains an automated, AI-driven job application assistant. The 
 
 ## 🔍 Overview
 
-The **AI-Powered Job Application Agent** is designed to streamline the repetitive parts of the job hunt while maintaining strict personalization and quality control. By leveraging the Groq API (models `llama-3.3-70b-versatile` and `llama-3.1-8b-instant`), it performs:
+The **AI-Powered Job Application Agent** is designed to streamline the repetitive parts of the job hunt while maintaining strict personalization and quality control. By leveraging the Groq Cloud API (powered by production models `openai/gpt-oss-120b` and `openai/gpt-oss-20b`), it performs:
 * **Match Evaluation:** Scores alignment, estimates acceptance probability, and suggests 3-5 custom interview preparation topics.
 * **Factual Tailoring:** Optimizes CV summaries, bullet points, and skills to highlight target job keywords **without fabricating or inventing** any qualifications.
 * **Cover Letter Drafting:** Synthesizes professional 3-4 paragraph cover letters linking the candidate's actual accomplishments to specific job responsibilities.
