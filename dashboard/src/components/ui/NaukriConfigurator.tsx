@@ -4,6 +4,28 @@ import { useState, useEffect } from "react";
 import { Settings2, Save, X, Globe, Sparkles, Sliders, Briefcase, MapPin, Calendar, DollarSign, Bot, Layers } from "lucide-react";
 import toast from "react-hot-toast";
 import { useGetNaukriConfigQuery, useUpdateNaukriConfigMutation, NaukriConfigData } from "@/lib/store/api/configsApi";
+import DarkSelect, { LLM_MODEL_OPTIONS } from "./DarkSelect";
+
+const JOB_AGE_OPTIONS = [
+  { value: "1", label: "Past 24 Hours" },
+  { value: "3", label: "Past 3 Days" },
+  { value: "7", label: "Past 7 Days" },
+  { value: "15", label: "Past 15 Days" },
+  { value: "30", label: "Past 30 Days" },
+  { value: "all", label: "Any Time" },
+];
+
+const WORK_MODE_OPTIONS = [
+  { value: "All", label: "All Modes (Remote, Hybrid, On-site)" },
+  { value: "Remote", label: "Remote / Work from Home" },
+  { value: "Hybrid", label: "Hybrid" },
+  { value: "On-site", label: "On-site" },
+];
+
+const SALARY_PERIOD_OPTIONS = [
+  { value: "Yearly", label: "PA (LPA)" },
+  { value: "Monthly", label: "Monthly" },
+];
 
 export default function NaukriConfigurator() {
   const { data: fetchedConfig, isLoading } = useGetNaukriConfigQuery();
@@ -237,18 +259,12 @@ export default function NaukriConfigurator() {
           <div className="space-y-1">
             <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Freshness / Posted</label>
             {isEditing ? (
-              <select
+              <DarkSelect
+                options={JOB_AGE_OPTIONS}
                 value={editConfig.jobAge || "3"}
-                onChange={(e) => updateConfig("jobAge", e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
-              >
-                <option value="1">Past 24 Hours</option>
-                <option value="3">Past 3 Days</option>
-                <option value="7">Past 7 Days</option>
-                <option value="15">Past 15 Days</option>
-                <option value="30">Past 30 Days</option>
-                <option value="all">Any Time</option>
-              </select>
+                onChange={(val) => updateConfig("jobAge", val)}
+                accentColor="amber"
+              />
             ) : (
               <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
                 {config.jobAge === "1" ? "Past 24 Hours" : config.jobAge === "3" ? "Past 3 Days" : config.jobAge === "7" ? "Past 7 Days" : config.jobAge === "15" ? "Past 15 Days" : config.jobAge === "30" ? "Past 30 Days" : "Any Time"}
@@ -264,16 +280,12 @@ export default function NaukriConfigurator() {
           <div className="space-y-1">
             <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Work Mode</label>
             {isEditing ? (
-              <select
+              <DarkSelect
+                options={WORK_MODE_OPTIONS}
                 value={editConfig.workMode || "All"}
-                onChange={(e) => updateConfig("workMode", e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
-              >
-                <option value="All">All Modes (Remote, Hybrid, On-site)</option>
-                <option value="Remote">Remote / Work from Home</option>
-                <option value="Hybrid">Hybrid</option>
-                <option value="On-site">On-site</option>
-              </select>
+                onChange={(val) => updateConfig("workMode", val)}
+                accentColor="amber"
+              />
             ) : (
               <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
                 {config.workMode || "All"}
@@ -296,14 +308,15 @@ export default function NaukriConfigurator() {
                   placeholder="1000000"
                   className="w-2/3 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
                 />
-                <select
-                  value={editConfig.salaryPeriod || "Yearly"}
-                  onChange={(e) => updateConfig("salaryPeriod", e.target.value)}
-                  className="w-1/3 bg-slate-950 border border-slate-800 rounded-xl px-2 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
-                >
-                  <option value="Yearly">PA (LPA)</option>
-                  <option value="Monthly">Monthly</option>
-                </select>
+                <div className="w-1/3">
+                  <DarkSelect
+                    options={SALARY_PERIOD_OPTIONS}
+                    value={editConfig.salaryPeriod || "Yearly"}
+                    onChange={(val) => updateConfig("salaryPeriod", val)}
+                    accentColor="amber"
+                    compact
+                  />
+                </div>
               </div>
             ) : (
               <div className="text-xs font-semibold text-emerald-400 bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
@@ -319,18 +332,13 @@ export default function NaukriConfigurator() {
               Fast LLM Qualification Model
             </label>
             {isEditing ? (
-              <select
+              <DarkSelect
+                options={LLM_MODEL_OPTIONS}
                 value={editConfig.llmModel || "openai/gpt-oss-120b"}
-                onChange={(e) => updateConfig("llmModel", e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
-              >
-                <option value="openai/gpt-oss-120b">OpenAI GPT-OSS 120B (Groq ~500 tps - Recommended)</option>
-                <option value="openai/gpt-oss-20b">OpenAI GPT-OSS 20B (Groq ~1000 tps - Ultra Fast)</option>
-                <option value="qwen/qwen3.8-27b">Qwen 3.8 27B (Groq ~450 tps)</option>
-                <option value="llama-3.1-8b-instant">Llama 3.1 8B (Groq Legacy)</option>
-                <option value="llama-3.3-70b-versatile">Llama 3.3 70B (Groq Legacy)</option>
-                <option value="llama3.2">Llama 3.2 (Local Ollama)</option>
-              </select>
+                onChange={(val) => updateConfig("llmModel", val)}
+                accentColor="amber"
+                isSearchable
+              />
             ) : (
               <div className="text-xs font-semibold text-indigo-300 bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80 font-mono">
                 {config.llmModel || "openai/gpt-oss-120b"}

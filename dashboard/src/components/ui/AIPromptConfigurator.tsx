@@ -109,7 +109,7 @@ export default function AIPromptConfigurator() {
       <div className="space-y-4">
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">
+            <label className="text-[11px] font-bold text-slate-400 uppercase scrollbar-thin scrollbar-thumb-slate-700 ">
               Email Refinement System Instruction Prompt
             </label>
             {isEditing && (
@@ -128,7 +128,7 @@ export default function AIPromptConfigurator() {
             value={editPrompt}
             onChange={(e) => setEditPrompt(e.target.value)}
             disabled={!isEditing}
-            className="w-full bg-slate-950 border border-slate-800 disabled:border-slate-900 hover:border-slate-700 disabled:hover:border-slate-900 focus:border-amber-500 disabled:text-slate-400 rounded-2xl p-4 text-xs font-mono leading-relaxed outline-none transition-all resize-y"
+            className="w-full bg-slate-950 border border-slate-800 disabled:border-slate-900 hover:border-slate-700 disabled:hover:border-slate-900 focus:border-amber-500 disabled:text-slate-400 rounded-2xl p-4 text-xs font-mono leading-relaxed outline-none transition-all resize-y scrollbar-thin scrollbar-thumb-slate-700"
             placeholder="System prompt for email refining..."
           />
         </div>

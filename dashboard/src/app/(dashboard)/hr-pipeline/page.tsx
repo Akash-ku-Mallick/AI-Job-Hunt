@@ -45,6 +45,14 @@ import {
   TableCell
 } from "@/components/ui/table";
 import { Pagination } from "@/components/Pagination";
+import DarkSelect from "@/components/ui/DarkSelect";
+
+const EMAIL_CATEGORY_OPTIONS = [
+  { value: "work", label: "Work / Corporate Email" },
+  { value: "personal", label: "Personal Mailbox" },
+  { value: "linkedin", label: "LinkedIn Direct Mail" },
+  { value: "other", label: "Other / Alternate" },
+];
 import {
   useGetHrContactsQuery,
   useGetRelationsQuery,
@@ -1592,17 +1600,13 @@ Email: akashkumarmallick.webdev@gmail.com`;
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
                   Email Category / Type
                 </label>
-                <select
+                <DarkSelect
+                  options={EMAIL_CATEGORY_OPTIONS}
                   value={newAdditionalEmailType}
-                  onChange={(e: any) => setNewAdditionalEmailType(e.target.value)}
-                  disabled={isAddingEmail}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 font-sans focus:outline-none focus:border-indigo-500 cursor-pointer"
-                >
-                  <option value="work">Work / Corporate Email</option>
-                  <option value="personal">Personal Mailbox</option>
-                  <option value="linkedin">LinkedIn Direct Mail</option>
-                  <option value="other">Other / Alternate</option>
-                </select>
+                  onChange={(val) => setNewAdditionalEmailType(val)}
+                  isDisabled={isAddingEmail}
+                  accentColor="indigo"
+                />
               </div>
 
               <div className="bg-indigo-950/40 border border-indigo-900/60 rounded-xl p-3 text-[11px] text-indigo-300 leading-relaxed">

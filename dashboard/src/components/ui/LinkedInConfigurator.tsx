@@ -4,12 +4,23 @@ import React, { useState, useEffect } from "react";
 import { Settings2, Save, X, Plus, Trash2, MapPin, Briefcase, DollarSign, Bot, Sliders, Layers } from "lucide-react";
 import toast from "react-hot-toast";
 import Select, { StylesConfig } from "react-select";
+import DarkSelect, { LLM_MODEL_OPTIONS } from "./DarkSelect";
 import {
   useGetLinkedinConfigQuery,
   useUpdateLinkedinConfigMutation,
   LinkedInSearchTarget,
   LinkedinConfigData,
 } from "@/lib/store/api/configsApi";
+
+const CURRENCY_OPTIONS = [
+  { value: "INR", label: "INR (₹)" },
+  { value: "USD", label: "USD ($)" },
+];
+
+const PERIOD_OPTIONS = [
+  { value: "Monthly", label: "Monthly" },
+  { value: "Yearly", label: "Yearly" },
+];
 
 interface WorkModeOption {
   value: string;
@@ -354,18 +365,13 @@ export default function LinkedInConfigurator() {
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
                 Common AI Model
               </label>
-              <select
+              <DarkSelect
+                options={LLM_MODEL_OPTIONS}
                 value={editCommon.llmModel}
-                onChange={(e) => setEditCommon((prev) => ({ ...prev, llmModel: e.target.value }))}
-                className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-              >
-                <option value="openai/gpt-oss-120b">OpenAI GPT-OSS 120B (Groq ~500 tps - Recommended)</option>
-                <option value="openai/gpt-oss-20b">OpenAI GPT-OSS 20B (Groq ~1000 tps - Ultra Fast)</option>
-                <option value="qwen/qwen3.8-27b">Qwen 3.8 27B (Groq ~450 tps)</option>
-                <option value="llama-3.1-8b-instant">Llama 3.1 8B (Groq Legacy)</option>
-                <option value="llama-3.3-70b-versatile">Llama 3.3 70B (Groq Legacy)</option>
-                <option value="llama3.2">Llama 3.2 (Local Ollama)</option>
-              </select>
+                onChange={(val) => setEditCommon((prev) => ({ ...prev, llmModel: val }))}
+                accentColor="indigo"
+                isSearchable
+              />
             </div>
           </div>
         )}
@@ -565,14 +571,15 @@ export default function LinkedInConfigurator() {
                         Minimum Salary
                       </label>
                       <div className="flex gap-2">
-                        <select
-                          value={target.salaryCurrency || "INR"}
-                          onChange={(e) => updateTargetField(idx, "salaryCurrency", e.target.value)}
-                          className="w-1/3 px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                        >
-                          <option value="INR">INR (₹)</option>
-                          <option value="USD">USD ($)</option>
-                        </select>
+                        <div className="w-1/3">
+                          <DarkSelect
+                            options={CURRENCY_OPTIONS}
+                            value={target.salaryCurrency || "INR"}
+                            onChange={(val) => updateTargetField(idx, "salaryCurrency", val)}
+                            accentColor="indigo"
+                            compact
+                          />
+                        </div>
                         <input
                           type="number"
                           value={target.salaryMin || ""}
@@ -589,32 +596,25 @@ export default function LinkedInConfigurator() {
                         <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
                           Period
                         </label>
-                        <select
+                        <DarkSelect
+                          options={PERIOD_OPTIONS}
                           value={target.salaryPeriod || "Monthly"}
-                          onChange={(e) => updateTargetField(idx, "salaryPeriod", e.target.value)}
-                          className="w-full px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                        >
-                          <option value="Monthly">Monthly</option>
-                          <option value="Yearly">Yearly</option>
-                        </select>
+                          onChange={(val) => updateTargetField(idx, "salaryPeriod", val)}
+                          accentColor="indigo"
+                        />
                       </div>
 
                       <div>
                         <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
                           AI LLM Model
                         </label>
-                        <select
+                        <DarkSelect
+                          options={LLM_MODEL_OPTIONS}
                           value={target.llmModel || editCommon.llmModel}
-                          onChange={(e) => updateTargetField(idx, "llmModel", e.target.value)}
-                          className="w-full px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                        >
-                          <option value="openai/gpt-oss-120b">OpenAI GPT-OSS 120B (Groq ~500 tps - Recommended)</option>
-                          <option value="openai/gpt-oss-20b">OpenAI GPT-OSS 20B (Groq ~1000 tps - Ultra Fast)</option>
-                          <option value="qwen/qwen3.8-27b">Qwen 3.8 27B (Groq ~450 tps)</option>
-                          <option value="llama-3.1-8b-instant">Llama 3.1 8B (Groq Legacy)</option>
-                          <option value="llama-3.3-70b-versatile">Llama 3.3 70B (Groq Legacy)</option>
-                          <option value="llama3.2">Llama 3.2 (Local Ollama)</option>
-                        </select>
+                          onChange={(val) => updateTargetField(idx, "llmModel", val)}
+                          accentColor="indigo"
+                          isSearchable
+                        />
                       </div>
                     </div>
 

@@ -34,6 +34,28 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { Pagination } from "@/components/Pagination";
+import DarkSelect from "@/components/ui/DarkSelect";
+
+const BOT_ENGINE_OPTIONS = [
+  { value: "hybrid", label: "🚀 Hybrid (Fast + Ollama AI)" },
+  { value: "ollama", label: "🧠 Local Ollama Agent (llama3.2)" },
+  { value: "fast", label: "⚡ Fast Heuristics Only" },
+];
+
+const ACCOUNT_STATUS_OPTIONS = [
+  { value: "All", label: "All Account Statuses" },
+  { value: "SIGNED_UP", label: "Signed Up" },
+  { value: "CREDENTIALS_SAVED", label: "Credentials Saved" },
+  { value: "NOT_SIGNED_UP", label: "Not Signed Up" },
+  { value: "IGNORED", label: "Ignored" },
+];
+
+const AUTOMATION_TIER_OPTIONS = [
+  { value: "All", label: "All Automation Tiers" },
+  { value: "SEMI_AUTOMATED", label: "Auto-Fill / Engine Ready" },
+  { value: "FULLY_AUTOMATED", label: "Fully Automated Bot" },
+  { value: "MANUAL_GUIDED", label: "Manual Guided" },
+];
 
 interface Portal {
   _id: string;
@@ -737,18 +759,14 @@ export default function IntegrationsPage() {
 
         <div className="flex flex-wrap items-center gap-3">
           {/* Bot Engine Selector */}
-          <div className="flex items-center gap-2 bg-slate-950 px-3 py-2 rounded-xl border border-slate-800 shadow-sm">
-            <Cpu size={15} className="text-emerald-400" />
-            <span className="text-xs font-semibold text-slate-400 hidden sm:inline">Bot Engine:</span>
-            <select
+          <div className="w-64">
+            <DarkSelect
+              options={BOT_ENGINE_OPTIONS}
               value={botEngine}
-              onChange={(e) => setBotEngine(e.target.value as any)}
-              className="bg-transparent text-xs font-bold text-emerald-400 focus:outline-none cursor-pointer"
-            >
-              <option value="hybrid" className="bg-slate-900 text-white">🚀 Hybrid (Fast + Ollama AI)</option>
-              <option value="ollama" className="bg-slate-900 text-white">🧠 Local Ollama Agent (llama3.2)</option>
-              <option value="fast" className="bg-slate-900 text-white">⚡ Fast Heuristics Only</option>
-            </select>
+              onChange={(val) => setBotEngine(val as any)}
+              accentColor="emerald"
+              compact
+            />
           </div>
 
           <button
@@ -909,34 +927,25 @@ export default function IntegrationsPage() {
           {/* Filter Dropdowns */}
           <div className="flex flex-wrap items-center gap-3">
             {/* Account Status Filter */}
-            <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2">
-              <UserCheck size={14} className="text-slate-400" />
-              <select
+            <div className="w-56">
+              <DarkSelect
+                options={ACCOUNT_STATUS_OPTIONS}
                 value={userStatusFilter}
-                onChange={(e) => setUserStatusFilter(e.target.value)}
-                className="bg-transparent text-xs font-bold text-slate-200 focus:outline-none cursor-pointer"
-              >
-                <option value="All" className="bg-slate-900">All Account Statuses</option>
-                <option value="SIGNED_UP" className="bg-slate-900">Signed Up</option>
-                <option value="CREDENTIALS_SAVED" className="bg-slate-900">Credentials Saved</option>
-                <option value="NOT_SIGNED_UP" className="bg-slate-900">Not Signed Up</option>
-                <option value="IGNORED" className="bg-slate-900">Ignored</option>
-              </select>
+                onChange={(val) => setUserStatusFilter(val)}
+                accentColor="indigo"
+                compact
+              />
             </div>
 
             {/* Automation Tier Filter */}
-            <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2">
-              <Zap size={14} className="text-slate-400" />
-              <select
+            <div className="w-56">
+              <DarkSelect
+                options={AUTOMATION_TIER_OPTIONS}
                 value={automationFilter}
-                onChange={(e) => setAutomationFilter(e.target.value)}
-                className="bg-transparent text-xs font-bold text-slate-200 focus:outline-none cursor-pointer"
-              >
-                <option value="All" className="bg-slate-900">All Automation Tiers</option>
-                <option value="SEMI_AUTOMATED" className="bg-slate-900">Auto-Fill / Engine Ready</option>
-                <option value="FULLY_AUTOMATED" className="bg-slate-900">Fully Automated Bot</option>
-                <option value="MANUAL_GUIDED" className="bg-slate-900">Manual Guided</option>
-              </select>
+                onChange={(val) => setAutomationFilter(val)}
+                accentColor="indigo"
+                compact
+              />
             </div>
           </div>
         </div>

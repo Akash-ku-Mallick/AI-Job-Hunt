@@ -1,0 +1,231 @@
+"use client";
+
+import React, { useId, useMemo } from "react";
+import Select, { Props as SelectProps, StylesConfig, GroupBase } from "react-select";
+
+export interface DarkSelectOption<T = string | number> {
+  value: T;
+  label: string;
+  badgeColor?: string;
+  [key: string]: any;
+}
+
+export interface DarkSelectProps<
+  Option = DarkSelectOption,
+  IsMulti extends boolean = false,
+  Group extends GroupBase<Option> = GroupBase<Option>
+> extends Omit<SelectProps<Option, IsMulti, Group>, "value" | "onChange"> {
+  options: Option[];
+  value?: any;
+  onChange?: (value: any, actionMeta?: any) => void;
+  accentColor?: "indigo" | "cyan" | "emerald" | "amber" | "blue";
+  compact?: boolean;
+}
+
+export const LLM_MODEL_OPTIONS: DarkSelectOption<string>[] = [
+  { value: "openai/gpt-oss-120b", label: "OpenAI GPT-OSS 120B (Groq ~500 tps - Recommended)" },
+  { value: "openai/gpt-oss-20b", label: "OpenAI GPT-OSS 20B (Groq ~1000 tps - Ultra Fast)" },
+  { value: "qwen/qwen3.8-27b", label: "Qwen 3.8 27B (Groq ~450 tps)" },
+  { value: "llama-3.1-8b-instant", label: "Llama 3.1 8B (Groq Legacy)" },
+  { value: "llama-3.3-70b-versatile", label: "Llama 3.3 70B (Groq Legacy)" },
+  { value: "llama3.2", label: "Llama 3.2 (Local Ollama)" },
+];
+
+export default function DarkSelect<
+  Option extends DarkSelectOption = DarkSelectOption,
+  IsMulti extends boolean = false
+>({
+  options,
+  value,
+  onChange,
+  accentColor = "indigo",
+  compact = false,
+  isSearchable = false,
+  className = "",
+  placeholder = "Select...",
+  ...props
+}: DarkSelectProps<Option, IsMulti>) {
+  const generatedId = useId();
+
+  // Resolve accent colors
+  const accentBorder = {
+    indigo: "#6366f1",
+    cyan: "#06b6d4",
+    emerald: "#10b981",
+    amber: "#f59e0b",
+    blue: "#3b82f6",
+  }[accentColor];
+
+  const accentFocusBg = {
+    indigo: "rgba(99, 102, 241, 0.15)",
+    cyan: "rgba(6, 182, 212, 0.15)",
+    emerald: "rgba(16, 185, 129, 0.15)",
+    amber: "rgba(245, 158, 11, 0.15)",
+    blue: "rgba(59, 130, 246, 0.15)",
+  }[accentColor];
+
+  const accentSelectedBg = {
+    indigo: "#4f46e5",
+    cyan: "#0891b2",
+    emerald: "#059669",
+    amber: "#d97706",
+    blue: "#2563eb",
+  }[accentColor];
+
+  // Resolve matching value object if a primitive (string | number) is passed
+  const selectedValue = useMemo(() => {
+    if (value === undefined || value === null) return null;
+    if (props.isMulti && Array.isArray(value)) {
+      return options.filter((opt) =>
+        value.some((v) => (typeof v === "object" && v !== null ? v.value === opt.value : v === opt.value))
+      );
+    }
+    if (typeof value === "object" && value !== null && "value" in value) {
+      return value;
+    }
+    return options.find((opt) => opt.value === value) || { value, label: String(value) };
+  }, [value, options, props.isMulti]);
+
+  const customStyles: StylesConfig<Option, IsMulti> = {
+    control: (base, state) => ({
+      ...base,
+      backgroundColor: "#020617", // slate-950
+      borderColor: state.isFocused ? accentBorder : "#1e293b", // slate-800
+      borderRadius: compact ? "0.75rem" : "1rem", // rounded-xl or rounded-2xl
+      padding: compact ? "0px 4px" : "2px 6px",
+      minHeight: compact ? "34px" : "40px",
+      boxShadow: state.isFocused ? `0 0 0 2px ${accentFocusBg}` : "none",
+      "&:hover": {
+        borderColor: state.isFocused ? accentBorder : "#334155",
+      },
+      fontSize: "0.75rem", // text-xs
+      cursor: "pointer",
+      transition: "all 0.15s ease",
+    }),
+    menu: (base) => ({
+      ...base,
+      backgroundColor: "#0f172a", // slate-900
+      border: "1px solid #1e293b",
+      borderRadius: "0.875rem",
+      overflow: "hidden",
+      zIndex: 60,
+      boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.6), 0 8px 10px -6px rgba(0, 0, 0, 0.5)",
+      padding: "4px",
+    }),
+    menuList: (base) => ({
+      ...base,
+      padding: 0,
+      maxHeight: "240px",
+      "::-webkit-scrollbar": {
+        width: "6px",
+      },
+      "::-webkit-scrollbar-thumb": {
+        backgroundColor: "#334155",
+        borderRadius: "3px",
+      },
+    }),
+    option: (base, state) => ({
+      ...base,
+      backgroundColor: state.isSelected
+        ? accentSelectedBg
+        : state.isFocused
+        ? "#1e293b"
+        : "transparent",
+      color: state.isSelected ? "#ffffff" : state.isFocused ? "#f8fafc" : "#cbd5e1",
+      fontSize: "0.75rem",
+      fontWeight: state.isSelected ? 600 : 500,
+      cursor: "pointer",
+      padding: "7px 12px",
+      borderRadius: "0.5rem",
+      margin: "2px 0",
+      transition: "background-color 0.1s ease",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+    }),
+    singleValue: (base) => ({
+      ...base,
+      color: "#f1f5f9", // slate-100
+      fontWeight: 500,
+      fontSize: "0.75rem",
+    }),
+    input: (base) => ({
+      ...base,
+      color: "#f8fafc",
+      fontSize: "0.75rem",
+    }),
+    placeholder: (base) => ({
+      ...base,
+      color: "#64748b", // slate-500
+      fontSize: "0.75rem",
+    }),
+    indicatorSeparator: (base) => ({
+      ...base,
+      backgroundColor: "#1e293b",
+      margin: "6px 0",
+    }),
+    dropdownIndicator: (base, state) => ({
+      ...base,
+      color: state.isFocused ? accentBorder : "#64748b",
+      padding: "4px",
+      "&:hover": {
+        color: "#cbd5e1",
+      },
+      transition: "color 0.15s ease",
+    }),
+    clearIndicator: (base) => ({
+      ...base,
+      color: "#64748b",
+      padding: "4px",
+      "&:hover": {
+        color: "#f87171",
+      },
+    }),
+    multiValue: (base) => ({
+      ...base,
+      backgroundColor: "#1e293b",
+      borderRadius: "0.5rem",
+      border: "1px solid #334155",
+    }),
+    multiValueLabel: (base) => ({
+      ...base,
+      color: "#e2e8f0",
+      fontSize: "0.7rem",
+      padding: "2px 6px",
+    }),
+    multiValueRemove: (base) => ({
+      ...base,
+      color: "#94a3b8",
+      "&:hover": {
+        backgroundColor: "rgba(239, 68, 68, 0.2)",
+        color: "#f87171",
+      },
+    }),
+  };
+
+  const handleChange = (selected: any, actionMeta: any) => {
+    if (!onChange) return;
+    if (props.isMulti) {
+      const values = Array.isArray(selected) ? selected.map((item: any) => item.value) : [];
+      onChange(values, actionMeta);
+    } else {
+      const val = selected && typeof selected === "object" && "value" in selected ? selected.value : selected;
+      onChange(val, actionMeta);
+    }
+  };
+
+  return (
+    <Select
+      instanceId={props.instanceId || generatedId}
+      options={options}
+      value={selectedValue as any}
+      onChange={handleChange as any}
+      styles={customStyles}
+      isSearchable={isSearchable}
+      className={`dark-select-container ${className}`}
+      placeholder={placeholder}
+      menuPlacement="auto"
+      {...props}
+    />
+  );
+}

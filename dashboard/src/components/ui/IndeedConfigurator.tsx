@@ -4,6 +4,18 @@ import { useState, useEffect } from "react";
 import { Settings2, Save, X } from "lucide-react";
 import toast from "react-hot-toast";
 import { useGetIndeedConfigQuery, useUpdateIndeedConfigMutation } from "@/lib/store/api/configsApi";
+import DarkSelect, { LLM_MODEL_OPTIONS } from "./DarkSelect";
+
+const WORK_MODE_OPTIONS = [
+  { value: "Remote", label: "Remote" },
+  { value: "Hybrid", label: "Hybrid" },
+  { value: "On-site", label: "On-site" },
+];
+
+const CURRENCY_OPTIONS = [
+  { value: "USD", label: "USD ($)" },
+  { value: "INR", label: "INR (₹)" },
+];
 
 interface IndeedConfig {
   isEnabled?: boolean;
@@ -204,15 +216,12 @@ export default function IndeedConfigurator() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Work Mode</label>
-              <select
-                value={editConfig.workMode}
-                onChange={(e) => updateConfig("workMode", e.target.value)}
-                className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              >
-                <option value="Remote">Remote</option>
-                <option value="Hybrid">Hybrid</option>
-                <option value="On-site">On-site</option>
-              </select>
+              <DarkSelect
+                options={WORK_MODE_OPTIONS}
+                value={editConfig.workMode || "Remote"}
+                onChange={(val) => updateConfig("workMode", val)}
+                accentColor="blue"
+              />
             </div>
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Max Age (Days)</label>
@@ -238,14 +247,15 @@ export default function IndeedConfigurator() {
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Min Salary</label>
               <div className="flex gap-2">
-                <select
-                  value={editConfig.salaryCurrency}
-                  onChange={(e) => updateConfig("salaryCurrency", e.target.value)}
-                  className="w-1/3 px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                >
-                  <option value="USD">USD ($)</option>
-                  <option value="INR">INR (₹)</option>
-                </select>
+                <div className="w-1/3">
+                  <DarkSelect
+                    options={CURRENCY_OPTIONS}
+                    value={editConfig.salaryCurrency || "USD"}
+                    onChange={(val) => updateConfig("salaryCurrency", val)}
+                    accentColor="blue"
+                    compact
+                  />
+                </div>
                 <input
                   type="number"
                   value={editConfig.salaryMin}
@@ -260,17 +270,13 @@ export default function IndeedConfigurator() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">AI Model</label>
-                <select
+                <DarkSelect
+                  options={LLM_MODEL_OPTIONS}
                   value={editConfig.llmModel || "openai/gpt-oss-120b"}
-                  onChange={(e) => updateConfig("llmModel", e.target.value)}
-                  className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                >
-                  <option value="openai/gpt-oss-120b">OpenAI GPT-OSS 120B (Groq ~500 tps - Recommended)</option>
-                  <option value="openai/gpt-oss-20b">OpenAI GPT-OSS 20B (Groq ~1000 tps - Ultra Fast)</option>
-                  <option value="qwen/qwen3.8-27b">Qwen 3.8 27B (Groq ~450 tps)</option>
-                  <option value="llama-3.1-8b-instant">Llama 3.1 8B (Groq Legacy)</option>
-                  <option value="llama3.2">Llama 3.2 (Local Ollama)</option>
-                </select>
+                  onChange={(val) => updateConfig("llmModel", val)}
+                  accentColor="blue"
+                  isSearchable
+                />
               </div>
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Min Score Threshold (0-100)</label>
