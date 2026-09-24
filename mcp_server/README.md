@@ -31,13 +31,13 @@ A Model Context Protocol (MCP) server that exposes the entire automation pipelin
 
 | Tool Name | Parameters | Description |
 | :--- | :--- | :--- |
-| **`analyze_job`** | `url` (str), `text` (str), `model` (str), `fast_mode` (bool) | Scrapes posting, parses JD, evaluates CV match score (0-100), acceptance chance %, prep topics, fetches company intelligence, generates personalized cold email & WhatsApp outreach drafts, and syncs to MongoDB. |
-| **`list_jobs`** | `min_score` (int), `status` (str), `company_query` (str), `limit` (int) | Queries and filters saved job postings from MongoDB / JSON cache by score, status, or company. |
-| **`find_hr_contacts`** | `company_name` (str), `generate_email_permutations` (bool) | Finds recruiters, talent acquisition leads, and hiring managers from the HR database. Optionally generates corporate email permutations. |
-| **`verify_email_contact`** | `email` (str) | Verifies email deliverability using DNS MX lookups, catch-all domain detection, and SMTP validation. |
+| **`analyze_job`** | `url` (str), `text` (str), `fast_mode` (bool) | Scrapes posting, parses JD, evaluates CV match score (0-100), acceptance chance %, prep topics, fetches company intelligence, generates personalized cold email & WhatsApp outreach drafts, and syncs to MongoDB. |
+| **`list_jobs`** | `min_score` (int), `status` (str), `company_query` (str), `limit` (int), `include_description` (bool) | Queries saved job postings (soft-deleted jobs excluded) by score, status, or company. Descriptions are only returned when `include_description` is true. |
+| **`find_hr_contacts`** | `company_name` (str), `include_email_permutations` (bool), `include_phone` (bool), `limit` (int) | Finds recruiters, talent acquisition leads, and hiring managers from the HR database. Optionally suggests likely emails for contacts without one. |
+| **`verify_email_contact`** | `email` (str) | Checks deliverability via DNS MX lookup, catch-all detection, and an SMTP handshake. Returns `deliverable`, `undeliverable`, `catch_all`, or `unknown` (e.g. when port 25 is blocked). |
 | **`generate_application_docs`**| `company_name` (str), `job_title` (str), `job_description` (str) | Generates tailored resume (DOCX + PDF) and cover letter (DOCX + PDF) into `outputs/<Company>_<Role>/`. |
-| **`log_outreach`** | `job_reference` (str), `recipient` (str), `channel` (str), `subject` (str), `body` (str), `prevent_duplicates` (bool) | Logs outreach message to MongoDB audit history, updates job status, and safeguards against duplicate sends. |
-| **`check_inbox_replies`** | `lookback_hours` (int), `limit` (int) | Inspects the configured IMAP inbox for incoming recruiter replies, rejections, or interview invitations. |
+| **`log_outreach`** | `job_reference` (str), `recipient` (str), `channel` (str), `subject` (str), `body` (str), `prevent_duplicates` (bool) | Records outreach that was already sent elsewhere (this tool sends nothing). Updates job status and safeguards against duplicate outreach. `job_reference` must be the job's exact ReferenceURL. |
+| **`check_inbox_replies`** | `lookback_hours` (int), `limit` (int) | Lists recruiter replies already fetched and classified by `email_watcher.py` (MongoDB `received_emails`). |
 | **`get_profile_summary`** | *None* | Retrieves candidate contact info, target roles, preferred locations, and master resume status. |
 
 ---
@@ -71,7 +71,10 @@ This script automatically:
 1. Detects your operating system, directory path, and virtual environment.
 2. Validates and installs missing MCP dependencies (`mcp`, `pydantic`).
 3. Performs a startup health check on the server.
-4. Auto-registers `job-hunt-agent` into **Antigravity v2 (`~/.gemini/config/mcp_config.json`)**, **Claude Desktop**, and **Cursor (`.cursor/mcp.json`)**.
+4. Registers `job-hunt-agent` into **Antigravity v2 (`~/.gemini/config/mcp_config.json`)**, **Claude Desktop**, and **Cursor (`.cursor/mcp.json`)**. It asks before changing each global config; pass `--yes` to skip the prompts.
+
+> `.cursor/mcp.json` contains machine-specific absolute paths, so it is gitignored and generated locally.
+> The server needs the MCP Python SDK 2.2+ (`mcp>=2.2.0`).
 
 ---
 

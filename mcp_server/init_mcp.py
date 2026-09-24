@@ -221,11 +221,22 @@ def update_cursor_config(python_exe: str) -> bool:
     return True
 
 
+def confirm(question: str, assume_yes: bool) -> bool:
+    """Asks before touching a config file outside this project."""
+    if assume_yes:
+        return True
+    try:
+        return input(f"[?] {question} [y/N]: ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
 def main():
     parser = argparse.ArgumentParser(description="Automated MCP Setup for AI Job Hunt Agent")
     parser.add_argument("--install-deps", action="store_true", help="Force install MCP requirements")
     parser.add_argument("--verify-only", action="store_true", help="Only verify server startup without updating configs")
     parser.add_argument("--skip-cursor", action="store_true", help="Skip creating project .cursor/mcp.json")
+    parser.add_argument("--yes", "-y", action="store_true", help="Update global client configs without asking")
     args = parser.parse_args()
 
     print("==================================================")
@@ -255,12 +266,18 @@ def main():
 
     print("\n[*] Updating AI Client Configurations...")
     # 1. Antigravity IDE
-    update_antigravity_config(python_exe)
+    if confirm("Register job-hunt-agent in Antigravity (~/.gemini/config/mcp_config.json)?", args.yes):
+        update_antigravity_config(python_exe)
+    else:
+        print("[-] Antigravity config skipped.")
 
     # 2. Claude Desktop (if installed)
-    updated_claude = update_claude_desktop_config(python_exe)
-    if not updated_claude:
-        print("[-] Claude Desktop config skipped (Claude installation folder not detected).")
+    if confirm("Register job-hunt-agent in Claude Desktop (claude_desktop_config.json)?", args.yes):
+        updated_claude = update_claude_desktop_config(python_exe)
+        if not updated_claude:
+            print("[-] Claude Desktop config skipped (Claude installation folder not detected).")
+    else:
+        print("[-] Claude Desktop config skipped.")
 
     # 3. Cursor
     if not args.skip_cursor:
