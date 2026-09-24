@@ -160,7 +160,11 @@ def main():
         print(f"\n>>> Running Scraper: {provider.name} (Role: '{cfg.get('role', 'Any')}', Loc: '{cfg.get('location', 'Any')}') <<<")
         
         try:
-            scraped = provider.scrape(cfg, max_jobs=args.max_jobs_per_source)
+            try:
+                max_jobs = int(cfg.get("maxJobs") or args.max_jobs_per_source)
+            except (TypeError, ValueError):
+                max_jobs = args.max_jobs_per_source
+            scraped = provider.scrape(cfg, max_jobs=max_jobs)
             print(f"Extracted {len(scraped)} raw jobs from {provider.name}.")
             all_raw_jobs.extend(scraped)
         except Exception as sc_err:

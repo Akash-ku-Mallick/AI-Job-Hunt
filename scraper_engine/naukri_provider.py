@@ -5,7 +5,7 @@ import time
 import shutil
 import subprocess
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timedelta
 from bs4 import BeautifulSoup
 from .base import BaseScraperProvider
 
@@ -27,6 +27,33 @@ def get_browser_act_path():
             return p
     return "browser-act"
 
+# Values offered by Naukri's "Freshness" filter (URL param jobAge)
+NAUKRI_FRESHNESS_DAYS = {"1", "3", "7", "15", "30"}
+SEARCH_PAGE_ATTEMPTS = 3
+
+def parse_posted_date(text: str) -> str:
+    """
+    Converts Naukri's relative posted labels ("Just now", "Today", "2 days ago",
+    "3+ weeks ago", "30+ days ago") into a YYYY-MM-DD date string.
+    """
+    now = datetime.now()
+    t = (text or "").strip().lower()
+    m = re.search(r'(\d+)', t)
+    n = int(m.group(1)) if m else 1
+    if not t or "just now" in t or "today" in t or "few hours" in t or "hour" in t or "minute" in t:
+        delta = 0
+    elif "yesterday" in t:
+        delta = 1
+    elif "day" in t:
+        delta = n
+    elif "week" in t:
+        delta = n * 7
+    elif "month" in t:
+        delta = n * 30
+    else:
+        return now.strftime('%Y-%m-%d')
+    return (now - timedelta(days=delta)).strftime('%Y-%m-%d')
+
 class NaukriProvider(BaseScraperProvider):
     provider_id = "naukri"
     name = "Naukri Jobs"
@@ -34,13 +61,9 @@ class NaukriProvider(BaseScraperProvider):
 
     def _build_search_url(self, config: dict) -> str:
         """
-        Builds a standard Naukri search URL with unified multi-location support,
-        or returns the customUrl if provided.
+        Builds a standard Naukri search URL with unified multi-location support.
+        Freshness maps to Naukri's own "Freshness" filter (jobAge = 1/3/7/15/30 days).
         """
-        custom_url = (config.get("customUrl") or "").strip()
-        if custom_url and "naukri.com" in custom_url:
-            return custom_url
-
         role = config.get("role", "Full Stack Developer").strip()
         location = config.get("location", "Mohali, Noida").strip()
         experience = str(config.get("experience", "3")).strip()
@@ -71,7 +94,7 @@ class NaukriProvider(BaseScraperProvider):
         if experience and experience != "0":
             query_dict["experience"] = experience
 
-        if job_age and job_age != "all":
+        if job_age in NAUKRI_FRESHNESS_DAYS:
             query_dict["jobAge"] = job_age
 
         # Work mode mapping: Remote = 0 in wfhType, Hybrid = 1, etc.
@@ -82,6 +105,91 @@ class NaukriProvider(BaseScraperProvider):
 
         query_string = urllib.parse.urlencode(query_dict)
         return f"https://www.naukri.com/{path_slug}?{query_string}"
+
+    def _html_to_text(self, elem) -> str:
+        """
+        Converts a JD HTML block to readable plain text, keeping paragraph
+        breaks and turning list items into bullet points.
+        """
+        for br in elem.find_all('br'):
+            br.replace_with("\n")
+        for li in elem.find_all('li'):
+            li.insert(0, "\n- ")
+        for block in elem.find_all(['p', 'div', 'ul', 'ol', 'h1', 'h2', 'h3', 'h4']):
+            block.append("\n")
+        text = elem.get_text()
+        lines = [re.sub(r'[ \t\xa0]+', ' ', ln).strip() for ln in text.splitlines()]
+        text = "\n".join(lines)
+        return re.sub(r'\n{3,}', "\n\n", text).strip()
+
+    def _fetch_search_cards(self, browser_act_path: str, page_url: str) -> list:
+        """
+        Loads a search results page and returns its job cards.
+        stealth-extract occasionally returns the page before the results render,
+        so an empty result is retried a few times before giving up.
+        """
+        for attempt in range(1, SEARCH_PAGE_ATTEMPTS + 1):
+            try:
+                result = subprocess.run(
+                    [browser_act_path, "stealth-extract", page_url, "--content-type", "html"],
+                    capture_output=True, text=True, check=False, encoding="utf-8", timeout=60
+                )
+                html_content = result.stdout or ""
+            except subprocess.TimeoutExpired:
+                html_content = ""
+                print(f"[Naukri Provider] Timeout fetching search page (attempt {attempt}).")
+            except Exception as e:
+                html_content = ""
+                print(f"[Naukri Provider] Execution error (attempt {attempt}): {e}")
+
+            lower_html = html_content.lower()
+            if "verify you are human" in lower_html or "access denied" in lower_html:
+                print(f"[Naukri Provider] Anti-bot challenge encountered (attempt {attempt}).")
+            elif len(html_content) >= 500:
+                soup = BeautifulSoup(html_content, 'html.parser')
+                cards = soup.find_all('div', class_=re.compile(r'srp-jobtuple-wrapper|cust-job-tuple'))
+                if not cards:
+                    # Fallback to tuples by data-job-id
+                    cards = soup.find_all('div', attrs={"data-job-id": True})
+                if cards:
+                    return cards
+                print(f"[Naukri Provider] Search page rendered without job cards (attempt {attempt}).")
+
+            if attempt < SEARCH_PAGE_ATTEMPTS:
+                time.sleep(3 * attempt)
+        return []
+
+    def _fetch_full_description(self, browser_act_path: str, job_url: str) -> str:
+        """
+        Loads the job detail page and returns the full JD text.
+        Returns an empty string on any failure so callers can fall back to the snippet.
+        """
+        if not job_url or not job_url.startswith("http"):
+            return ""
+        for attempt in range(2):
+            if attempt:
+                time.sleep(3)
+            try:
+                result = subprocess.run(
+                    [browser_act_path, "stealth-extract", job_url, "--content-type", "html"],
+                    capture_output=True, text=True, check=False, encoding="utf-8", timeout=60
+                )
+                html_content = result.stdout or ""
+            except Exception as e:
+                print(f"  -> [Naukri] Detail fetch failed ({e}).")
+                continue
+
+            if len(html_content) < 500:
+                continue
+
+            soup = BeautifulSoup(html_content, 'html.parser')
+            desc_elem = (
+                soup.select_one('div[class*="dang-inner-html"]')
+                or soup.select_one('section[class*="job-desc-container"]')
+            )
+            if desc_elem:
+                return self._html_to_text(desc_elem)
+        return ""
 
     def _get_page_url(self, base_url: str, page: int) -> str:
         """
@@ -130,39 +238,9 @@ class NaukriProvider(BaseScraperProvider):
             page_url = self._get_page_url(base_url, page)
             print(f"[Naukri Provider] Fetching page {page}/{max_pages}: {page_url}")
 
-            try:
-                result = subprocess.run(
-                    [browser_act_path, "stealth-extract", page_url, "--content-type", "html"],
-                    capture_output=True, text=True, check=False, encoding="utf-8", timeout=60
-                )
-                html_content = result.stdout or ""
-            except subprocess.TimeoutExpired:
-                print(f"[Naukri Provider] Timeout fetching page {page}. Skipping.")
-                break
-            except Exception as e:
-                print(f"[Naukri Provider] Execution error: {e}")
-                break
-
-            if not html_content or len(html_content) < 500:
-                print(f"[Naukri Provider] Page {page} returned empty or insufficient content.")
-                break
-
-            # Anti-bot check
-            lower_html = html_content.lower()
-            if "verify you are human" in lower_html or "access denied" in lower_html:
-                print("[Naukri Provider] Anti-bot challenge encountered. Pausing briefly...")
-                time.sleep(5)
-                continue
-
-            soup = BeautifulSoup(html_content, 'html.parser')
-            # Select job card wrappers
-            cards = soup.find_all('div', class_=re.compile(r'srp-jobtuple-wrapper|cust-job-tuple'))
+            cards = self._fetch_search_cards(browser_act_path, page_url)
             if not cards:
-                # Fallback to tuples by data-job-id
-                cards = soup.find_all('div', attrs={"data-job-id": True})
-
-            if not cards:
-                print(f"[Naukri Provider] No job cards found on page {page}.")
+                print(f"[Naukri Provider] No job cards found on page {page} after {SEARCH_PAGE_ATTEMPTS} attempts.")
                 break
 
             page_added = 0
@@ -212,25 +290,35 @@ class NaukriProvider(BaseScraperProvider):
                 sal_elem = card.find(class_=re.compile(r'sal-wrap|salary', re.I))
                 salary_text = sal_elem.get_text(strip=True) if sal_elem else "Not Disclosed"
 
-                desc_elem = card.find(class_=re.compile(r'job-desc|job-description|desc', re.I))
+                desc_elem = card.find(class_=re.compile(r'^job-desc$'))
                 desc_snippet = desc_elem.get_text(separator=" ", strip=True) if desc_elem else ""
 
-                # Extract skill tags
-                tags_el = card.find_all(class_=re.compile(r'tag-li|dot-gt|tag', re.I))
+                # Full JD lives only on the detail page; the card snippet is truncated with "..."
+                full_jd = self._fetch_full_description(browser_act_path, clean_ref)
+                if full_jd:
+                    print(f"  -> [Naukri] Full JD fetched ({len(full_jd)} chars)")
+                else:
+                    print("  -> [Naukri] Full JD unavailable, falling back to card snippet")
+                time.sleep(1)
+
+                # Extract skill tags (only the <li> items, not the <ul> container)
+                tags_el = card.find_all('li', class_=re.compile(r'tag-li', re.I))
                 skills = []
                 for t in tags_el:
                     txt = t.get_text(strip=True)
-                    if txt and txt.lower() not in ["save", "apply"]:
+                    if txt and txt not in skills:
                         skills.append(txt)
 
                 date_elem = card.find(class_=re.compile(r'job-post-day|date|posted', re.I))
-                date_posted = date_elem.get_text(strip=True) if date_elem else datetime.utcnow().strftime('%Y-%m-%d')
+                date_posted = parse_posted_date(date_elem.get_text(strip=True) if date_elem else "")
 
                 full_desc_parts = [
                     f"Position: {title} at {company}",
                     f"Location: {location_text} | Experience: {exp_text} | Compensation: {salary_text}"
                 ]
-                if desc_snippet:
+                if full_jd:
+                    full_desc_parts.append(f"Job Description:\n{full_jd}")
+                elif desc_snippet:
                     full_desc_parts.append(f"Overview:\n{desc_snippet}")
                 if skills:
                     full_desc_parts.append(f"Skills Required: {', '.join(skills)}")

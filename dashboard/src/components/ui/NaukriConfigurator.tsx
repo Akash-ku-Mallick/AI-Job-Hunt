@@ -6,14 +6,17 @@ import toast from "react-hot-toast";
 import { useGetNaukriConfigQuery, useUpdateNaukriConfigMutation, NaukriConfigData } from "@/lib/store/api/configsApi";
 import DarkSelect, { LLM_MODEL_OPTIONS } from "./DarkSelect";
 
+// Mirrors Naukri's own "Freshness" filter (sent as the jobAge URL param)
 const JOB_AGE_OPTIONS = [
-  { value: "1", label: "Past 24 Hours" },
-  { value: "3", label: "Past 3 Days" },
-  { value: "7", label: "Past 7 Days" },
-  { value: "15", label: "Past 15 Days" },
-  { value: "30", label: "Past 30 Days" },
-  { value: "all", label: "Any Time" },
+  { value: "1", label: "Last 1 day" },
+  { value: "3", label: "Last 3 days" },
+  { value: "7", label: "Last 7 days" },
+  { value: "15", label: "Last 15 days" },
+  { value: "30", label: "Last 30 days" },
+  { value: "all", label: "Any time (no freshness filter)" },
 ];
+
+const DEFAULT_MAX_JOBS = 60;
 
 const WORK_MODE_OPTIONS = [
   { value: "All", label: "All Modes (Remote, Hybrid, On-site)" },
@@ -38,7 +41,7 @@ export default function NaukriConfigurator() {
     experience: "3",
     jobAge: "3",
     workMode: "All",
-    customUrl: "https://www.naukri.com/fullstack-developer-fullstack-development-java-fullstack-jobs-in-mohali?k=fullstack%20developer%2C%20fullstack%20development%2C%20java%20fullstack&l=mohali%2C%20noida&nignbevent_src=jobsearchDeskGNB&experience=3",
+    maxJobs: DEFAULT_MAX_JOBS,
     salaryMin: "1000000",
     salaryCurrency: "INR",
     salaryPeriod: "Yearly",
@@ -59,8 +62,10 @@ export default function NaukriConfigurator() {
 
   const handleSave = async () => {
     try {
-      await updateNaukriConfig(editConfig).unwrap();
-      setConfig(editConfig);
+      // customUrl is no longer supported; drop any legacy value so it can't override the fields
+      const { customUrl: _legacyCustomUrl, ...cleanConfig } = editConfig;
+      await updateNaukriConfig(cleanConfig).unwrap();
+      setConfig(cleanConfig);
       setIsEditing(false);
       toast.success("Naukri.com configuration saved!");
     } catch (error: any) {
@@ -72,6 +77,10 @@ export default function NaukriConfigurator() {
     setEditConfig(config);
     setIsEditing(false);
   };
+
+  const selectedModel = LLM_MODEL_OPTIONS.find(
+    (o) => o.value === ((isEditing ? editConfig.llmModel : config.llmModel) || "openai/gpt-oss-120b")
+  );
 
   const updateConfig = (field: keyof NaukriConfigData, value: any) => {
     setEditConfig(prev => ({ ...prev, [field]: value }));
@@ -159,33 +168,6 @@ export default function NaukriConfigurator() {
       </div>
 
       <div className="space-y-4">
-        {/* Custom URL Field (Priority Override) */}
-        <div className="space-y-1.5 bg-slate-950/60 p-4 rounded-2xl border border-slate-800/80">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
-              <Globe size={13} />
-              Naukri Direct Search URL (Overrides Individual Fields)
-            </label>
-            <span className="text-[10px] text-slate-500 font-mono">Recommended for 100% exact matches</span>
-          </div>
-          {isEditing ? (
-            <input
-              type="text"
-              value={editConfig.customUrl || ""}
-              onChange={(e) => updateConfig("customUrl", e.target.value)}
-              placeholder="https://www.naukri.com/fullstack-developer-fullstack-development-java-fullstack-jobs-in-mohali?k=fullstack%20developer%2C%20fullstack%20development%2C%20java%20fullstack&l=mohali%2C%20noida&nignbevent_src=jobsearchDeskGNB&experience=3"
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-amber-500 font-mono"
-            />
-          ) : (
-            <div className="text-xs font-mono text-slate-300 truncate bg-slate-900/80 px-3 py-2 rounded-xl border border-slate-800">
-              {config.customUrl || <span className="text-slate-500 italic">None specified (using field filters below)</span>}
-            </div>
-          )}
-          <p className="text-[11px] text-slate-400">
-            Paste any filtered search URL directly from Naukri.com. The scraper will scrape directly from this page, including pagination.
-          </p>
-        </div>
-
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           {/* Target Role / Keywords */}
           <div className="space-y-1">
@@ -267,15 +249,39 @@ export default function NaukriConfigurator() {
               />
             ) : (
               <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
-                {config.jobAge === "1" ? "Past 24 Hours" : config.jobAge === "3" ? "Past 3 Days" : config.jobAge === "7" ? "Past 7 Days" : config.jobAge === "15" ? "Past 15 Days" : config.jobAge === "30" ? "Past 30 Days" : "Any Time"}
+                {JOB_AGE_OPTIONS.find((o) => o.value === (config.jobAge || "3"))?.label || "Last 3 days"}
               </div>
             )}
-            <span className="text-[10px] text-slate-500">Date filter</span>
+            <span className="text-[10px] text-slate-500">Same as Naukri&apos;s Freshness filter</span>
           </div>
         </div>
 
         {/* Salary & Work Mode Settings */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
+          {/* Max jobs per run */}
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1">
+              <Layers size={12} className="text-slate-500" />
+              Max Jobs to Scrape
+            </label>
+            {isEditing ? (
+              <input
+                type="number"
+                min="20"
+                max="200"
+                step="20"
+                value={editConfig.maxJobs ?? DEFAULT_MAX_JOBS}
+                onChange={(e) => updateConfig("maxJobs", parseInt(e.target.value) || DEFAULT_MAX_JOBS)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
+              />
+            ) : (
+              <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
+                {config.maxJobs ?? DEFAULT_MAX_JOBS} jobs / run
+              </div>
+            )}
+            <span className="text-[10px] text-slate-500">20 per results page, ~6s per job</span>
+          </div>
+
           {/* Work Mode */}
           <div className="space-y-1">
             <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Work Mode</label>
@@ -340,10 +346,13 @@ export default function NaukriConfigurator() {
                 isSearchable
               />
             ) : (
-              <div className="text-xs font-semibold text-indigo-300 bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80 font-mono">
-                {config.llmModel || "openai/gpt-oss-120b"}
+              <div className="text-xs font-semibold text-indigo-300 bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
+                {selectedModel?.label || config.llmModel || "openai/gpt-oss-120b"}
               </div>
             )}
+            <span className={`text-[10px] leading-snug block ${selectedModel?.isDisabled ? "text-rose-400" : "text-slate-500"}`}>
+              {selectedModel?.description || "If this model is rate limited, the other Groq models are used automatically."}
+            </span>
           </div>
         </div>
 

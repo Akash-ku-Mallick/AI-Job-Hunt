@@ -97,61 +97,76 @@ def get_ollama_url():
 
 OLLAMA_URL = get_ollama_url()
 
-def call_ai_chat(messages, format_json=True, temperature=0.0, timeout=15, fallback_model=DEFAULT_MODEL, model=None):
+# Groq rate limits are per model, so on a 429 we rotate through these before giving up.
+GROQ_ROTATION_POOL = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
+GROQ_MAX_ATTEMPTS = 9
+GROQ_MAX_BACKOFF_SECONDS = 30.0
+
+def call_ai_chat(messages, format_json=True, temperature=0.0, timeout=15, fallback_model=DEFAULT_MODEL, model=None,
+                 max_tokens=2048, reasoning_effort=None):
     """
     Executes an AI chat completion.
     Prefers Groq Cloud (sub-second high-speed inference) if GROQ_API_KEY is available.
-    Falls back gracefully to local Ollama.
+    On rate limits (429) it honours Groq's retry-after and rotates across GROQ_ROTATION_POOL.
+    Falls back to local Ollama only when Groq is unusable.
     """
     # 1. Try Groq Cloud if key is present
     if GROQ_API_KEY and len(GROQ_API_KEY) > 20 and not GROQ_API_KEY.startswith("your_"):
-        try:
-            chosen = model or fallback_model or GROQ_MODEL
-            active_model = GROQ_MODEL_MAP.get(chosen, chosen)
+        chosen = model or fallback_model or GROQ_MODEL
+        active_model = GROQ_MODEL_MAP.get(chosen, chosen)
+        rotation = [active_model] + [m for m in GROQ_ROTATION_POOL if m != active_model]
 
-            headers = {
-                "Authorization": f"Bearer {GROQ_API_KEY}",
-                "Content-Type": "application/json"
-            }
+        headers = {
+            "Authorization": f"Bearer {GROQ_API_KEY}",
+            "Content-Type": "application/json"
+        }
+        last_error = ""
+        for attempt in range(GROQ_MAX_ATTEMPTS):
+            current_model = rotation[attempt % len(rotation)]
             body = {
-                "model": active_model,
+                "model": current_model,
                 "messages": messages,
                 "temperature": temperature,
-                "max_tokens": 2048
+                "max_tokens": max_tokens
             }
             if format_json:
                 body["response_format"] = {"type": "json_object"}
-            resp = requests.post(GROQ_API_URL, headers=headers, json=body, timeout=timeout)
+            if reasoning_effort and current_model.startswith("openai/gpt-oss"):
+                body["reasoning_effort"] = reasoning_effort
+            try:
+                resp = requests.post(GROQ_API_URL, headers=headers, json=body, timeout=timeout)
+            except Exception as e:
+                last_error = f"request failed: {e}"
+                print(f"[Groq Cloud] {current_model} {last_error}", file=sys.stderr)
+                continue
+
             if resp.status_code == 200:
                 data = resp.json()
                 content = data.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
                 if content:
                     return content
-            elif resp.status_code == 429:
-                # Handle rate limit with retry-after header
-                retry_after_str = resp.headers.get("retry-after", "2")
-                try:
-                    retry_after = min(float(retry_after_str), 5.0)
-                except Exception:
-                    retry_after = 2.0
-                print(f"[Groq Cloud] Rate limited (429). Retrying after {retry_after}s...", file=sys.stderr)
-                time.sleep(retry_after)
+                last_error = "empty response"
+                continue
 
-                # Alternate production model if primary model hit token limit (120B <-> 20B)
-                alt_model = "openai/gpt-oss-20b" if body["model"] == "openai/gpt-oss-120b" else "openai/gpt-oss-120b"
-                body["model"] = alt_model
-                retry_resp = requests.post(GROQ_API_URL, headers=headers, json=body, timeout=timeout)
-                if retry_resp.status_code == 200:
-                    data = retry_resp.json()
-                    content = data.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
-                    if content:
-                        return content
-                else:
-                    print(f"[Groq Cloud] Retry failed with status {retry_resp.status_code}. Falling back to Ollama.", file=sys.stderr)
-            else:
-                print(f"[Groq Cloud] Status {resp.status_code}: {resp.text}. Falling back to Ollama.", file=sys.stderr)
-        except Exception as e:
-            print(f"[Groq Cloud] Request failed: {e}. Falling back to local Ollama.", file=sys.stderr)
+            if resp.status_code == 429:
+                try:
+                    retry_after = float(resp.headers.get("retry-after", "5"))
+                except Exception:
+                    retry_after = 5.0
+                last_error = "rate limited (429)"
+                # Only wait once every model in the rotation has been tried this round
+                if (attempt + 1) % len(rotation) == 0:
+                    wait = min(max(retry_after, 2.0), GROQ_MAX_BACKOFF_SECONDS)
+                    print(f"[Groq Cloud] All models rate limited. Waiting {wait:.0f}s...", file=sys.stderr)
+                    time.sleep(wait)
+                continue
+
+            last_error = f"status {resp.status_code}: {resp.text[:200]}"
+            print(f"[Groq Cloud] {current_model} {last_error}", file=sys.stderr)
+            if resp.status_code in (400, 401, 403, 404):
+                break
+
+        print(f"[Groq Cloud] Giving up after {GROQ_MAX_ATTEMPTS} attempts ({last_error}). Trying local Ollama.", file=sys.stderr)
 
     # 2. Local Ollama fallback
     payload = {
@@ -178,7 +193,11 @@ def get_match_score(cv_text, job_title, job_company="", job_description="", mode
     - 'acceptance_chance_pct': int (0-100)
     - 'interview_prep_topics': list of strings (concise prep topics)
     - 'reasoning': str
+
+    Pass raise_on_error=True to get an exception instead of the placeholder 80% score
+    when the model call fails or returns no score (used by the scraper pipeline filter).
     """
+    raise_on_error = kwargs.get("raise_on_error", False)
     company_name = job_company or kwargs.get("company", "") or "Unknown Company"
     system_prompt = (
         "You are an expert technical recruiter analyzing job fits. "
@@ -200,20 +219,23 @@ def get_match_score(cv_text, job_title, job_company="", job_description="", mode
         f"Job Details:\n"
         f"Title: {job_title}\n"
         f"Company: {company_name}\n"
-        f"Description:\n{job_description[:3000]}\n"
+        f"Description:\n{job_description[:4000]}\n"
     )
 
     try:
         content = call_ai_chat([
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_message}
-        ], format_json=True, temperature=0.0, timeout=15, fallback_model=model)
-        
+        ], format_json=True, temperature=0.0, timeout=15, fallback_model=model,
+            max_tokens=1024, reasoning_effort="low")
+
         data = safe_parse_json(content)
 
         # Normalize score and match_score_pct
         raw_score = data.get("score")
         raw_match = data.get("match_score_pct")
+        if raise_on_error and raw_score is None and raw_match is None:
+            raise ValueError("Model response contained no score")
 
         match_score_pct = 0
         if raw_match is not None:
@@ -270,6 +292,8 @@ def get_match_score(cv_text, job_title, job_company="", job_description="", mode
         }
     except Exception as e:
         print(f"Error calling AI API for '{job_title}' match score: {e}", file=sys.stderr)
+        if raise_on_error:
+            raise
 
         # Fallback values
         return {

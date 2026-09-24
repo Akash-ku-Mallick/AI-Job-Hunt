@@ -128,35 +128,44 @@ def tier2_parallel_llm_filter(
                 job_company=company,
                 job_description=desc,
                 model=llm_model,
-                custom_instructions=custom_instructions
+                custom_instructions=custom_instructions,
+                raise_on_error=True
             )
             score_val = eval_res.get("score", 0)
             score_pct = eval_res.get("match_score_pct", score_val * 10)
             reasoning = eval_res.get("reasoning", "Evaluated via FastFilter.")
-            
+
             job["Score"] = score_pct
             job["reasoning"] = reasoning
             job["is_qualified"] = score_pct >= min_score
             return job
         except Exception as e:
-            print(f"  -> Error evaluating job '{title}' at '{company}': {e}")
-            job["Score"] = 50
+            # Never let a failed evaluation count as a pass; the job is left unscored
+            job["Score"] = None
             job["reasoning"] = f"Evaluation error: {e}"
-            job["is_qualified"] = True # Default pass on transient LLM error
+            job["is_qualified"] = False
+            job["unscored"] = True
             return job
 
     qualified_jobs = []
+    unscored_jobs = []
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = {executor.submit(evaluate_single, job): job for job in jobs}
         for future in as_completed(futures):
             try:
                 res = future.result()
-                if res and res.get("is_qualified", False):
+                if res.get("unscored"):
+                    unscored_jobs.append(res)
+                    print(f"  [!] UNSCORED: '{res['Title']}' at '{res['Company']}' - {res['reasoning'][:120]}")
+                elif res.get("is_qualified", False):
                     qualified_jobs.append(res)
                     print(f"  [+] QUALIFIED: '{res['Title']}' at '{res['Company']}' - Score: {res['Score']}%")
                 else:
                     print(f"  [-] Skipped: '{res['Title']}' at '{res['Company']}' - Score: {res.get('Score', 0)}% (< {min_score}%)")
             except Exception as e:
                 print(f"Worker error in fast filter: {e}")
-                
+
+    if unscored_jobs:
+        print(f"[FastFilter Tier 2] WARNING: {len(unscored_jobs)} job(s) could not be scored (LLM unavailable) and were NOT saved. They will be picked up again on the next run.")
+
     return qualified_jobs
