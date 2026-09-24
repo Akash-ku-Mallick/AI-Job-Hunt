@@ -16,15 +16,22 @@ export const pipelineApi = baseApi.injectEndpoints({
     getPipelineStatus: builder.query<PipelineStatusResponse, void>({
       query: () => '/pipeline/status',
       providesTags: ['Activities'],
-      async onCacheEntryAdded(arg, { updateCachedData, cacheDataLoaded, cacheEntryRemoved }) {
+      async onCacheEntryAdded(arg, { updateCachedData, cacheDataLoaded, cacheEntryRemoved, dispatch }) {
         if (typeof window === 'undefined') return;
         let eventSource: EventSource | null = null;
+        let lastStatus: string | undefined;
         try {
-          await cacheDataLoaded;
+          const { data: initial } = await cacheDataLoaded;
+          lastStatus = initial?.status;
           eventSource = new EventSource('/api/pipeline/events');
           eventSource.onmessage = (event) => {
             try {
               const data = JSON.parse(event.data);
+              // A run just finished: reload the job list so new records show without a page refresh
+              if (data.status && lastStatus === 'Running' && data.status !== 'Running') {
+                dispatch(baseApi.util.invalidateTags(['Jobs']));
+              }
+              if (data.status) lastStatus = data.status;
               updateCachedData((draft) => {
                 if (data.status) draft.status = data.status;
                 if (data.logs !== undefined) draft.logs = data.logs;

@@ -22,14 +22,52 @@ export interface DarkSelectProps<
   compact?: boolean;
 }
 
+// Descriptions reflect the current Groq key: gpt-oss-120b, gpt-oss-20b and qwen3.8-27b each allow
+// ~8K tokens/min. When the chosen model is rate limited, the backend rotates to the other two.
 export const LLM_MODEL_OPTIONS: DarkSelectOption<string>[] = [
-  { value: "openai/gpt-oss-120b", label: "OpenAI GPT-OSS 120B (Groq ~500 tps - Recommended)" },
-  { value: "openai/gpt-oss-20b", label: "OpenAI GPT-OSS 20B (Groq ~1000 tps - Ultra Fast)" },
-  { value: "qwen/qwen3.8-27b", label: "Qwen 3.8 27B (Groq ~450 tps)" },
-  { value: "llama-3.1-8b-instant", label: "Llama 3.1 8B (Groq Legacy)" },
-  { value: "llama-3.3-70b-versatile", label: "Llama 3.3 70B (Groq Legacy)" },
-  { value: "llama3.2", label: "Llama 3.2 (Local Ollama)" },
+  {
+    value: "openai/gpt-oss-120b",
+    label: "OpenAI GPT-OSS 120B (Groq) - Best judgement",
+    description: "Most careful scoring. Uses the most tokens per job, so it hits the 8K tokens/min limit soonest on big scrapes.",
+  },
+  {
+    value: "openai/gpt-oss-20b",
+    label: "OpenAI GPT-OSS 20B (Groq) - Fast",
+    description: "Lighter and quicker; scored within ~5 points of 120B in testing. Good choice for large scrapes.",
+  },
+  {
+    value: "qwen/qwen3.8-27b",
+    label: "Qwen 3.8 27B (Groq) - Fast, concise",
+    description: "Short answers and low token use. Scoring style differs slightly from GPT-OSS.",
+  },
+  {
+    value: "llama-3.1-8b-instant",
+    label: "Llama 3.1 8B (Groq) - Unavailable",
+    description: "Not available on this Groq key; requests silently run on GPT-OSS 120B instead.",
+    isDisabled: true,
+  },
+  {
+    value: "llama-3.3-70b-versatile",
+    label: "Llama 3.3 70B (Groq) - Unavailable",
+    description: "Not available on this Groq key; requests silently run on GPT-OSS 120B instead.",
+    isDisabled: true,
+  },
+  {
+    value: "llama3.2",
+    label: "Llama 3.2 (Local Ollama)",
+    description: "Runs on your machine via Ollama, and only when no Groq key is set. With a Groq key it runs on GPT-OSS 120B.",
+  },
 ];
+
+function formatOptionWithDescription(option: DarkSelectOption, meta: { context: "menu" | "value" }) {
+  if (meta.context !== "menu" || !option.description) return option.label;
+  return (
+    <div className="flex flex-col gap-0.5 py-0.5">
+      <span>{option.label}</span>
+      <span className="text-[10px] font-normal leading-snug opacity-70">{option.description}</span>
+    </div>
+  );
+}
 
 export default function DarkSelect<
   Option extends DarkSelectOption = DarkSelectOption,
@@ -127,14 +165,14 @@ export default function DarkSelect<
     option: (base, state) => ({
       ...base,
       backgroundColor: state.isSelected
-        ? accentSelectedBg
+        ? state.isDisabled ? "#1e293b" : accentSelectedBg
         : state.isFocused
         ? "#1e293b"
         : "transparent",
-      color: state.isSelected ? "#ffffff" : state.isFocused ? "#f8fafc" : "#cbd5e1",
+      color: state.isDisabled ? "#64748b" : state.isSelected ? "#ffffff" : state.isFocused ? "#f8fafc" : "#cbd5e1",
       fontSize: "0.75rem",
       fontWeight: state.isSelected ? 600 : 500,
-      cursor: "pointer",
+      cursor: state.isDisabled ? "not-allowed" : "pointer",
       padding: "7px 12px",
       borderRadius: "0.5rem",
       margin: "2px 0",
@@ -225,6 +263,7 @@ export default function DarkSelect<
       className={`dark-select-container ${className}`}
       placeholder={placeholder}
       menuPlacement="auto"
+      formatOptionLabel={formatOptionWithDescription as any}
       {...props}
     />
   );

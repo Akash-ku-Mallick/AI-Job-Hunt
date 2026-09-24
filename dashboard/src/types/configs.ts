@@ -83,7 +83,7 @@ export interface NaukriConfigData {
   experience?: string;
   jobAge?: string;
   workMode?: string;
-  customUrl?: string;
+  maxJobs?: number;
   salaryMin?: string;
   salaryCurrency?: string;
   salaryPeriod?: string;
@@ -191,7 +191,7 @@ export const DEFAULT_SEARCH_CONFIG: UserSearchConfig = {
       experience: "3",
       jobAge: "3",
       workMode: "All",
-      customUrl: "https://www.naukri.com/fullstack-developer-fullstack-development-java-fullstack-jobs-in-mohali?k=fullstack%20developer%2C%20fullstack%20development%2C%20java%20fullstack&l=mohali%2C%20noida&nignbevent_src=jobsearchDeskGNB&experience=3",
+      maxJobs: 60,
       salaryMin: "1000000",
       salaryCurrency: "INR",
       salaryPeriod: "Yearly",
