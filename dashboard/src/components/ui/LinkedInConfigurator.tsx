@@ -107,10 +107,10 @@ const customSelectStyles: StylesConfig<WorkModeOption, true> = {
   }),
 };
 
-const createDefaultTarget = (location = "Remote", role = "Full Stack Developer"): LinkedInSearchTarget => ({
+const createDefaultTarget = (location = "", role = ""): LinkedInSearchTarget => ({
   location,
   role,
-  salaryMin: "100000",
+  salaryMin: "",
   salaryCurrency: "INR",
   salaryPeriod: "Monthly",
   workMode: ["2"], // Remote by default
@@ -128,7 +128,7 @@ export default function LinkedInConfigurator() {
   });
 
   const [targets, setTargets] = useState<LinkedInSearchTarget[]>([
-    createDefaultTarget("Gurugram", "Full Stack Developer"),
+    createDefaultTarget(),
   ]);
 
   const [isEditing, setIsEditing] = useState(false);
@@ -143,9 +143,9 @@ export default function LinkedInConfigurator() {
       let initialTargets: LinkedInSearchTarget[] = [];
       if (Array.isArray(fetchedConfig.searches) && fetchedConfig.searches.length > 0) {
         initialTargets = fetchedConfig.searches.map((s) => ({
-          location: s.location || "Remote",
-          role: s.role || "Full Stack Developer",
-          salaryMin: s.salaryMin || "100000",
+          location: s.location || "",
+          role: s.role || "",
+          salaryMin: s.salaryMin || "",
           salaryCurrency: s.salaryCurrency || "INR",
           salaryPeriod: s.salaryPeriod || "Monthly",
           workMode: Array.isArray(s.workMode) && s.workMode.length > 0 ? s.workMode : ["2"],
@@ -156,9 +156,9 @@ export default function LinkedInConfigurator() {
         // Fallback from legacy root fields
         initialTargets = [
           {
-            location: fetchedConfig.location || "Remote",
-            role: fetchedConfig.role || "Full Stack Developer",
-            salaryMin: fetchedConfig.salaryMin || "100000",
+            location: fetchedConfig.location || "",
+            role: fetchedConfig.role || "",
+            salaryMin: fetchedConfig.salaryMin || "",
             salaryCurrency: fetchedConfig.salaryCurrency || "INR",
             salaryPeriod: fetchedConfig.salaryPeriod || "Monthly",
             workMode: typeof fetchedConfig.workMode === "string" ? [fetchedConfig.workMode] : ["2"],
@@ -207,7 +207,7 @@ export default function LinkedInConfigurator() {
   const addTarget = () => {
     setEditTargets((prev) => [
       ...prev,
-      createDefaultTarget(`Location ${prev.length + 1}`, prev[0]?.role || "Full Stack Developer"),
+      createDefaultTarget("", prev[0]?.role || ""),
     ]);
   };
 
@@ -413,7 +413,7 @@ export default function LinkedInConfigurator() {
                       <span className="w-6 h-6 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-xs font-bold flex items-center justify-center">
                         {idx + 1}
                       </span>
-                      <h4 className="font-bold text-white text-base">{target.role}</h4>
+                      <h4 className="font-bold text-white text-base">{target.role || <span className="text-slate-500 italic font-normal">Role not set</span>}</h4>
                     </div>
 
                     <div className="flex items-center gap-1.5">
@@ -433,7 +433,7 @@ export default function LinkedInConfigurator() {
                       <MapPin size={16} className="text-slate-400 shrink-0" />
                       <div>
                         <p className="text-[10px] uppercase font-semibold text-slate-500">Location</p>
-                        <p className="font-semibold text-slate-200 truncate">{target.location}</p>
+                        <p className="font-semibold text-slate-200 truncate">{target.location || <span className="text-slate-500 italic font-normal">Not set</span>}</p>
                       </div>
                     </div>
 

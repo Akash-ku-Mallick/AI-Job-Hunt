@@ -26,29 +26,21 @@ const normalizeWorkModeArray = (val: any): string[] => {
 };
 
 import { getDb } from '@/app/lib/db';
-import { getAuthUser } from '@/app/lib/auth';
-import { ObjectId } from 'mongodb';
+import { requireUserConfigQuery } from '@/app/lib/userSearchConfig';
 import { DEFAULT_SEARCH_CONFIG } from '@/types/configs';
 
 export async function GET(request: Request) {
   try {
     const db = await getDb();
     if (db) {
-      const authUser = await getAuthUser(request);
-      let query: any = { isDefault: true };
-      if (authUser?.userId) {
-        try { query = { userId: new ObjectId(authUser.userId) }; } catch {}
-      } else {
-        const primary = await db.collection('users').findOne({}, { projection: { _id: 1 } });
-        if (primary?._id) query = { userId: primary._id };
-      }
+      const { query, errorResponse } = await requireUserConfigQuery(request);
+      if (errorResponse) return errorResponse;
 
       const doc = await db.collection('user_search_configs').findOne(query);
-      if (doc?.providers?.linkedin) {
-        return NextResponse.json(doc.providers.linkedin);
-      }
+      return NextResponse.json(doc?.providers?.linkedin || DEFAULT_SEARCH_CONFIG.providers.linkedin);
     }
 
+    // No database: single-user local mode backed by linkedin_config.json
     if (!fs.existsSync(configFilePath)) {
       return NextResponse.json(DEFAULT_SEARCH_CONFIG.providers.linkedin);
     }
@@ -95,11 +87,22 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const db = await getDb();
+    let query: any = null;
+    if (db) {
+      const auth = await requireUserConfigQuery(request);
+      if (auth.errorResponse) return auth.errorResponse;
+      query = auth.query;
+    }
+
     const body = await request.json();
 
-    // Preserve existing extra fields like customUrl, resumeLink, etc.
+    // Preserve existing extra fields like customUrl, resumeLink, etc. from this user's own config
     let existingConfig: any = {};
-    if (fs.existsSync(configFilePath)) {
+    if (db) {
+      const doc = await db.collection('user_search_configs').findOne(query);
+      existingConfig = doc?.providers?.linkedin || {};
+    } else if (fs.existsSync(configFilePath)) {
       try {
         existingConfig = JSON.parse(fs.readFileSync(configFilePath, 'utf8'));
       } catch (e) {}
@@ -147,23 +150,14 @@ export async function POST(request: Request) {
       customInstructions: primaryTarget.customInstructions,
     };
 
-    fs.writeFileSync(configFilePath, JSON.stringify(updatedConfig, null, 2), 'utf8');
-
-    const db = await getDb();
     if (db) {
-      const authUser = await getAuthUser(request);
-      let query: any = { isDefault: true };
-      if (authUser?.userId) {
-        try { query = { userId: new ObjectId(authUser.userId) }; } catch {}
-      } else {
-        const primary = await db.collection('users').findOne({}, { projection: { _id: 1 } });
-        if (primary?._id) query = { userId: primary._id };
-      }
       await db.collection('user_search_configs').updateOne(
         query,
         { $set: { 'providers.linkedin': updatedConfig, updatedAt: new Date() } },
         { upsert: true }
       );
+    } else {
+      fs.writeFileSync(configFilePath, JSON.stringify(updatedConfig, null, 2), 'utf8');
     }
 
     return NextResponse.json({ success: true, config: updatedConfig });

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/app/lib/db';
 import { verifyPassword, createSessionTokens, setAuthCookies } from '@/app/lib/auth';
-import { IUser } from '@/app/lib/models';
+import { IUser, sanitizeUser } from '@/app/lib/models';
 
 export async function POST(request: Request) {
   try {
@@ -54,19 +54,7 @@ export async function POST(request: Request) {
       });
     } catch (actErr) {}
 
-    const sanitizedUser = {
-      _id: user._id!.toString(),
-      email: user.email,
-      userType: user.userType,
-      name: user.name,
-      phone: user.phone || '',
-      location: user.location || '',
-      linkedin: user.linkedin || '',
-      github: user.github || '',
-      isActive: user.isActive,
-      createdAt: user.createdAt ? user.createdAt.toISOString() : new Date().toISOString(),
-      updatedAt: user.updatedAt ? user.updatedAt.toISOString() : new Date().toISOString()
-    };
+    const sanitizedUser = sanitizeUser(user);
 
     const response = NextResponse.json({
       success: true,

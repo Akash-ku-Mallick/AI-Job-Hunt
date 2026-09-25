@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/app/lib/db';
 import { hashPassword, createSessionTokens, setAuthCookies } from '@/app/lib/auth';
-import { IUser } from '@/app/lib/models';
+import { IUser, sanitizeUser } from '@/app/lib/models';
 
 export async function POST(request: Request) {
   try {
@@ -59,19 +59,7 @@ export async function POST(request: Request) {
     // Issue access token and refresh token
     const tokens = await createSessionTokens(newUser, userAgent, ipAddress);
 
-    const sanitizedUser = {
-      _id: newUser._id.toString(),
-      email: newUser.email,
-      userType: newUser.userType,
-      name: newUser.name,
-      phone: newUser.phone,
-      location: newUser.location,
-      linkedin: newUser.linkedin,
-      github: newUser.github,
-      isActive: newUser.isActive,
-      createdAt: newUser.createdAt.toISOString(),
-      updatedAt: newUser.updatedAt.toISOString()
-    };
+    const sanitizedUser = sanitizeUser(newUser);
 
     const response = NextResponse.json(
       {

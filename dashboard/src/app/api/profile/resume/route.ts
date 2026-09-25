@@ -1,11 +1,36 @@
 import { NextResponse } from 'next/server';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { ObjectId } from 'mongodb';
 import { getDb } from '@/app/lib/db';
 import { getAuthUser } from '@/app/lib/auth';
 import { IUser } from '@/app/lib/models';
 import { uploadPdfBufferToCloudinary, deleteFromCloudinary } from '@/app/lib/cloudinary';
+import { runPythonJson } from '@/app/lib/python';
+
+/**
+ * Runs resume_context.py (the app's AI) on the uploaded PDF and returns the candidate
+ * profile string, or null when no text could be extracted.
+ */
+async function buildResumeContext(buffer: Buffer): Promise<{ context: string; source: 'ai' | 'raw_text' } | null> {
+  const tmpPath = path.join(os.tmpdir(), `resume_${Date.now()}_${Math.random().toString(36).slice(2)}.pdf`);
+  try {
+    fs.writeFileSync(tmpPath, buffer);
+    const result = await runPythonJson<{ success: boolean; context?: string; source?: 'ai' | 'raw_text'; error?: string }>(
+      ['resume_context.py', '--pdf', tmpPath]
+    );
+    if (result.success && result.context) {
+      return { context: result.context, source: result.source === 'ai' ? 'ai' : 'raw_text' };
+    }
+    console.warn('Resume context not generated:', result.error);
+  } catch (err) {
+    console.warn('Resume context generation failed:', err);
+  } finally {
+    try { fs.unlinkSync(tmpPath); } catch {}
+  }
+  return null;
+}
 
 export async function POST(request: Request) {
   try {
@@ -55,23 +80,36 @@ export async function POST(request: Request) {
     // Upload new resume to Cloudinary
     const resumeData = await uploadPdfBufferToCloudinary(buffer, file.name, authUser.userId);
 
+    // Build the AI resume context once, so job matching never re-downloads the PDF
+    const resumeContext = await buildResumeContext(buffer);
+
     // Update user record in MongoDB
+    const now = new Date();
     await usersColl.updateOne(
       { _id: new ObjectId(authUser.userId) },
       {
         $set: {
           resume: resumeData,
-          updatedAt: new Date()
-        }
+          ...(resumeContext
+            ? { resumeContext: resumeContext.context, resumeContextSource: resumeContext.source, resumeContextUpdatedAt: now }
+            : {}),
+          updatedAt: now
+        },
+        // A stale context from the previous resume must not outlive it
+        ...(resumeContext ? {} : { $unset: { resumeContext: '', resumeContextSource: '', resumeContextUpdatedAt: '' } })
       }
     );
 
-    // Sync to local workspace 'my_resume.pdf' for CLI Python scrapers / doc_generator compatibility
-    try {
-      const rootResumePath = path.join(process.cwd(), '..', 'my_resume.pdf');
-      fs.writeFileSync(rootResumePath, buffer);
-    } catch (fsErr) {
-      console.warn('Could not sync uploaded resume to local my_resume.pdf:', fsErr);
+    // Sync to local workspace 'my_resume.pdf' for CLI Python scrapers / doc_generator compatibility.
+    // That file is the primary account's master CV, so other users' uploads must not overwrite it.
+    const primaryUser = await usersColl.findOne({}, { projection: { _id: 1 } });
+    if (primaryUser?._id?.toString() === authUser.userId) {
+      try {
+        const rootResumePath = path.join(process.cwd(), '..', 'my_resume.pdf');
+        fs.writeFileSync(rootResumePath, buffer);
+      } catch (fsErr) {
+        console.warn('Could not sync uploaded resume to local my_resume.pdf:', fsErr);
+      }
     }
 
     // Log activity
@@ -91,8 +129,12 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       success: true,
-      message: 'Resume successfully uploaded to Cloudinary.',
-      resume: resumeData
+      message: resumeContext
+        ? 'Resume uploaded and analysed.'
+        : 'Resume uploaded, but its text could not be analysed.',
+      resume: resumeData,
+      resumeContext: resumeContext?.context || '',
+      resumeContextUpdatedAt: resumeContext ? now.toISOString() : undefined
     });
   } catch (error: any) {
     console.error('Error uploading resume to Cloudinary:', error);
@@ -125,7 +167,7 @@ export async function DELETE(request: Request) {
     await usersColl.updateOne(
       { _id: new ObjectId(authUser.userId) },
       {
-        $unset: { resume: "" },
+        $unset: { resume: "", resumeContext: "", resumeContextSource: "", resumeContextUpdatedAt: "" },
         $set: { updatedAt: new Date() }
       }
     );

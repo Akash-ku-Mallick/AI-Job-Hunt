@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAppSelector } from '@/lib/store/hooks';
+import { useGetMeQuery } from '@/lib/store/api/authApi';
 import { Sparkles } from 'lucide-react';
 
 export default function AuthGuard({ children }: { children: React.ReactNode }) {
@@ -11,6 +12,9 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isInitialized } = useAppSelector((state) => state.auth);
 
   const isPublicPage = pathname === '/login' || pathname === '/register';
+
+  // Pull the latest user record (profile, resume, resumeContext) from the DB into the auth slice
+  useGetMeQuery(undefined, { skip: !isInitialized || !isAuthenticated || isPublicPage });
 
   useEffect(() => {
     if (!isInitialized) return;

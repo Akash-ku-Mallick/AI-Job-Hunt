@@ -109,6 +109,8 @@ export interface UserSearchConfig {
 }
 
 export const DEFAULT_SEARCH_CONFIG: UserSearchConfig = {
+  // Neutral defaults: every user sets their own roles, locations and instructions.
+  // A provider with no role configured is skipped by the scraper.
   selectedSources: {
     linkedin: true,
     indeed: false,
@@ -123,79 +125,69 @@ export const DEFAULT_SEARCH_CONFIG: UserSearchConfig = {
       llmModel: "openai/gpt-oss-120b",
       searches: [
         {
-          role: "Full Stack Developer",
-          location: "Gurugram",
-          salaryMin: "100000",
+          role: "",
+          location: "",
+          salaryMin: "",
           salaryCurrency: "INR",
           salaryPeriod: "Monthly",
-          workMode: ["1", "2"],
-          customInstructions: "Prioritize React, Next.js, MERN, and AI integrations. Require at least 2+ years exp.",
-          llmModel: "openai/gpt-oss-120b"
-        },
-        {
-          role: "Full Stack Developer",
-          location: "Bengaluru",
-          salaryMin: "100000",
-          salaryCurrency: "INR",
-          salaryPeriod: "Monthly",
-          workMode: ["2", "3"],
-          customInstructions: "Prioritize React, Next.js, MERN, and AI integrations. Require at least 2+ years exp.",
+          workMode: ["1", "2", "3"],
+          customInstructions: "",
           llmModel: "openai/gpt-oss-120b"
         }
       ],
-      role: "Full Stack Developer",
-      location: "Gurugram",
-      salaryMin: "100000",
+      role: "",
+      location: "",
+      salaryMin: "",
       salaryCurrency: "INR",
       salaryPeriod: "Monthly",
-      workMode: "1,2",
-      customInstructions: "Prioritize React, Next.js, MERN, and AI integrations. Require at least 2+ years exp.",
+      workMode: "1,2,3",
+      customInstructions: "",
       customUrl: "",
-      resumeLink: "https://collection.cloudinary.com/ddcwkfmxq/ca498b940120d359388d949e70307c69"
+      resumeLink: ""
     },
     indeed: {
       isEnabled: false,
-      role: "Full Stack Developer",
-      location: "Remote",
+      role: "",
+      location: "",
       fromage: "1",
       radius: "50",
       customUrl: "",
-      salaryMin: "100000",
+      salaryMin: "",
       salaryCurrency: "INR",
       salaryPeriod: "Monthly",
-      customInstructions: "Filter for React, Node.js, and TypeScript engineering roles.",
+      customInstructions: "",
       minScore: 75,
       llmModel: "openai/gpt-oss-120b"
     },
     hirist: {
       isEnabled: true,
-      role: "Full Stack Developer",
-      location: "Gurgaon/Gurugram",
-      minexp: "2",
-      maxexp: "3",
+      role: "",
+      location: "",
+      minexp: "",
+      maxexp: "",
       posting: "3",
       workMode: "All",
-      customUrl: "https://www.hirist.tech/c/full-stack-jobs?ref=homepagecat&minexp=2&maxexp=3&loc=Bangalore_Bhubaneshwar_Chandigarh_Gurgaon%2FGurugram&posting=3",
-      salaryMin: "1200000",
+      customUrl: "",
+      salaryMin: "",
       salaryCurrency: "INR",
       salaryPeriod: "Yearly",
-      customInstructions: "Prioritize Next.js, MERN, React Native, and AI integrations (LLM, RAG, OpenAI API). Ignore Angular and .NET.",
+      customInstructions: "",
       minScore: 75,
       llmModel: "openai/gpt-oss-120b",
-      resumeLink: "https://collection.cloudinary.com/ddcwkfmxq/ca498b940120d359388d949e70307c69"
+      resumeLink: ""
     },
     naukri: {
       isEnabled: true,
-      role: "Full Stack Developer, Full Stack Development, Java Full Stack",
-      location: "Mohali, Noida, Gurgaon, Delhi NCR",
-      experience: "3",
+      role: "",
+      location: "",
+      experience: "",
       jobAge: "3",
       workMode: "All",
       maxJobs: 60,
-      salaryMin: "1000000",
+      salaryMin: "",
       salaryCurrency: "INR",
       salaryPeriod: "Yearly",
-      customInstructions: "Prioritize Full Stack roles with React, Next.js, Node.js or Java Fullstack. Check AI integrations (LLM, RAG).",
+      customInstructions: "",
       minScore: 75,
       llmModel: "openai/gpt-oss-120b"
     }

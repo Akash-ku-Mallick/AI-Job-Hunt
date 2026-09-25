@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/app/lib/db';
-import { getAuthUser } from '@/app/lib/auth';
-import { ObjectId } from 'mongodb';
+import { requireUserConfigQuery } from '@/app/lib/userSearchConfig';
 import { DEFAULT_SEARCH_CONFIG, ProviderMeta } from '@/types/configs';
 
 const PROVIDER_METADATA: Record<string, { name: string; description: string; badgeColor: string }> = {
@@ -33,18 +32,8 @@ export async function GET(request: Request) {
     let userConfig: any = DEFAULT_SEARCH_CONFIG;
 
     if (db) {
-      const authUser = await getAuthUser(request);
-      let query: any = { isDefault: true };
-      if (authUser?.userId) {
-        try {
-          query = { userId: new ObjectId(authUser.userId) };
-        } catch {}
-      } else {
-        const primary = await db.collection('users').findOne({}, { projection: { _id: 1 } });
-        if (primary?._id) {
-          query = { userId: primary._id };
-        }
-      }
+      const { query, errorResponse } = await requireUserConfigQuery(request);
+      if (errorResponse) return errorResponse;
 
       const doc = await db.collection('user_search_configs').findOne(query);
       if (doc) {

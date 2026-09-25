@@ -1,29 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/app/lib/db';
-import { getAuthUser } from '@/app/lib/auth';
-import { ObjectId } from 'mongodb';
+import { requireUserConfigQuery } from '@/app/lib/userSearchConfig';
 import { DEFAULT_SEARCH_CONFIG, UserSearchConfig } from '@/types/configs';
-
-async function resolveUserContext(request: Request, db: any): Promise<{ userId: ObjectId | null; email?: string }> {
-  const authUser = await getAuthUser(request);
-  if (authUser?.userId) {
-    try {
-      return { userId: new ObjectId(authUser.userId), email: authUser.email };
-    } catch {
-      // Invalid ObjectId string
-    }
-  }
-
-  // Fallback to primary registered user in DB
-  if (db) {
-    const primary = await db.collection('users').findOne({}, { projection: { _id: 1, email: 1 } });
-    if (primary?._id) {
-      return { userId: primary._id, email: primary.email };
-    }
-  }
-
-  return { userId: null };
-}
 
 export async function GET(request: Request) {
   try {
@@ -32,8 +10,9 @@ export async function GET(request: Request) {
       return NextResponse.json(DEFAULT_SEARCH_CONFIG);
     }
 
-    const { userId } = await resolveUserContext(request, db);
-    const query = userId ? { userId } : { isDefault: true };
+    const { query, errorResponse } = await requireUserConfigQuery(request);
+    if (errorResponse) return errorResponse;
+    const { userId } = query;
 
     const coll = db.collection('user_search_configs');
     let doc = await coll.findOne(query);
@@ -42,7 +21,7 @@ export async function GET(request: Request) {
       // Seed default config for this user in MongoDB
       const newConfig: any = {
         ...DEFAULT_SEARCH_CONFIG,
-        ...(userId ? { userId } : { isDefault: true }),
+        userId,
         updatedAt: new Date(),
         createdAt: new Date(),
       };
@@ -65,11 +44,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Database connection unavailable' }, { status: 503 });
     }
 
-    const { userId } = await resolveUserContext(request, db);
+    const { query, errorResponse } = await requireUserConfigQuery(request);
+    if (errorResponse) return errorResponse;
+    const { userId } = query;
     const body = await request.json();
 
     const coll = db.collection('user_search_configs');
-    const query = userId ? { userId } : { isDefault: true };
 
     const updateFields: any = {
       updatedAt: new Date(),
@@ -93,7 +73,7 @@ export async function POST(request: Request) {
       {
         $set: updateFields,
         $setOnInsert: {
-          ...(userId ? { userId } : { isDefault: true }),
+          userId,
           createdAt: new Date(),
           ...(!body.selectedSources ? { selectedSources: DEFAULT_SEARCH_CONFIG.selectedSources } : {}),
           ...(typeof body.autoApply !== 'boolean' ? { autoApply: DEFAULT_SEARCH_CONFIG.autoApply } : {}),

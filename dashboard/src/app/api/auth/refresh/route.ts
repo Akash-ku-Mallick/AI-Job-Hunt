@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { sanitizeUser } from '@/app/lib/models';
 import { rotateRefreshToken, setAuthCookies, parseCookies } from '@/app/lib/auth';
 
 export async function POST(request: Request) {
@@ -42,19 +43,7 @@ export async function POST(request: Request) {
 
     const { tokens, user } = result;
 
-    const sanitizedUser = {
-      _id: user._id!.toString(),
-      email: user.email,
-      userType: user.userType,
-      name: user.name,
-      phone: user.phone || '',
-      location: user.location || '',
-      linkedin: user.linkedin || '',
-      github: user.github || '',
-      isActive: user.isActive,
-      createdAt: user.createdAt ? user.createdAt.toISOString() : new Date().toISOString(),
-      updatedAt: user.updatedAt ? user.updatedAt.toISOString() : new Date().toISOString()
-    };
+    const sanitizedUser = sanitizeUser(user);
 
     const response = NextResponse.json({
       success: true,

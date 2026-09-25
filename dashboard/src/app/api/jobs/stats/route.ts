@@ -1,13 +1,15 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/app/lib/db';
 import { ObjectId } from 'mongodb';
-import { getAuthUser } from '@/app/lib/auth';
+import { requireAuth } from '@/app/lib/auth';
 import fs from 'fs';
 import path from 'path';
 
 export async function GET(request: Request) {
   try {
-    const authUser = await getAuthUser(request);
+    // Job data is per user: without a valid session return 401 (the client refreshes and retries)
+    const { user: authUser, errorResponse: authError } = await requireAuth(request);
+    if (authError) return authError;
     const db = await getDb();
 
     if (!db) {

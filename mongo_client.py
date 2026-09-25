@@ -52,6 +52,8 @@ def get_primary_user_id(db=None):
     return None
 
 DEFAULT_SEARCH_CONFIG = {
+    # Neutral defaults: every user sets their own roles, locations and instructions.
+    # A provider with no role configured is skipped by the scraper pipeline.
     "selectedSources": {
         "linkedin": True,
         "indeed": False,
@@ -66,79 +68,69 @@ DEFAULT_SEARCH_CONFIG = {
             "llmModel": "openai/gpt-oss-120b",
             "searches": [
                 {
-                    "role": "Full Stack Developer",
-                    "location": "Gurugram",
-                    "salaryMin": "100000",
+                    "role": "",
+                    "location": "",
+                    "salaryMin": "",
                     "salaryCurrency": "INR",
                     "salaryPeriod": "Monthly",
-                    "workMode": ["1", "2"],
-                    "customInstructions": "Prioritize React, Next.js, MERN, and AI integrations. Require at least 2+ years exp.",
+                    "workMode": ["1", "2", "3"],
+                    "customInstructions": "",
                     "llmModel": "openai/gpt-oss-120b"
-                },
-                {
-                    "role": "Full Stack Developer",
-                    "location": "Bengaluru",
-                    "salaryMin": "100000",
-                    "salaryCurrency": "INR",
-                    "salaryPeriod": "Monthly",
-                    "workMode": ["2", "3"],
-                    "customInstructions": "Prioritize React, Next.js, MERN, and AI integrations. Require at least 2+ years exp.",
-                    "llmModel": "llama3.2"
                 }
             ],
-            "role": "Full Stack Developer",
-            "location": "Gurugram",
-            "salaryMin": "100000",
+            "role": "",
+            "location": "",
+            "salaryMin": "",
             "salaryCurrency": "INR",
             "salaryPeriod": "Monthly",
-            "workMode": "1,2",
-            "customInstructions": "Prioritize React, Next.js, MERN, and AI integrations. Require at least 2+ years exp.",
+            "workMode": "1,2,3",
+            "customInstructions": "",
             "customUrl": "",
-            "resumeLink": "https://collection.cloudinary.com/ddcwkfmxq/ca498b940120d359388d949e70307c69"
+            "resumeLink": ""
         },
         "indeed": {
             "isEnabled": False,
-            "role": "Full Stack Developer",
-            "location": "Remote",
+            "role": "",
+            "location": "",
             "fromage": "1",
             "radius": "50",
             "customUrl": "",
-            "salaryMin": "100000",
+            "salaryMin": "",
             "salaryCurrency": "INR",
             "salaryPeriod": "Monthly",
-            "customInstructions": "Filter for React, Node.js, and TypeScript engineering roles.",
+            "customInstructions": "",
             "minScore": 75,
             "llmModel": "openai/gpt-oss-120b"
         },
         "hirist": {
             "isEnabled": True,
-            "role": "Full Stack Developer",
-            "location": "Gurgaon/Gurugram",
-            "minexp": "2",
-            "maxexp": "3",
+            "role": "",
+            "location": "",
+            "minexp": "",
+            "maxexp": "",
             "posting": "3",
             "workMode": "All",
-            "customUrl": "https://www.hirist.tech/c/full-stack-jobs?ref=homepagecat&minexp=2&maxexp=3&loc=Bangalore_Bhubaneshwar_Chandigarh_Gurgaon%2FGurugram&posting=3",
-            "salaryMin": "1200000",
+            "customUrl": "",
+            "salaryMin": "",
             "salaryCurrency": "INR",
             "salaryPeriod": "Yearly",
-            "customInstructions": "Prioritize Next.js, MERN, React Native, and AI integrations (LLM, RAG, OpenAI API). Ignore Angular and .NET.",
+            "customInstructions": "",
             "minScore": 75,
             "llmModel": "openai/gpt-oss-120b",
-            "resumeLink": "https://collection.cloudinary.com/ddcwkfmxq/ca498b940120d359388d949e70307c69"
+            "resumeLink": ""
         },
         "naukri": {
             "isEnabled": True,
-            "role": "Full Stack Developer, Full Stack Development, Java Full Stack",
-            "location": "Mohali, Noida, Gurgaon, Delhi NCR",
-            "experience": "3",
+            "role": "",
+            "location": "",
+            "experience": "",
             "jobAge": "3",
             "workMode": "All",
-            "customUrl": "https://www.naukri.com/fullstack-developer-fullstack-development-java-fullstack-jobs-in-mohali?k=fullstack%20developer%2C%20fullstack%20development%2C%20java%20fullstack&l=mohali%2C%20noida&nignbevent_src=jobsearchDeskGNB&experience=3",
-            "salaryMin": "1000000",
+            "maxJobs": 60,
+            "salaryMin": "",
             "salaryCurrency": "INR",
             "salaryPeriod": "Yearly",
-            "customInstructions": "Prioritize Full Stack roles with React, Next.js, Node.js or Java Fullstack. Check AI integrations (LLM, RAG).",
+            "customInstructions": "",
             "minScore": 75,
             "llmModel": "openai/gpt-oss-120b"
         }
@@ -260,8 +252,8 @@ def upsert_scraped_job(job_data: dict, user_id=None, db=None) -> tuple:
     if user_id:
         doc["userId"] = user_id
         
-    # Check if existing
-    existing = jobs_coll.find_one({
+    # Check if existing (dedupe within the same user only; another user's copy is a separate record)
+    existing_query = {
         "$or": [
             {"ReferenceURL": ref_url},
             {"$and": [
@@ -273,7 +265,10 @@ def upsert_scraped_job(job_data: dict, user_id=None, db=None) -> tuple:
                 {"$or": [{"DatePosted": date_posted}, {"date_posted": date_posted}]}
             ]}
         ]
-    })
+    }
+    if user_id:
+        existing_query["userId"] = user_id
+    existing = jobs_coll.find_one(existing_query)
     
     if existing:
         # Update existing record
@@ -310,8 +305,9 @@ def sync_jobs_from_json(json_file_path="frontend_jobs.json", user_id=None):
         print(f"Error syncing jobs to MongoDB: {e}")
         return 0
 
-def update_job_status(ref_url, status, score=None, error=None, extra_data=None):
-    """Updates status, score, and error message for a specific job in MongoDB."""
+def update_job_status(ref_url, status, score=None, error=None, extra_data=None, user_id=None):
+    """Updates status, score, and error message for a specific job in MongoDB.
+    Pass user_id to only touch that user's copy of the job."""
     db = get_db()
     if db is None or not ref_url:
         return False
@@ -331,29 +327,32 @@ def update_job_status(ref_url, status, score=None, error=None, extra_data=None):
         if extra_data and isinstance(extra_data, dict):
             update_fields.update(extra_data)
             
-        jobs_coll.update_one(
-            {"$or": [{"ReferenceURL": ref_url}, {"url": ref_url}]},
-            {"$set": update_fields},
-            upsert=True
-        )
+        job_filter = {"$or": [{"ReferenceURL": ref_url}, {"url": ref_url}]}
+        if user_id:
+            job_filter["userId"] = user_id
+        jobs_coll.update_one(job_filter, {"$set": update_fields}, upsert=True)
         return True
     except Exception as e:
         print(f"Error updating job status in MongoDB: {e}")
         return False
 
-def record_sent_email(ref_url, email_address, jobs_file_path="frontend_jobs.json"):
-    """Records a sent email address for a specific job in MongoDB and frontend_jobs.json to prevent duplicate sends."""
+def record_sent_email(ref_url, email_address, jobs_file_path="frontend_jobs.json", user_id=None):
+    """Records a sent email address for a specific job in MongoDB and frontend_jobs.json to prevent duplicate sends.
+    Pass user_id to only touch that user's copy of the job."""
     if not ref_url or not email_address:
         return False
     email_clean = email_address.strip().lower()
-    
+
     # 1. Update MongoDB
     db = get_db()
     if db is not None:
         try:
             jobs_coll = db["jobs"]
+            job_filter = {"$or": [{"ReferenceURL": ref_url}, {"url": ref_url}, {"JobId": ref_url}]}
+            if user_id:
+                job_filter["userId"] = user_id
             jobs_coll.update_one(
-                {"$or": [{"ReferenceURL": ref_url}, {"url": ref_url}, {"JobId": ref_url}]},
+                job_filter,
                 {"$addToSet": {"sent_emails": email_clean}, "$set": {"lastOutreachDate": datetime.utcnow()}}
             )
         except Exception as e:

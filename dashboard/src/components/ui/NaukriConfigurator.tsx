@@ -36,16 +36,16 @@ export default function NaukriConfigurator() {
 
   const [config, setConfig] = useState<NaukriConfigData>({
     isEnabled: true,
-    role: "Full Stack Developer, Full Stack Development, Java Full Stack",
-    location: "Mohali, Noida, Gurgaon, Delhi NCR",
-    experience: "3",
+    role: "",
+    location: "",
+    experience: "",
     jobAge: "3",
     workMode: "All",
     maxJobs: DEFAULT_MAX_JOBS,
-    salaryMin: "1000000",
+    salaryMin: "",
     salaryCurrency: "INR",
     salaryPeriod: "Yearly",
-    customInstructions: "Prioritize Full Stack roles with React, Next.js, Node.js or Java Fullstack. Check AI integrations (LLM, RAG).",
+    customInstructions: "",
     minScore: 75,
     llmModel: "openai/gpt-oss-120b"
   });
@@ -185,7 +185,7 @@ export default function NaukriConfigurator() {
               />
             ) : (
               <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80 truncate" title={config.role}>
-                {config.role || "Full Stack Developer"}
+                {config.role || <span className="text-slate-500 italic font-normal">Not set</span>}
               </div>
             )}
             <span className="text-[10px] text-slate-500">Comma-separated</span>
@@ -207,7 +207,7 @@ export default function NaukriConfigurator() {
               />
             ) : (
               <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80 truncate" title={config.location}>
-                {config.location || "Mohali, Noida"}
+                {config.location || <span className="text-slate-500 italic font-normal">Not set</span>}
               </div>
             )}
             <span className="text-[10px] text-slate-500">All scraped in 1 query</span>

@@ -38,7 +38,10 @@ export const profileApi = baseApi.injectEndpoints({
       invalidatesTags: ['User'],
     }),
 
-    uploadResume: builder.mutation<{ success: boolean; message: string; resume: IUserResume }, FormData>({
+    uploadResume: builder.mutation<
+      { success: boolean; message: string; resume: IUserResume; resumeContext?: string; resumeContextUpdatedAt?: string },
+      FormData
+    >({
       query: (formData) => ({
         url: '/profile/resume',
         method: 'POST',

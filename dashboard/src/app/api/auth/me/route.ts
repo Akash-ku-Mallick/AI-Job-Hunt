@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import { getDb } from '@/app/lib/db';
 import { requireAuth } from '@/app/lib/auth';
-import { IUser } from '@/app/lib/models';
+import { IUser, sanitizeUser } from '@/app/lib/models';
 
 export async function GET(request: Request) {
   const { user: authUser, errorResponse } = await requireAuth(request);
@@ -21,19 +21,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'User not found or account deactivated.' }, { status: 404 });
     }
 
-    const sanitizedUser = {
-      _id: user._id!.toString(),
-      email: user.email,
-      userType: user.userType,
-      name: user.name,
-      phone: user.phone || '',
-      location: user.location || '',
-      linkedin: user.linkedin || '',
-      github: user.github || '',
-      isActive: user.isActive,
-      createdAt: user.createdAt ? user.createdAt.toISOString() : new Date().toISOString(),
-      updatedAt: user.updatedAt ? user.updatedAt.toISOString() : new Date().toISOString()
-    };
+    const sanitizedUser = sanitizeUser(user);
 
     return NextResponse.json({
       success: true,

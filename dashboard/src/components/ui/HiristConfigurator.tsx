@@ -25,17 +25,17 @@ export default function HiristConfigurator() {
 
   const [config, setConfig] = useState<HiristConfigData>({
     isEnabled: true,
-    role: "Full Stack Developer",
-    location: "Gurgaon/Gurugram",
-    minexp: "2",
-    maxexp: "3",
+    role: "",
+    location: "",
+    minexp: "",
+    maxexp: "",
     posting: "3",
     workMode: "All",
-    customUrl: "https://www.hirist.tech/c/full-stack-jobs?ref=homepagecat&minexp=2&maxexp=3&loc=Bangalore_Bhubaneshwar_Chandigarh_Gurgaon%2FGurugram&posting=3",
-    salaryMin: "1200000",
+    customUrl: "",
+    salaryMin: "",
     salaryCurrency: "INR",
     salaryPeriod: "Yearly",
-    customInstructions: "Prioritize Next.js, MERN, React Native, and AI integrations (LLM, RAG). Ignore Angular/.NET.",
+    customInstructions: "",
     minScore: 75,
     llmModel: "openai/gpt-oss-120b",
     resumeLink: ""
@@ -194,7 +194,7 @@ export default function HiristConfigurator() {
               />
             ) : (
               <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
-                {config.role || "Full Stack Developer"}
+                {config.role || <span className="text-slate-500 italic font-normal">Not set</span>}
               </div>
             )}
           </div>
@@ -212,7 +212,7 @@ export default function HiristConfigurator() {
               />
             ) : (
               <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
-                {config.location || "Gurgaon/Gurugram"}
+                {config.location || <span className="text-slate-500 italic font-normal">Not set</span>}
               </div>
             )}
           </div>

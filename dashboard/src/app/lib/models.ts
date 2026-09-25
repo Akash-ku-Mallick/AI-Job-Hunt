@@ -39,6 +39,10 @@ export interface IUser {
   github?: string;
   emailConfig?: IUserEmailConfig;
   resume?: IUserResume;
+  // AI-written candidate profile built from the resume at upload time (used for job matching)
+  resumeContext?: string;
+  resumeContextSource?: 'ai' | 'raw_text';
+  resumeContextUpdatedAt?: Date;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -54,9 +58,32 @@ export interface IUserSanitized {
   linkedin?: string;
   github?: string;
   resume?: IUserResume;
+  resumeContext?: string;
+  resumeContextUpdatedAt?: string;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+/** The user object returned to the client (login, register, refresh, me). Never includes secrets. */
+export function sanitizeUser(user: IUser): IUserSanitized {
+  const iso = (d?: Date | string) => (d ? new Date(d).toISOString() : new Date().toISOString());
+  return {
+    _id: user._id!.toString(),
+    email: user.email,
+    userType: user.userType,
+    name: user.name,
+    phone: user.phone || '',
+    location: user.location || '',
+    linkedin: user.linkedin || '',
+    github: user.github || '',
+    resume: user.resume,
+    resumeContext: user.resumeContext || '',
+    resumeContextUpdatedAt: user.resumeContextUpdatedAt ? iso(user.resumeContextUpdatedAt) : undefined,
+    isActive: user.isActive,
+    createdAt: iso(user.createdAt),
+    updatedAt: iso(user.updatedAt),
+  };
 }
 
 export interface IRefreshToken {

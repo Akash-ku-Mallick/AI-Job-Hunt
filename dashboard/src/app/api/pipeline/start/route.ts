@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { requireAuth } from '@/app/lib/auth';
 
 const projectRoot = path.join(process.cwd(), '..');
 const logFile = path.join(projectRoot, '.pipeline.log');
@@ -9,6 +10,10 @@ const statusFile = path.join(projectRoot, '.pipeline_status.json');
 
 export async function POST(request: Request) {
   try {
+    // The pipeline runs with the caller's own search config, resume and job list
+    const { user: authUser, errorResponse } = await requireAuth(request);
+    if (errorResponse) return errorResponse;
+
     // Check if already running
     if (fs.existsSync(statusFile)) {
       const statusData = JSON.parse(fs.readFileSync(statusFile, 'utf8'));
@@ -80,6 +85,7 @@ export async function POST(request: Request) {
       args.push('--auto-apply');
     }
     args.push('--sources', ...sources);
+    args.push('--user-id', authUser!.userId);
 
     const venvPythonWin = path.join(projectRoot, 'venv', 'Scripts', 'python.exe');
     const venvPythonPosix = path.join(projectRoot, 'venv', 'bin', 'python');
