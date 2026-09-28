@@ -4,9 +4,12 @@ import re
 import time
 import subprocess
 import random
+import shutil
 from bs4 import BeautifulSoup
 from datetime import datetime
 from .base import BaseScraperProvider
+from .dates import to_iso_date
+from .utils import run_cmd, collapse_repeated_phrase, target_settings, BROWSER_CMD_TIMEOUT
 
 try:
     from mongo_client import get_db, normalize_company_name
@@ -18,7 +21,6 @@ def get_browser_act_path():
     env_path = os.environ.get("BROWSER_ACT_PATH")
     if env_path and (os.path.exists(env_path) or shutil.which(env_path)):
         return env_path
-    import shutil
     path_in_sys = shutil.which("browser-act") or shutil.which("browser-act.exe")
     if path_in_sys:
         return path_in_sys
@@ -78,14 +80,66 @@ class LinkedInProvider(BaseScraperProvider):
     name = "LinkedIn Jobs"
     description = "Authenticated and stealth job extraction from LinkedIn"
 
-    def _run_browser_cmd(self, args):
-        browser_act_path = get_browser_act_path()
-        cmd = [browser_act_path] + args
-        try:
-            return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
-        except Exception as e:
-            print(f"[LinkedIn Provider] Browser command error: {e}")
-            return subprocess.CompletedProcess(args=cmd, returncode=1, stdout="", stderr=str(e))
+    def _run_browser_cmd(self, args, timeout=BROWSER_CMD_TIMEOUT):
+        cmd = [get_browser_act_path()] + args
+        return run_cmd(cmd, timeout=timeout, label="LinkedIn Provider")
+
+    @staticmethod
+    def _parse_title(title_elem):
+        """Reads the visible title (aria-hidden span) so the screen-reader copy doesn't duplicate it."""
+        visible = title_elem.find('span', attrs={'aria-hidden': 'true'}) or title_elem.find('strong')
+        if visible:
+            raw = visible.get_text(" ", strip=True)
+        else:
+            copy = BeautifulSoup(str(title_elem), 'html.parser')
+            for hidden in copy.find_all(class_=re.compile(r'visually-hidden')):
+                hidden.decompose()
+            raw = copy.get_text(" ", strip=True)
+        raw = re.sub(r'with verification.*', '', raw, flags=re.IGNORECASE).strip()
+        return collapse_repeated_phrase(raw)
+
+    @staticmethod
+    def _detail_matches(detail_html, job_id, title):
+        """True when the detail pane shows this job (its id appears in the pane, or its title does)."""
+        if not detail_html:
+            return False
+        if job_id and re.search(r'(?<!\d)' + re.escape(str(job_id)) + r'(?!\d)', detail_html):
+            return True
+        norm = lambda v: re.sub(r'[^a-z0-9]+', ' ', (v or '').lower()).strip()
+        t = norm(title)
+        return bool(t) and t in norm(BeautifulSoup(detail_html, 'html.parser').get_text(" ", strip=True))
+
+    def _fetch_job_detail(self, session_id, job_id, title):
+        """
+        Clicks the job card and returns the detail pane text, only if the pane is verified to show this job.
+        Otherwise falls back to loading /jobs/view/{id}/ directly. Returns "" when no verified JD is found,
+        so a previous job's JD is never attached.
+        """
+        detail_selector = ".scaffold-layout__detail, .jobs-search__job-details, .jobs-description__content"
+        for sel in (f"div[data-job-id='{job_id}']", f"li[data-occludable-job-id='{job_id}']", f"[data-job-id='{job_id}']"):
+            click = self._run_browser_cmd(["--session", session_id, "click", "--selector", sel])
+            if click.returncode != 0:
+                continue
+            time.sleep(1.5)
+            d_res = self._run_browser_cmd(["--session", session_id, "get", "html", "--selector", detail_selector])
+            if d_res.returncode == 0 and self._detail_matches(d_res.stdout, job_id, title):
+                text = BeautifulSoup(d_res.stdout, 'html.parser').get_text(separator="\n", strip=True)
+                if len(text) > 50:
+                    return text
+            break  # the click landed but the pane shows another job; load the job page directly instead
+
+        view_url = f"https://www.linkedin.com/jobs/view/{job_id}/"
+        v_res = run_cmd([get_browser_act_path(), "stealth-extract", view_url, "--content-type", "html"],
+                        timeout=BROWSER_CMD_TIMEOUT, label="LinkedIn Provider")
+        if v_res.returncode == 0 and v_res.stdout and self._detail_matches(v_res.stdout, job_id, title):
+            v_soup = BeautifulSoup(v_res.stdout, 'html.parser')
+            desc_elem = v_soup.find(class_=re.compile(r'show-more-less-html__markup|jobs-description__content|description__text'))
+            if desc_elem:
+                text = desc_elem.get_text(separator="\n", strip=True)
+                if len(text) > 50:
+                    return text
+        print(f"  -> [LinkedIn] Could not verify the detail pane for job {job_id}; keeping the card summary only.")
+        return ""
 
     def _get_or_create_browser(self):
         res = self._run_browser_cmd(["browser", "list"])
@@ -150,6 +204,7 @@ class LinkedInProvider(BaseScraperProvider):
                 print(f"[LinkedIn Provider] Falling back to stealth-extract for '{location}'...")
                 fallback_jobs = self._stealth_extract_fallback(base_url, max_jobs - len(scraped_jobs), location)
                 for fj in fallback_jobs:
+                    fj["_target"] = target_settings(target)
                     if fj["ReferenceURL"] not in seen_refs and len(scraped_jobs) < max_jobs:
                         seen_refs.add(fj["ReferenceURL"])
                         scraped_jobs.append(fj)
@@ -212,7 +267,7 @@ class LinkedInProvider(BaseScraperProvider):
                     if not title_elem:
                         continue
                         
-                    title = re.sub(r'with verification.*', '', title_elem.get_text(strip=True), flags=re.IGNORECASE).strip()
+                    title = self._parse_title(title_elem)
                     company = company_elem.get_text(strip=True) if company_elem else "Unknown Company"
                     
                     ref_url = f"https://www.linkedin.com/jobs/view/{job_id}/" if job_id else page_url
@@ -224,19 +279,14 @@ class LinkedInProvider(BaseScraperProvider):
                     
                     # Check for posted date
                     date_elem = card.find('time')
-                    date_posted = date_elem.get_text(strip=True) if date_elem else datetime.utcnow().strftime('%Y-%m-%d')
+                    date_raw = date_elem.get_text(strip=True) if date_elem else ""
+                    date_posted = to_iso_date((date_elem.get('datetime') if date_elem else None) or date_raw)
                     
                     # Full description extraction
                     desc = f"LinkedIn Job: {title} at {company}."
                     if job_id:
-                        self._run_browser_cmd(["--session", session_id, "click", "--selector", f"div[data-job-id='{job_id}']"])
-                        time.sleep(1.5)
-                        d_res = self._run_browser_cmd(["--session", session_id, "get", "html", "--selector", ".scaffold-layout__detail, .jobs-search__job-details, .jobs-description__content"])
-                        if d_res.stdout:
-                            d_soup = BeautifulSoup(d_res.stdout, 'html.parser')
-                            t = d_soup.get_text(separator="\n", strip=True)
-                            if len(t) > 50:
-                                desc = t
+                        desc = self._fetch_job_detail(session_id, job_id, title) or desc
+
                                 
                     scraped_jobs.append({
                         "JobId": job_id or f"li_{len(scraped_jobs)+1}",
@@ -247,7 +297,9 @@ class LinkedInProvider(BaseScraperProvider):
                         "ReferenceURL": ref_url,
                         "Description": desc,
                         "DatePosted": date_posted,
+                        "DatePostedRaw": date_raw,
                         "Source": "linkedin",
+                        "_target": target_settings(target),
                     })
                     target_scraped_count += 1
                     print(f"  -> [LinkedIn: {location}] Scraped: {title} at {company}")
@@ -268,7 +320,8 @@ class LinkedInProvider(BaseScraperProvider):
     def _stealth_extract_fallback(self, url: str, max_jobs: int, location: str) -> list:
         browser_act_path = get_browser_act_path()
         try:
-            res = subprocess.run([browser_act_path, "stealth-extract", url, "--content-type", "html"], capture_output=True, text=True, encoding="utf-8")
+            res = run_cmd([browser_act_path, "stealth-extract", url, "--content-type", "html"],
+                          timeout=BROWSER_CMD_TIMEOUT, label="LinkedIn Provider")
             if not res.stdout:
                 return []
             soup = BeautifulSoup(res.stdout, 'html.parser')
@@ -276,10 +329,12 @@ class LinkedInProvider(BaseScraperProvider):
             results = []
             for card in cards[:max_jobs]:
                 t_elem = card.find(class_=re.compile(r'base-search-card__title'))
+                time_elem = card.find('time')
+                date_raw = time_elem.get_text(strip=True) if time_elem else ""
                 c_elem = card.find(class_=re.compile(r'base-search-card__subtitle'))
                 l_elem = card.find('a', href=True)
                 if t_elem:
-                    title = t_elem.get_text(strip=True)
+                    title = collapse_repeated_phrase(t_elem.get_text(" ", strip=True))
                     company = c_elem.get_text(strip=True) if c_elem else "Unknown"
                     ref = l_elem['href'].split('?')[0] if l_elem else url
                     results.append({
@@ -290,7 +345,8 @@ class LinkedInProvider(BaseScraperProvider):
                         "ContactEmail": "",
                         "ReferenceURL": ref,
                         "Description": f"LinkedIn Job: {title} at {company}. URL: {ref}",
-                        "DatePosted": datetime.utcnow().strftime('%Y-%m-%d'),
+                        "DatePosted": to_iso_date((time_elem.get('datetime') if time_elem else None) or date_raw),
+                        "DatePostedRaw": date_raw,
                         "Source": "linkedin",
                     })
             return results

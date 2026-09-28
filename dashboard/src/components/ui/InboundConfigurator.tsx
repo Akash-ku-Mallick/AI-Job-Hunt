@@ -12,6 +12,23 @@ const AUTH_MODE_OPTIONS = [
   { value: "oauth2", label: "OAuth 2.0 Credentials (Gmail / Google Cloud)" },
 ];
 
+// Fields the API attaches (oauth2/telegram sub-objects, plus the maskSecrets()
+// `has<Key>` flags) that aren't declared on the shared EmailConfigData type.
+interface FetchedInboundConfig {
+  oauth2?: {
+    clientId?: string;
+    clientSecret?: string;
+    hasClientSecret?: boolean;
+    accessToken?: string;
+    refreshToken?: string;
+  };
+  telegram?: {
+    botToken?: string;
+    hasBotToken?: boolean;
+    chatId?: string;
+  };
+}
+
 export default function InboundConfigurator() {
   const { data: emailConfigData, isLoading, refetch: refetchConfig } = useGetEmailConfigQuery();
   const [getTelegramChats] = useLazyGetTelegramChatsQuery();
@@ -23,11 +40,13 @@ export default function InboundConfigurator() {
     oauth2: {
       clientId: "",
       clientSecret: "",
+      hasClientSecret: false,
       accessToken: "",
       refreshToken: ""
     },
     telegram: {
       botToken: "",
+      hasBotToken: false,
       chatId: ""
     }
   });
@@ -42,23 +61,31 @@ export default function InboundConfigurator() {
 
   useEffect(() => {
     if (emailConfigData) {
+      const fetchedOauth2 = (emailConfigData as FetchedInboundConfig).oauth2 || {};
+      const fetchedTelegram = (emailConfigData as FetchedInboundConfig).telegram || {};
+      // The API masks stored secrets (clientSecret, botToken). Never
+      // round-trip the mask through these inputs - leave them blank and
+      // rely on the hasX flag to show a "saved" placeholder instead, so an
+      // edit doesn't get saved as "mask + typed text".
       setConfig((prev: any) => ({
         ...prev,
         ...emailConfigData,
         oauth2: {
-          clientId: (emailConfigData as any).oauth2?.clientId || "",
-          clientSecret: (emailConfigData as any).oauth2?.clientSecret || "",
-          accessToken: (emailConfigData as any).oauth2?.accessToken || "",
-          refreshToken: (emailConfigData as any).oauth2?.refreshToken || ""
+          clientId: fetchedOauth2.clientId || "",
+          clientSecret: "",
+          hasClientSecret: Boolean(fetchedOauth2.hasClientSecret) || Boolean(fetchedOauth2.clientSecret),
+          accessToken: fetchedOauth2.accessToken || "",
+          refreshToken: fetchedOauth2.refreshToken || ""
         },
         telegram: {
-          botToken: (emailConfigData as any).telegram?.botToken || "",
-          chatId: (emailConfigData as any).telegram?.chatId || ""
+          botToken: "",
+          hasBotToken: Boolean(fetchedTelegram.hasBotToken) || Boolean(fetchedTelegram.botToken),
+          chatId: fetchedTelegram.chatId || ""
         }
       }));
 
-      if ((emailConfigData as any).telegram?.botToken) {
-        fetchTelegramChats((emailConfigData as any).telegram.botToken);
+      if (fetchedTelegram.hasBotToken || fetchedTelegram.botToken) {
+        fetchTelegramChats();
       }
     }
   }, [emailConfigData]);
@@ -75,7 +102,7 @@ export default function InboundConfigurator() {
     }
   }, []);
 
-  const fetchTelegramChats = async (token: string) => {
+  const fetchTelegramChats = async (token?: string) => {
     try {
       const res = await getTelegramChats().unwrap();
       if (Array.isArray(res.chats)) {
@@ -85,7 +112,7 @@ export default function InboundConfigurator() {
   };
 
   const handleFetchTelegramChats = async () => {
-    if (!config.telegram.botToken) {
+    if (!config.telegram.botToken && !config.telegram.hasBotToken) {
       toast.error("Please enter a Telegram Bot Token first!");
       return;
     }
@@ -140,7 +167,7 @@ export default function InboundConfigurator() {
   };
 
   const handleOAuthLogin = () => {
-    if (!config.oauth2.clientId || !config.oauth2.clientSecret) {
+    if (!config.oauth2.clientId || (!config.oauth2.clientSecret && !config.oauth2.hasClientSecret)) {
       toast.error("Please enter and SAVE both Google Client ID and Secret first!");
       return;
     }
@@ -152,7 +179,7 @@ export default function InboundConfigurator() {
   };
 
   const handleTestTelegram = async () => {
-    if (!config.telegram.botToken || !config.telegram.chatId) {
+    if ((!config.telegram.botToken && !config.telegram.hasBotToken) || !config.telegram.chatId) {
       toast.error("Telegram bot credentials must be filled out to test!");
       return;
     }
@@ -315,7 +342,8 @@ export default function InboundConfigurator() {
                         oauth2: { ...config.oauth2, clientSecret: e.target.value }
                       })}
                       className="w-full px-4 py-2.5 pr-10 bg-slate-950 border border-slate-800 rounded-xl text-slate-100 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                      placeholder="GOCSPX-xxxxxxxxxxxxxxxxxxxxxxxx"
+                      placeholder={config.oauth2.hasClientSecret ? "Saved — leave blank to keep" : "GOCSPX-xxxxxxxxxxxxxxxxxxxxxxxx"}
+                      autoComplete="new-password"
                     />
                     <button 
                       type="button" 
@@ -369,7 +397,8 @@ export default function InboundConfigurator() {
                   telegram: { ...config.telegram, botToken: e.target.value }
                 })}
                 className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                placeholder="123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ"
+                placeholder={config.telegram.hasBotToken ? "Saved — leave blank to keep" : "123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ"}
+                autoComplete="new-password"
               />
             </div>
 
@@ -379,7 +408,7 @@ export default function InboundConfigurator() {
                 <button
                   type="button"
                   onClick={handleFetchTelegramChats}
-                  disabled={isFetchingChats || !config.telegram.botToken}
+                  disabled={isFetchingChats || (!config.telegram.botToken && !config.telegram.hasBotToken)}
                   className="text-[10px] text-indigo-400 hover:text-indigo-300 font-bold uppercase tracking-wider disabled:opacity-50 flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
                 >
                   {isFetchingChats ? "Fetching..." : "Fetch Active Users ⟳"}

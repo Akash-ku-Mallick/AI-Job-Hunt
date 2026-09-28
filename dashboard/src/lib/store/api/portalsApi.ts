@@ -26,10 +26,11 @@ export interface PortalItem {
 export interface PortalsResponse {
   portals: PortalItem[];
   stats: {
-    total: number;
-    signed_up: number;
-    pending: number;
-    supported_ats: number;
+    total_portals: number;
+    signed_up_count: number;
+    automated_count: number;
+    pending_count: number;
+    category_counts: Record<string, number>;
   };
 }
 

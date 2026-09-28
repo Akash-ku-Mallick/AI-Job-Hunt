@@ -21,7 +21,22 @@ export interface HealthCheckItem {
 
 // In-memory cache to keep health check instant on frequent polling
 let cachedHealthResult: { data: any; timestamp: number } | null = null;
-const HEALTH_CACHE_TTL = 30000; // 30 seconds
+const HEALTH_CACHE_TTL = 60000; // 60 seconds
+
+/** Bounds a slow/hanging check (e.g. an external ping) so one flaky probe can't
+ *  stall the whole Promise.all and blow up the route's overall latency. */
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    promise.then((v) => {
+      clearTimeout(timer);
+      resolve(v);
+    }).catch(() => {
+      clearTimeout(timer);
+      resolve(fallback);
+    });
+  });
+}
 
 async function checkMongo(): Promise<HealthCheckItem> {
   try {
@@ -465,26 +480,45 @@ async function checkAuth(): Promise<HealthCheckItem> {
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const bypassCache = searchParams.get('fresh') === 'true';
+  // Accept both `?refresh=1` (current) and the legacy `?fresh=true` alias.
+  const bypassCache = searchParams.get('refresh') === '1' || searchParams.get('fresh') === 'true';
   const now = Date.now();
 
   // Return cached result if valid and not explicitly bypassed
   if (!bypassCache && cachedHealthResult && now - cachedHealthResult.timestamp < HEALTH_CACHE_TTL) {
     return NextResponse.json(cachedHealthResult.data, {
-      headers: { 'X-Cache': 'HIT', 'Cache-Control': 'public, max-age=30' }
+      headers: { 'X-Cache': 'HIT', 'Cache-Control': 'public, max-age=60' }
     });
   }
 
   const rootDir = path.join(process.cwd(), '..');
 
-  // Run all 8 health checks concurrently in parallel with Promise.all
+  // Run all 8 health checks concurrently in parallel with Promise.all. Each
+  // network/child-process-bound check is individually time-boxed so one slow
+  // probe (e.g. a stalled Mongo/Cloudinary connection) can't drag the whole
+  // route's latency up - previously measured at 12+ seconds.
   const checks = await Promise.all([
-    checkMongo(),
-    checkPython(rootDir),
-    checkCloudinary(),
-    checkAi(),
+    withTimeout(checkMongo(), 6000, {
+      id: 'mongodb', name: 'MongoDB Atlas Connection', category: 'DATABASE',
+      status: 'WARN', required: true, message: 'MongoDB check timed out after 6s.'
+    } as HealthCheckItem),
+    withTimeout(checkPython(rootDir), 5000, {
+      id: 'python_venv', name: 'Python Environment', category: 'PYTHON',
+      status: 'WARN', required: true, message: 'Python check timed out after 5s.'
+    } as HealthCheckItem),
+    withTimeout(checkCloudinary(), 5000, {
+      id: 'cloudinary', name: 'Cloudinary Resume Storage', category: 'STORAGE',
+      status: 'WARN', required: true, message: 'Cloudinary check timed out after 5s.'
+    } as HealthCheckItem),
+    withTimeout(checkAi(), 3000, {
+      id: 'ai_engine', name: 'AI / LLM Inference Engine', category: 'AI',
+      status: 'WARN', required: false, message: 'AI engine check timed out after 3s.'
+    } as HealthCheckItem),
     checkEmail(rootDir),
-    checkBrowserAct(rootDir),
+    withTimeout(checkBrowserAct(rootDir), 3000, {
+      id: 'browser_act', name: 'Browser-Act CLI Automation', category: 'BROWSER',
+      status: 'WARN', required: false, message: 'browser-act check timed out after 3s.'
+    } as HealthCheckItem),
     checkResume(rootDir),
     checkAuth()
   ]);
@@ -507,6 +541,6 @@ export async function GET(request: Request) {
   };
 
   return NextResponse.json(responseData, {
-    headers: { 'X-Cache': 'MISS', 'Cache-Control': 'public, max-age=30' }
+    headers: { 'X-Cache': 'MISS', 'Cache-Control': 'public, max-age=60' }
   });
 }

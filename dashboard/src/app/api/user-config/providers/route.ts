@@ -1,3 +1,4 @@
+import { requireAuth } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
 import { getDb } from '@/app/lib/db';
 import { requireUserConfigQuery } from '@/app/lib/userSearchConfig';
@@ -27,6 +28,9 @@ const PROVIDER_METADATA: Record<string, { name: string; description: string; bad
 };
 
 export async function GET(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   try {
     const db = await getDb();
     let userConfig: any = DEFAULT_SEARCH_CONFIG;

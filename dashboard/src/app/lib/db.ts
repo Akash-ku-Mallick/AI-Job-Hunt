@@ -65,13 +65,15 @@ function createClientPromise(): Promise<MongoClient> {
 }
 
 export function getClientPromise(): Promise<MongoClient> {
-  if (process.env.NODE_ENV === 'development') {
-    if (!global._mongoClientPromise) {
-      global._mongoClientPromise = createClientPromise();
-    }
-    return global._mongoClientPromise;
+  // Reuse a single cached MongoClient connection across requests in every
+  // environment (not just development). Previously this only cached in dev
+  // and called `createClientPromise()` - opening a brand new TCP/TLS
+  // connection to Atlas - on every single request in production, which was
+  // adding ~2s of connection-setup latency to every "trivial" authed GET.
+  if (!global._mongoClientPromise) {
+    global._mongoClientPromise = createClientPromise();
   }
-  return createClientPromise();
+  return global._mongoClientPromise;
 }
 
 export async function getDb() {

@@ -90,8 +90,12 @@ export interface IRefreshToken {
   _id?: ObjectId;
   userId: ObjectId;
   token: string;
+  /** Session id shared by every rotated refresh token of one login; embedded in access tokens as `sid`. */
+  sid?: string;
   expiresAt: Date;
   revoked: boolean;
+  /** Set on logout: every access/refresh token carrying this sid is rejected. */
+  sessionRevoked?: boolean;
   revokedAt?: Date;
   userAgent?: string;
   ipAddress?: string;

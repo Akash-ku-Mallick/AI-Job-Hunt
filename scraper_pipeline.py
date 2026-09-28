@@ -6,6 +6,7 @@ import time
 import hashlib
 import argparse
 import subprocess
+from scraper_engine.utils import JD_PARSER_TIMEOUT
 import urllib.parse
 from datetime import datetime
 import requests
@@ -144,8 +145,15 @@ def run_auto_apply_for_job(job: dict, cv_text: str, email_config, sender_name: s
         else:
             args.extend(['--text', job.get("Description", "")])
             
-        parser_proc = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", cwd=root_dir)
-        
+        try:
+            parser_proc = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", cwd=root_dir,
+                                         timeout=JD_PARSER_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            print(f"  -> jd_parser timed out after {JD_PARSER_TIMEOUT}s; continuing without parsed contacts.")
+            parser_proc = subprocess.CompletedProcess(args=args, returncode=124, stdout="", stderr="")
+        if parser_proc.returncode not in (0, 124) or (parser_proc.stderr or "").strip():
+            print(f"  -> jd_parser exited with code {parser_proc.returncode}. stderr (tail): {(parser_proc.stderr or '').strip()[-800:]}")
+
         contact_email = ""
         if parser_proc.stdout:
             try:
@@ -159,8 +167,8 @@ def run_auto_apply_for_job(job: dict, cv_text: str, email_config, sender_name: s
                             if c.get("proEmail"):
                                 contact_email = c["proEmail"]
                                 break
-            except Exception:
-                pass
+            except Exception as parse_err:
+                print(f"  -> Could not parse jd_parser JSON output: {parse_err}")
                 
         if not contact_email:
             contact_email = job.get("ContactEmail", "")
@@ -179,12 +187,12 @@ def run_auto_apply_for_job(job: dict, cv_text: str, email_config, sender_name: s
             msg.set_content(body)
             
             port = int(email_config.get('port', 587))
-            server = smtplib.SMTP_SSL(email_config['host'], port) if port == 465 else smtplib.SMTP(email_config['host'], port)
-            if port != 465:
-                server.starttls()
-            server.login(email_config['email'], email_config['password'])
-            server.send_message(msg)
-            server.quit()
+            smtp_cls = smtplib.SMTP_SSL if port == 465 else smtplib.SMTP
+            with smtp_cls(email_config['host'], port, timeout=30) as server:
+                if port != 465:
+                    server.starttls()
+                server.login(email_config['email'], email_config['password'])
+                server.send_message(msg)
             
             update_job_status(ref_url, "Auto-Applied", extra_data={"ContactEmail": contact_email, "autoApplied": True}, user_id=user_id)
             record_sent_email(ref_url, contact_email, user_id=user_id)
@@ -320,6 +328,7 @@ def main():
     existing_updated = 0
 
     for qj in qualified_jobs:
+        qj.pop("_target", None)  # per-search settings are only used while filtering
         qj["Status"] = "Filtered"
         is_new, doc = upsert_scraped_job(qj, user_id=user_oid)
         if is_new:

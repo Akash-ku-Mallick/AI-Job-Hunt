@@ -1,12 +1,15 @@
 import { NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import { getDb } from '@/app/lib/db';
-import { getAuthUser } from '@/app/lib/auth';
+import { getAuthUser, requireAuth } from '@/app/lib/auth';
 
 let globalHrStatsCache: { totalProspects: number; enrichedCompanies: number; timestamp: number } | null = null;
 
 
 export async function GET(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   try {
     const authUser = await getAuthUser(request);
     const { searchParams } = new URL(request.url);

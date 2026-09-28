@@ -105,6 +105,31 @@ def get_or_create_browser():
             
     return None
 
+def resolve_known_company(ref_url, db=None):
+    """Returns the company already known for this job URL (stored job record, or Indeed's employer field), else None."""
+    if not ref_url:
+        return None
+    try:
+        from scraper_engine.indeed_provider import clean_company_name, fetch_single_indeed_company
+    except Exception:
+        return None
+    if db is not None:
+        try:
+            doc = db["jobs"].find_one({"$or": [{"ReferenceURL": ref_url}, {"url": ref_url}]}, {"Company": 1})
+            name = clean_company_name((doc or {}).get("Company"))
+            if name:
+                return name
+        except Exception:
+            pass
+    if "indeed.com" in ref_url:
+        m_jk = re.search(r'jk=([a-zA-Z0-9]+)', ref_url)
+        if m_jk:
+            try:
+                return fetch_single_indeed_company(m_jk.group(1))
+            except Exception:
+                pass
+    return None
+
 def scrape_url(url):
     """Scrapes a URL using fast API extractors, browser-act stealth-extract, requests fallback and headed browser fallback."""
     # 0. Fast-path for Indeed job URLs (bypasses Cloudflare block in < 400ms)
@@ -520,7 +545,8 @@ def main():
         if args.fast:
             fast_data = extract_fast_heuristic_jd(jd_text, ref_url=ref_url)
             fast_title = fast_data.get("Title", "Software Engineer")
-            fast_comp = fast_data.get("Company", "Target Company")
+            # A company known from the scraped record beats the regex guess, which can't see the employer in Indeed JD text
+            fast_comp = resolve_known_company(ref_url, db) or fast_data.get("Company", "Target Company")
             fast_loc = fast_data.get("Location", "Remote / India")
             fast_email = fast_data.get("ContactEmail", "")
             fast_phone = fast_data.get("ContactPhone", "")
@@ -619,7 +645,12 @@ def main():
         # Step 3: Parse JD details using Ollama
         parsed_jd = parse_jd_with_llm(jd_text, model=model)
         title = parsed_jd.get("Title", "Unknown Role")
-        company = parsed_jd.get("Company", "Unknown Company")
+        # The LLM returns "" when the JD text never names the employer (typical for Indeed), so fall back to the known company
+        company = (parsed_jd.get("Company") or "").strip()
+        if company.lower() in ("", "unknown", "unknown company", "target company", "company"):
+            company = resolve_known_company(ref_url, db) or ""
+        company_known = bool(company)
+        company = company or "Unknown Company"
         location = parsed_jd.get("Location", "Unknown Location")
         description = parsed_jd.get("Description", jd_text)
         contact_email = parsed_jd.get("ContactEmail", "").strip().lower()
@@ -830,8 +861,8 @@ def main():
         gcc_prof = company_research.get("gcc_profile") if isinstance(company_research, dict) else None
         new_job_doc = {
             "Title": title,
-            "Company": company,
-            "normalized_company": normalize_company_name(company) if mongo_client else company.lower(),
+            "Company": company if company_known else None,
+            "normalized_company": (normalize_company_name(company) if mongo_client else company.lower()) if company_known else "",
             "Location": location,
             "ContactEmail": contact_email,
             "ContactPhone": contact_phone,
@@ -888,7 +919,7 @@ def main():
                     {"ReferenceURL": target_ref},
                     {"$set": {
                         "Title": title,
-                        "Company": company,
+                        "Company": new_job_doc["Company"],
                         "normalized_company": new_job_doc["normalized_company"],
                         "Location": location,
                         "ContactEmail": contact_email,
@@ -933,7 +964,7 @@ def main():
                     new_contact = {
                         "firstName": "HR",
                         "lastName": "Recruiter",
-                        "company_name": company,
+                        "company_name": new_job_doc["Company"],
                         "normalized_company": norm_company,
                         "proEmail": contact_email,
                         "proPhone": contact_phone,
@@ -962,7 +993,7 @@ def main():
                     new_phone_contact = {
                         "firstName": "HR",
                         "lastName": "Recruiter (WhatsApp)",
-                        "company_name": company,
+                        "company_name": new_job_doc["Company"],
                         "normalized_company": norm_company,
                         "proPhone": contact_phone,
                         "phone": contact_phone,

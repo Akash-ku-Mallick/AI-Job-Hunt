@@ -196,12 +196,18 @@ export default function ActivityCalendarPage() {
       activeDaysCount++;
       list.forEach(act => {
         if (act.type === "EMAIL_SENT") totalEmailsMonth++;
-        if (act.type === "EMAIL_RECEIVED") totalRepliesMonth++;
+        if (act.type === "EMAIL_RECEIVED" || act.type === "REPLY_RECEIVED") totalRepliesMonth++;
         if (act.type === "HR_ENRICHED") totalEnrichedMonth++;
         if (act.type === "JOB_SCRAPED") totalJobsMonth++;
       });
     }
   });
+
+  // Scraper runs don't always emit a JOB_SCRAPED activity log entry; fall
+  // back to a count derived server-side from the jobs collection.
+  if (totalJobsMonth === 0 && activitiesData?.jobsScrapedFallbackCount) {
+    totalJobsMonth = activitiesData.jobsScrapedFallbackCount;
+  }
 
 
   return (

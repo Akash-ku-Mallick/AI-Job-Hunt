@@ -3,12 +3,15 @@ import fs from 'fs';
 import path from 'path';
 import { ObjectId } from 'mongodb';
 import { getDb } from '@/app/lib/db';
-import { getAuthUser } from '@/app/lib/auth';
+import { getAuthUser, requireAuth } from '@/app/lib/auth';
 import { IUser } from '@/app/lib/models';
 
 const configFilePath = path.join(process.cwd(), '..', 'profile_config.json');
 
 export async function GET(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   try {
     const authUser = await getAuthUser(request);
     const db = await getDb();
@@ -52,6 +55,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   try {
     const data = await request.json();
     const authUser = await getAuthUser(request);

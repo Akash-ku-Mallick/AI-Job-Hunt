@@ -9,7 +9,7 @@ export async function POST(request: Request) {
     // 1. Try reading from request body
     try {
       const body = await request.json();
-      if (body && body.refreshToken) {
+      if (body && typeof body.refreshToken === 'string' && body.refreshToken) {
         refreshToken = body.refreshToken;
       }
     } catch (e) {
@@ -57,7 +57,7 @@ export async function POST(request: Request) {
   } catch (error: any) {
     console.error('Refresh Error:', error);
     return NextResponse.json(
-      { error: error.message || 'Token refresh failed.' },
+      { error: 'Token refresh failed.' },
       { status: 500 }
     );
   }

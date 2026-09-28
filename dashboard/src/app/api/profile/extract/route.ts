@@ -1,3 +1,4 @@
+import { requireAuth } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
 import { spawn } from 'child_process';
 import path from 'path';
@@ -5,7 +6,10 @@ import fs from 'fs';
 
 const projectRoot = path.join(process.cwd(), '..');
 
-export async function POST() {
+export async function POST(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   return new Promise<NextResponse>((resolve) => {
     try {
       const venvPythonWin = path.join(projectRoot, 'venv', 'Scripts', 'python.exe');

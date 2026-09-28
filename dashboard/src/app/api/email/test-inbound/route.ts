@@ -1,9 +1,13 @@
+import { requireAuth } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
 import { spawn } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 
 export async function POST(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   try {
     const body = await request.json();
     const { action, telegramMessage } = body;

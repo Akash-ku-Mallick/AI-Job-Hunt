@@ -219,8 +219,11 @@ def get_match_score(cv_text, job_title, job_company="", job_description="", mode
         f"Job Details:\n"
         f"Title: {job_title}\n"
         f"Company: {company_name}\n"
-        f"Description:\n{job_description[:4000]}\n"
     )
+    if "job_salary" in kwargs:
+        # Salary shown on the listing card; the description often omits it
+        user_message += f"Listed Salary: {kwargs.get('job_salary') or 'Not listed'}\n"
+    user_message += f"Description:\n{job_description[:4000]}\n"
 
     try:
         content = call_ai_chat([
@@ -280,7 +283,7 @@ def get_match_score(cv_text, job_title, job_company="", job_description="", mode
             data.get("reasoning") or 
             data.get("explanation") or 
             data.get("reason") or 
-            f"Strong technical alignment for {job_title} based on candidate experience."
+            "No reasoning returned by model."
         )
 
         return {

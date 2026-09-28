@@ -16,6 +16,21 @@ except ImportError:
     get_db = lambda: None
     normalize_company_name = lambda name: name.lower().strip()
 
+NEGATIVE_TITLE_KEYWORDS = ['driver', 'accountant', 'telecaller', 'sales representative', 'customer support', 'nurse', 'plumber', 'electrician']
+_NEGATIVE_TITLE_RE = re.compile(r"\b(?:" + "|".join(re.escape(k) for k in NEGATIVE_TITLE_KEYWORDS) + r")\b", re.IGNORECASE)
+DEFAULT_MIN_SCORE = 70.0
+
+def has_negative_keyword(title: str) -> bool:
+    """Whole-word match: "Driver" or "Device Driver Engineer" match, but "Screwdriver" or "Nursery" do not."""
+    return bool(_NEGATIVE_TITLE_RE.search(title or ""))
+
+def coerce_min_score(value, default: float = DEFAULT_MIN_SCORE) -> float:
+    """minScore may arrive as a string ("75") or be blank/invalid; fall back to the default."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
 def get_blacklisted_companies() -> set:
     try:
         db = get_db()
@@ -66,8 +81,7 @@ def tier1_heuristic_prefilter(
             continue
             
         # 2. Negative keyword check (common non-matching roles)
-        negative_keywords = ['driver', 'accountant', 'telecaller', 'sales representative', 'customer support', 'nurse', 'plumber', 'electrician']
-        if any(neg in title_lower for neg in negative_keywords):
+        if has_negative_keyword(title):
             job["filter_reason"] = f"Title contains irrelevant domain keyword."
             rejected_jobs.append(job)
             continue
@@ -103,32 +117,45 @@ def tier2_parallel_llm_filter(
     if not jobs:
         return []
         
-    min_score = config.get("minScore", 70)
-    llm_model = config.get("llmModel", "openai/gpt-oss-120b")
-    custom_instructions = config.get("customInstructions", "")
-    
-    # Salary instruction addition
-    salary_min = config.get("salaryMin", "")
-    salary_currency = config.get("salaryCurrency", "USD")
-    salary_period = config.get("salaryPeriod", "Yearly")
-    if salary_min:
-        custom_instructions += f"\nMinimum salary required: {salary_min} {salary_currency} ({salary_period})."
-        
-    print(f"[FastFilter Tier 2] Evaluating {len(jobs)} candidate jobs using LLM '{llm_model}' with threshold >= {min_score}%...")
-    
+    def settings_for(job: Dict[str, Any]) -> Dict[str, Any]:
+        """Provider-level config with the originating search target's settings (job["_target"]) layered on top."""
+        merged = dict(config)
+        merged.update({k: v for k, v in (job.get("_target") or {}).items() if v not in (None, "")})
+        instructions = merged.get("customInstructions", "") or ""
+        salary_min = merged.get("salaryMin", "")
+        if salary_min:
+            instructions += (
+                f"\nMinimum salary required: {salary_min} {merged.get('salaryCurrency') or 'USD'} ({merged.get('salaryPeriod') or 'Yearly'}). "
+                "Apply this only when the job states its pay (in 'Listed Salary' or the description), converting "
+                "between monthly and yearly figures before comparing: lower the score if the stated maximum is below "
+                "the minimum. If pay is not stated, do not penalize or mention salary."
+            )
+        return {
+            "min_score": coerce_min_score(merged.get("minScore", DEFAULT_MIN_SCORE)),
+            "llm_model": merged.get("llmModel") or "openai/gpt-oss-120b",
+            "custom_instructions": instructions,
+        }
+
+    base = settings_for({})
+    min_score = base["min_score"]
+    llm_model = base["llm_model"]
+    print(f"[FastFilter Tier 2] Evaluating {len(jobs)} candidate jobs using LLM '{llm_model}' with threshold >= {min_score:g}% (per-search overrides apply)...")
+
     def evaluate_single(job: Dict[str, Any]) -> Dict[str, Any]:
         title = job.get("Title", "")
         company = job.get("Company", "")
         desc = job.get("Description", "")
-        
+        settings = settings_for(job)
+
         try:
             eval_res = get_match_score(
                 cv_text=cv_text,
                 job_title=title,
                 job_company=company,
                 job_description=desc,
-                model=llm_model,
-                custom_instructions=custom_instructions,
+                job_salary=job.get("Salary") or "",
+                model=settings["llm_model"],
+                custom_instructions=settings["custom_instructions"],
                 raise_on_error=True
             )
             score_val = eval_res.get("score", 0)
@@ -137,7 +164,8 @@ def tier2_parallel_llm_filter(
 
             job["Score"] = score_pct
             job["reasoning"] = reasoning
-            job["is_qualified"] = score_pct >= min_score
+            job["_min_score"] = settings["min_score"]
+            job["is_qualified"] = score_pct >= settings["min_score"]
             return job
         except Exception as e:
             # Never let a failed evaluation count as a pass; the job is left unscored
@@ -161,7 +189,7 @@ def tier2_parallel_llm_filter(
                     qualified_jobs.append(res)
                     print(f"  [+] QUALIFIED: '{res['Title']}' at '{res['Company']}' - Score: {res['Score']}%")
                 else:
-                    print(f"  [-] Skipped: '{res['Title']}' at '{res['Company']}' - Score: {res.get('Score', 0)}% (< {min_score}%)")
+                    print(f"  [-] Skipped: '{res['Title']}' at '{res['Company']}' - Score: {res.get('Score', 0)}% (< {res.get('_min_score', min_score):g}%)")
             except Exception as e:
                 print(f"Worker error in fast filter: {e}")
 

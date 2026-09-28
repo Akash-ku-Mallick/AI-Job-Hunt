@@ -8,6 +8,13 @@ import { useGetEmailConfigQuery, useUpdateEmailConfigMutation } from "@/lib/stor
 import { useTestEmailConfigMutation } from "@/lib/store/api/configsApi";
 import DarkSelect from "./DarkSelect";
 
+// The API's maskSecrets() helper adds a sibling `has<Key>` boolean (and a
+// `testPassed` flag) that aren't declared on the shared EmailConfigData type.
+interface FetchedEmailConfig {
+  hasPassword?: boolean;
+  testPassed?: boolean;
+}
+
 const EMAIL_PROVIDER_OPTIONS = [
   { value: "Gmail", label: "Gmail" },
   { value: "Outlook", label: "Outlook" },
@@ -25,9 +32,10 @@ export default function EmailConfigurator() {
     port: "587",
     email: "",
     password: "",
+    hasPassword: false,
     testPassed: false
   });
-  
+
   const [isEditing, setIsEditing] = useState(false);
   const [editConfig, setEditConfig] = useState(config);
 
@@ -38,8 +46,13 @@ export default function EmailConfigurator() {
         host: fetchedConfig.host || "smtp.gmail.com",
         port: fetchedConfig.port || "587",
         email: fetchedConfig.email || "",
-        password: fetchedConfig.password || "",
-        testPassed: (fetchedConfig as any).testPassed || false
+        // The API masks the stored password - never round-trip the mask
+        // through the edit form, otherwise appending to it saves corrupted
+        // "mask + typed text" as the real password. Leave the field blank;
+        // the server keeps the stored value when it receives a blank/mask.
+        password: "",
+        hasPassword: Boolean((fetchedConfig as FetchedEmailConfig).hasPassword) || (typeof fetchedConfig.password === 'string' && fetchedConfig.password.length > 0),
+        testPassed: (fetchedConfig as FetchedEmailConfig).testPassed || false
       };
       setConfig(merged);
       setEditConfig(merged);
@@ -186,12 +199,13 @@ export default function EmailConfigurator() {
 
             <div className="col-span-1 md:col-span-2">
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">App Password</label>
-              <input 
-                type="password" 
+              <input
+                type="password"
                 value={editConfig.password}
                 onChange={(e) => updateConfig("password", e.target.value)}
                 className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-cyan-500 focus:outline-none"
-                placeholder="16-character App Password"
+                placeholder={editConfig.hasPassword ? "Saved — leave blank to keep" : "16-character App Password"}
+                autoComplete="new-password"
               />
               <p className="text-[11px] text-slate-500 mt-1">Generate a 16-character App Password from Google Account Security settings.</p>
             </div>

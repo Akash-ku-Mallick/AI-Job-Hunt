@@ -1,3 +1,7 @@
+import { requireAuth } from '@/app/lib/auth';
+import { getDb } from '@/app/lib/db';
+import { ObjectId } from 'mongodb';
+import { maskSecrets, mergeSecrets } from '@/app/lib/secrets';
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
@@ -48,30 +52,40 @@ function validateTemplate(subject: string, body: string): { valid: boolean; erro
   return { valid: true };
 }
 
-export async function GET(request: Request) {
-  try {
-    const authUser = await (await import('@/app/lib/auth')).getAuthUser(request);
-    if (authUser) {
-      const db = await (await import('@/app/lib/db')).getDb();
-      if (db) {
-        const user = await db.collection('users').findOne({ _id: new (await import('mongodb')).ObjectId(authUser.userId) });
-        if (user && user.emailConfig) {
-          return NextResponse.json(user.emailConfig);
-        }
-      }
-    }
+/** Reads the stored (unmasked) email config for this user, falling back to email_config.json. */
+async function loadStoredConfig(userId: string): Promise<any | null> {
+  const db = await getDb();
+  if (db) {
+    const user = await db.collection('users').findOne({ _id: new ObjectId(userId) }, { projection: { emailConfig: 1 } });
+    if (user && user.emailConfig) return user.emailConfig;
+  }
+  if (fs.existsSync(configFilePath)) {
+    try {
+      return JSON.parse(fs.readFileSync(configFilePath, 'utf8'));
+    } catch {}
+  }
+  return null;
+}
 
-    if (!fs.existsSync(configFilePath)) {
-      return NextResponse.json({
-        provider: "Gmail",
-        host: "smtp.gmail.com",
-        port: "587",
-        email: "",
-        password: ""
-      });
-    }
-    const data = fs.readFileSync(configFilePath, 'utf8');
-    return NextResponse.json(JSON.parse(data));
+export async function GET(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
+  try {
+    const stored = await loadStoredConfig(authCheck.user!.userId);
+    // Never send stored secrets to the browser: password, oauth2.clientSecret/accessToken/refreshToken,
+    // telegram.botToken, etc. are replaced by a mask plus a has<Field> boolean.
+    return NextResponse.json(
+      maskSecrets(
+        stored || {
+          provider: "Gmail",
+          host: "smtp.gmail.com",
+          port: "587",
+          email: "",
+          password: ""
+        }
+      )
+    );
   } catch (error) {
     console.error("Error reading email config:", error);
     return NextResponse.json({ error: "Failed to read config" }, { status: 500 });
@@ -79,26 +93,34 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   try {
-    const config = await request.json();
-    const authUser = await (await import('@/app/lib/auth')).getAuthUser(request);
-    
+    const incoming = await request.json();
+    if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
+      return NextResponse.json({ error: "Invalid configuration payload" }, { status: 400 });
+    }
+    const authUser = authCheck.user!;
+
     // Validate email template if present
-    if (config.template) {
-      const validation = validateTemplate(config.template.subject || "", config.template.body || "");
+    if (incoming.template) {
+      const validation = validateTemplate(incoming.template.subject || "", incoming.template.body || "");
       if (!validation.valid) {
         return NextResponse.json({ error: validation.error }, { status: 400 });
       }
     }
 
-    if (authUser) {
-      const db = await (await import('@/app/lib/db')).getDb();
-      if (db) {
-        await db.collection('users').updateOne(
-          { _id: new (await import('mongodb')).ObjectId(authUser.userId) },
-          { $set: { emailConfig: config, updatedAt: new Date() } }
-        );
-      }
+    // Secrets sent back as the mask (or blank) mean "keep the stored value".
+    const stored = await loadStoredConfig(authUser.userId);
+    const config = mergeSecrets(incoming, stored || {});
+
+    const db = await getDb();
+    if (db) {
+      await db.collection('users').updateOne(
+        { _id: new ObjectId(authUser.userId) },
+        { $set: { emailConfig: config, updatedAt: new Date() } }
+      );
     }
 
     // Sync to email_config.json for CLI compatibility

@@ -409,11 +409,11 @@ export default function IntegrationsPage() {
 
   const portals = (portalsResponse?.portals || []) as unknown as Portal[];
   const stats = portalsResponse?.stats ? {
-    total_portals: portalsResponse.stats.total,
-    signed_up_count: portalsResponse.stats.signed_up,
-    automated_count: portalsResponse.stats.supported_ats,
-    pending_count: portalsResponse.stats.pending,
-    category_counts: {}
+    total_portals: portalsResponse.stats.total_portals,
+    signed_up_count: portalsResponse.stats.signed_up_count,
+    automated_count: portalsResponse.stats.automated_count,
+    pending_count: portalsResponse.stats.pending_count,
+    category_counts: portalsResponse.stats.category_counts || {}
   } as Stats : null;
 
   // Track active running auto bots

@@ -1,50 +1,35 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { 
-  ArrowLeft, 
-  ShieldAlert, 
-  Trash2, 
-  Search, 
-  Building2, 
-  Unlock, 
-  RefreshCw, 
-  AlertCircle, 
-  CheckCircle2 
+import {
+  ArrowLeft,
+  ShieldAlert,
+  Trash2,
+  Search,
+  Building2,
+  Unlock,
+  RefreshCw,
+  AlertCircle,
+  CheckCircle2
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { useGetBlacklistQuery, useDeleteBlacklistedCompanyMutation } from "@/lib/store/api/outreachApi";
 
 export default function BlockedSourcePage() {
-  const [blacklist, setBlacklist] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
-  
+
+  // Single RTK Query subscription - dedupes concurrent fetches (incl. React
+  // StrictMode double-invoke) since RTK Query shares one in-flight request
+  // per cache key instead of firing a new fetch per mount.
+  const { data, isFetching: loading } = useGetBlacklistQuery();
+  const blacklist = data?.blacklist || [];
+  const [deleteBlacklistedCompany] = useDeleteBlacklistedCompanyMutation();
+
   // Custom Confirmation Modal States
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
   const [targetCompany, setTargetCompany] = useState<any>(null);
   const [unblocking, setUnblocking] = useState(false);
-
-  useEffect(() => {
-    fetchBlacklist();
-  }, []);
-
-  const fetchBlacklist = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/jobs/blacklist");
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setBlacklist(data.blacklist || []);
-      } else {
-        toast.error("Failed to load blacklist: " + (data.error || "Unknown error"));
-      }
-    } catch (err) {
-      toast.error("Network error loading blacklist");
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleUnblockClick = (item: any) => {
     setTargetCompany(item);
@@ -55,24 +40,15 @@ export default function BlockedSourcePage() {
     if (!targetCompany) return;
     setUnblocking(true);
     try {
-      const queryParams = new URLSearchParams({
-        id: targetCompany._id
-      });
-      const res = await fetch(`/api/jobs/blacklist?${queryParams.toString()}`, {
-        method: "DELETE"
-      });
-      const data = await res.json();
-      
-      if (res.ok && data.success) {
+      const res = await deleteBlacklistedCompany({ id: targetCompany._id }).unwrap();
+      if (res.success) {
         toast.success(`'${targetCompany.company_name}' has been unblocked!`);
         setConfirmModalOpen(false);
-        // Refresh local list
-        setBlacklist(prev => prev.filter(item => item._id !== targetCompany._id));
       } else {
-        toast.error("Failed to unblock: " + (data.error || "Unknown error"));
+        toast.error("Failed to unblock company");
       }
-    } catch (err) {
-      toast.error("Network error unblocking company");
+    } catch (err: any) {
+      toast.error(err?.data?.error || "Network error unblocking company");
     } finally {
       setUnblocking(false);
       setTargetCompany(null);

@@ -1,9 +1,13 @@
+import { requireAuth } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
 import { getDb } from '@/app/lib/db';
 import path from 'path';
 import fs from 'fs';
 
 export async function POST(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   try {
     const { referenceUrl, channel, to, subject, body } = await request.json();
 

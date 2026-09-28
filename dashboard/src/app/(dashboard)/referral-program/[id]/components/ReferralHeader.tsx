@@ -17,6 +17,10 @@ export default function ReferralHeader({ referral }: { referral: ReferralRecord 
     }
   };
 
+  // Display-only label mapping; the stored status value ("Scrapped") is left
+  // untouched, only how it's shown to the user is corrected.
+  const getStatusLabel = (status: string) => (status === "Scrapped" ? "Scraped" : status);
+
   return (
     <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-3">
       <div className="flex items-center justify-between">
@@ -28,7 +32,7 @@ export default function ReferralHeader({ referral }: { referral: ReferralRecord 
           <span>Back to Referral History</span>
         </Link>
         <span className={`text-xs font-mono font-bold px-3 py-1 rounded-full border ${getStatusBadge(referral.status)}`}>
-          Status: {referral.status}
+          Status: {getStatusLabel(referral.status)}
         </span>
       </div>
 

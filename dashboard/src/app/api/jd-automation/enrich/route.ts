@@ -1,9 +1,13 @@
+import { requireAuth } from '@/app/lib/auth';
 import { getDb } from '@/app/lib/db';
 import { spawn } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 
 export async function POST(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   try {
     const { url, text, referenceUrl } = await request.json();
 

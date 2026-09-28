@@ -57,12 +57,14 @@ def get_browser_act_path():
     # 6. Default fallback
     return "browser-act"
 
-def run_browser_cmd(args):
+BROWSER_CMD_TIMEOUT = 120  # seconds
+
+def run_browser_cmd(args, timeout=BROWSER_CMD_TIMEOUT):
     browser_act_path = get_browser_act_path()
     cmd = [browser_act_path] + args
     print(f"Running: {' '.join(cmd)}")
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", timeout=timeout)
         if result.returncode != 0:
             print(f"Warning: Command returned exit code {result.returncode}")
             if result.stdout and result.stdout.strip():
@@ -70,6 +72,9 @@ def run_browser_cmd(args):
             if result.stderr and result.stderr.strip():
                 print(f"Stderr: {result.stderr.strip()}")
         return result
+    except subprocess.TimeoutExpired:
+        print(f"Warning: browser-act command timed out after {timeout}s; continuing.")
+        return subprocess.CompletedProcess(args=cmd, returncode=124, stdout="", stderr=f"timeout after {timeout}s")
     except FileNotFoundError:
         print(f"\n[ERROR] 'browser-act' executable was not found on your system (attempted: '{browser_act_path}').")
         print("To install browser-act CLI, run one of the following commands in your terminal:")

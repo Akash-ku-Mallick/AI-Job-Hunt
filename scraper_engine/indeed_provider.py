@@ -9,9 +9,16 @@ import urllib.request
 from datetime import datetime
 from bs4 import BeautifulSoup
 from .base import BaseScraperProvider
+from .dates import to_iso_date
+from .utils import run_cmd, collapse_repeated_phrase, wait_for_resume, pause_max_seconds, BROWSER_CMD_TIMEOUT
 
 DEFAULT_INDEED_GRAPHQL_KEY = "4478d7e8947a5d00ef519267aceb40da79a62388a57366b00e5a0c090533c6fd"
 DEFAULT_GRAPHQL_URL = "https://apis.indeed.com/graphql"
+_graphql_failure_logged = False
+
+def get_indeed_graphql_key(page_key=None):
+    """INDEED_GRAPHQL_KEY env var, else the key embedded in the search page, else the built-in default."""
+    return os.environ.get("INDEED_GRAPHQL_KEY") or page_key or DEFAULT_INDEED_GRAPHQL_KEY
 
 def get_browser_act_path():
     env_path = os.environ.get("BROWSER_ACT_PATH")
@@ -31,16 +38,62 @@ def get_browser_act_path():
             return p
     return "browser-act"
 
-def fetch_full_job_descriptions(job_keys, api_key=None, graphql_url=None):
+_PLACEHOLDER_COMPANIES = {"", "company", "unknown", "unknown company", "target company", "n/a", "na", "none", "null"}
+
+def clean_company_name(value):
+    """Returns a trimmed company name, or None when the value is empty or a placeholder."""
+    if not isinstance(value, str):
+        return None
+    name = " ".join(value.split())
+    if name.lower() in _PLACEHOLDER_COMPANIES:
+        return None
+    return name
+
+def company_from_mosaic_item(item):
+    """Reads the company name from a Mosaic job card JSON item, trying each known field."""
+    employer = item.get("employer") if isinstance(item.get("employer"), dict) else {}
+    for value in (
+        item.get("company"),
+        item.get("companyName"),
+        item.get("sourceEmployerName"),
+        employer.get("name"),
+        item.get("truncatedCompany"),
+    ):
+        name = clean_company_name(value)
+        if name:
+            return name
+    return None
+
+def company_from_html(node):
+    """Reads the company name from a search-result card or a viewjob page, across Indeed's layouts."""
+    for attrs in (
+        {"data-testid": "company-name"},
+        {"data-testid": "vj-company-name"},
+        {"data-company-name": True},
+        {"class": re.compile(r"companyName|inlineHeader-companyName")},
+    ):
+        elem = node.find(attrs=attrs)
+        if elem:
+            name = clean_company_name(elem.get_text(" ", strip=True))
+            if name:
+                return name
+    cmp_link = node.find("a", href=re.compile(r"/cmp/"))
+    if cmp_link:
+        return clean_company_name(cmp_link.get_text(" ", strip=True))
+    return None
+
+def fetch_indeed_job_details(job_keys, api_key=None, graphql_url=None):
     """
-    Batches job keys to Indeed's GraphQL endpoint to retrieve complete, original job descriptions.
+    Batches job keys to Indeed's GraphQL endpoint to retrieve the complete, original job description
+    and the employer name. Returns {job_key: {"description": str, "company": str | None, "date_published": epoch ms | None}}.
     """
     if not job_keys:
         return {}
-        
-    api_key = api_key or DEFAULT_INDEED_GRAPHQL_KEY
+
+    global _graphql_failure_logged
+    api_key = get_indeed_graphql_key(api_key)
     graphql_url = graphql_url or DEFAULT_GRAPHQL_URL
-    
+
     headers = {
         "content-type": "application/json",
         "indeed-api-key": api_key,
@@ -48,13 +101,18 @@ def fetch_full_job_descriptions(job_keys, api_key=None, graphql_url=None):
         "Origin": "https://in.indeed.com",
         "Referer": "https://in.indeed.com/"
     }
-    
+
     query = """
     query GetJobDescriptions($input: JobDataInput!) {
       jobData(input: $input) {
         results {
           job {
             key
+            sourceEmployerName
+            datePublished
+            employer {
+              name
+            }
             description {
               text
             }
@@ -63,11 +121,13 @@ def fetch_full_job_descriptions(job_keys, api_key=None, graphql_url=None):
       }
     }
     """
-    
-    descriptions = {}
+
+    details = {}
     chunk_size = 20
+    batches = failed_batches = 0
     for i in range(0, len(job_keys), chunk_size):
         chunk = job_keys[i:i + chunk_size]
+        batches += 1
         payload = {
             "query": query,
             "variables": {
@@ -84,17 +144,32 @@ def fetch_full_job_descriptions(job_keys, api_key=None, graphql_url=None):
             )
             with urllib.request.urlopen(req, timeout=10) as resp:
                 data = json.loads(resp.read().decode('utf-8'))
-                results = data.get("data", {}).get("jobData", {}).get("results", [])
+                results = (data.get("data") or {}).get("jobData", {}).get("results", [])
                 for r in results:
-                    job = r.get("job", {})
+                    job = r.get("job") or {}
                     jk = job.get("key")
-                    txt = job.get("description", {}).get("text", "")
-                    if jk and txt:
-                        descriptions[jk] = txt.strip()
+                    if not jk:
+                        continue
+                    txt = (job.get("description") or {}).get("text") or ""
+                    company = clean_company_name(job.get("sourceEmployerName")) or clean_company_name((job.get("employer") or {}).get("name"))
+                    details[jk] = {"description": txt.strip(), "company": company, "date_published": job.get("datePublished")}
         except Exception as e:
+            failed_batches += 1
             print(f"[Indeed Provider] GraphQL batch JD fetch notice: {e}")
-            
-    return descriptions
+
+    if batches and failed_batches == batches and not _graphql_failure_logged:
+        _graphql_failure_logged = True
+        print("[Indeed Provider] WARNING: every Indeed GraphQL batch failed; full descriptions and employer names are "
+              "unavailable. If this persists, set INDEED_GRAPHQL_KEY to a current key.")
+
+    return details
+
+def fetch_full_job_descriptions(job_keys, api_key=None, graphql_url=None):
+    """
+    Batches job keys to Indeed's GraphQL endpoint to retrieve complete, original job descriptions.
+    """
+    details = fetch_indeed_job_details(job_keys, api_key=api_key, graphql_url=graphql_url)
+    return {jk: d["description"] for jk, d in details.items() if d["description"]}
 
 def fetch_single_indeed_jd(job_key, api_key=None, graphql_url=None):
     """
@@ -103,58 +178,295 @@ def fetch_single_indeed_jd(job_key, api_key=None, graphql_url=None):
     res = fetch_full_job_descriptions([job_key], api_key=api_key, graphql_url=graphql_url)
     return res.get(job_key, "")
 
+def fetch_single_indeed_company(job_key, api_key=None, graphql_url=None):
+    """
+    Retrieves the employer name for a single Indeed job key via GraphQL, or None if unknown.
+    """
+    res = fetch_indeed_job_details([job_key], api_key=api_key, graphql_url=graphql_url)
+    return (res.get(job_key) or {}).get("company")
+
+def with_english_locale(url):
+    """Adds hl=en so Indeed serves English cards; the browser profile may otherwise get Hindi (e.g. salary "प्रति महीना")."""
+    parsed = urllib.parse.urlparse(url)
+    params = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+    if any(k == "hl" for k, _ in params):
+        return url
+    params.append(("hl", "en"))
+    return urllib.parse.urlunparse(parsed._replace(query=urllib.parse.urlencode(params, quote_via=urllib.parse.quote)))
+
+def _position_line(job):
+    return f"{job['Title']} at {job['Company']}" if job.get("Company") else job["Title"]
+
+MAX_SEARCH_PAGES = 5
+RESULTS_PER_PAGE = 10
+
+_JUST_A_MOMENT_TITLE = re.compile(r"<title>\s*just a moment", re.IGNORECASE)
+_CHALLENGE_MARKERS = ("cf-challenge", "challenge-platform", "hcaptcha", "verify you are human")
+
+def is_challenge_page(html_content):
+    """
+    True when Indeed served an anti-bot challenge instead of results. Cloudflare's bot-management script
+    (".../cdn-cgi/challenge-platform/...") is also injected into normal pages, so markers only count when
+    the page has no job results.
+    """
+    if not (html_content or "").strip():
+        return True
+    if _JUST_A_MOMENT_TITLE.search(html_content):
+        return True
+    lower = html_content.lower()
+    has_results = "mosaic-provider-jobcards" in lower or "job_seen_beacon" in lower or "resultcontent" in lower
+    return not has_results and any(marker in lower for marker in _CHALLENGE_MARKERS)
+
+SIGN_IN_WALL = "__indeed_sign_in_wall__"
+
+def is_sign_in_wall(html_content):
+    """Logged-out sessions get "To see more than one page of jobs, create an account or sign in" on page 2+."""
+    lower = (html_content or "").lower()
+    return "see more than one page of jobs" in lower and "job_seen_beacon" not in lower
+
+def with_query_param(url, key, value):
+    parsed = urllib.parse.urlparse(url)
+    params = [(k, v) for k, v in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True) if k != key]
+    params.append((key, value))
+    return urllib.parse.urlunparse(parsed._replace(query=urllib.parse.urlencode(params, quote_via=urllib.parse.quote)))
+
+def with_start_offset(url, start):
+    """Sets Indeed's pagination offset (&start=10, 20, ...); start=0 removes it."""
+    parsed = urllib.parse.urlparse(url)
+    params = [(k, v) for k, v in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True) if k != "start"]
+    if start:
+        params.append(("start", str(start)))
+    return urllib.parse.urlunparse(parsed._replace(query=urllib.parse.urlencode(params, quote_via=urllib.parse.quote)))
+
+def title_from_card(card):
+    """Reads the visible job title from a search-result card (span[title] / a.jcs-JobTitle > span)."""
+    for elem in (
+        card.find('span', attrs={'title': True}, id=re.compile(r'^jobTitle')),
+        card.select_one('a.jcs-JobTitle > span'),
+        card.select_one('h2.jobTitle a span'),
+    ):
+        if elem:
+            text = elem.get('title') or elem.get_text(" ", strip=True)
+            if text:
+                return collapse_repeated_phrase(text)
+    title_elem = card.find(['h2', 'span'], class_=re.compile(r'jobTitle')) or card.find('a', class_=re.compile(r'jcs-JobTitle'))
+    if not title_elem:
+        return ""
+    copy = BeautifulSoup(str(title_elem), 'html.parser')
+    for hidden in copy.find_all(class_=re.compile(r'visually-hidden|screen-reader|label')):
+        hidden.decompose()
+    return collapse_repeated_phrase(copy.get_text(" ", strip=True))
+
 class IndeedProvider(BaseScraperProvider):
     provider_id = "indeed"
     name = "Indeed Jobs"
     description = "Stealth extraction of job postings from Indeed with full description & canonical link resolution"
 
+    def _extract_html(self, browser_act_path, url):
+        result = run_cmd([browser_act_path, "stealth-extract", url, "--content-type", "html"],
+                         timeout=BROWSER_CMD_TIMEOUT, label="Indeed Provider")
+        return result.stdout or ""
+
+    def _fetch_page(self, browser_act_path, url, allow_pause=True):
+        """
+        Fetches one search page, pausing for a manual CAPTCHA solve if needed (first page only).
+        Returns None when the page is unusable (challenge not solved, or a later page was blocked).
+        Returns SIGN_IN_WALL when Indeed asks to sign in to see more pages.
+        """
+        html_content = self._extract_html(browser_act_path, url)
+        if is_sign_in_wall(html_content):
+            return SIGN_IN_WALL
+        if not is_challenge_page(html_content):
+            return html_content
+        if not allow_pause:
+            print("[Indeed Provider] Later results page was blocked or empty; stopping pagination.")
+            return None
+
+        print("    -> [ACTION REQUIRED] Anti-bot/CAPTCHA detected on Indeed.")
+        print("    -> To resolve manually, please open a new terminal and run:")
+        print(f"    -> {browser_act_path} browser open")
+        print("    -> Navigate to Indeed and solve the CAPTCHA, then click 'Resume Pipeline' on the dashboard.")
+        if not wait_for_resume(label="Indeed Provider", create=True):
+            print(f"[Indeed Provider] CAPTCHA not resolved within {pause_max_seconds()}s; skipping Indeed for this run.")
+            return None
+
+        print("    -> Retrying extraction...")
+        html_content = self._extract_html(browser_act_path, url)
+        if is_challenge_page(html_content):
+            print("[Indeed Provider] Still blocked by an anti-bot challenge after resume; skipping Indeed for this run.")
+            return None
+        return html_content
+
+    def _parse_mosaic(self, html_content, location, seen_keys, is_blacklisted, limit):
+        """Returns (jobs, api_key, graphql_url) from the page's mosaic JSON, or None when absent."""
+        m = re.search(r'window\.mosaic\.providerData\["mosaic-provider-jobcards"\]\s*=\s*({.*?});', html_content, re.DOTALL)
+        if not m:
+            return None
+        try:
+            mosaic_data = json.loads(m.group(1))
+        except Exception as e:
+            print(f"[Indeed Provider] Error processing mosaic JSON: {e}")
+            return None
+        api_key = mosaic_data.get("oneGraphApiKey")
+        graphql_url = mosaic_data.get("oneGraphUrl")
+        results = mosaic_data.get("metaData", {}).get("mosaicProviderJobCardsModel", {}).get("results", [])
+
+        jobs = []
+        for item in results:
+            if len(jobs) >= limit:
+                break
+            try:
+                jk = item.get("jobkey")
+                if not jk or jk in seen_keys:
+                    continue
+                title = collapse_repeated_phrase(item.get("displayTitle") or item.get("title") or "")
+                if not title:
+                    continue
+                company = company_from_mosaic_item(item)
+                if is_blacklisted(company):
+                    print(f"  -> [Blacklisted] Skipping job '{title}' at '{company}'")
+                    continue
+                seen_keys.add(jk)
+
+                salary_text = ""
+                if item.get("salarySnippet") and item["salarySnippet"].get("text"):
+                    salary_text = item["salarySnippet"]["text"]
+                elif item.get("extractedSalary"):
+                    es = item["extractedSalary"]
+                    min_s, max_s = es.get("min"), es.get("max")
+                    stype = (es.get("type") or "YEARLY").lower()
+                    if min_s and max_s:
+                        salary_text = f"{min_s} - {max_s} ({stype})"
+                    elif min_s:
+                        salary_text = f"From {min_s} ({stype})"
+
+                date_raw = item.get("formattedRelativeTime") or ""
+                job_types = []
+                for tax in item.get("taxonomyAttributes", []):
+                    for attr in tax.get("attributes", []):
+                        if attr.get("label"):
+                            job_types.append(attr["label"])
+
+                jobs.append({
+                    "JobId": jk,
+                    "Title": title,
+                    "Company": company,
+                    "Location": item.get("formattedLocation") or location,
+                    "ContactEmail": "",
+                    "ReferenceURL": f"https://in.indeed.com/viewjob?jk={jk}",
+                    "Salary": salary_text,
+                    "DatePosted": to_iso_date(item.get("pubDate") or date_raw),
+                    "DatePostedRaw": date_raw,
+                    "Source": "indeed",
+                    "_skills": item.get("jobSeekerMatchSummaryModel", {}).get("sortedMatchingEntityDisplayText", []),
+                    "_reqs": [r.get("label") for r in item.get("jobCardRequirementsModel", {}).get("jobOnlyRequirements", []) if r.get("label")],
+                    "_types": job_types,
+                })
+            except Exception as e:
+                print(f"[Indeed Provider] Skipping malformed mosaic card: {e}")
+        return jobs, api_key, graphql_url
+
+    def _parse_dom(self, html_content, location, seen_keys, is_blacklisted, limit, id_offset):
+        soup = BeautifulSoup(html_content, 'html.parser')
+        job_cards = soup.find_all('div', class_=re.compile(r'job_seen_beacon|tapItem'))
+        if not job_cards:
+            job_cards = soup.find_all('td', class_=re.compile(r'resultContent'))
+        print(f"[Indeed Provider] Mosaic not found; fallback to DOM parsing {len(job_cards)} job cards...")
+
+        jobs = []
+        for card in job_cards:
+            if len(jobs) >= limit:
+                break
+            try:
+                title = title_from_card(card)
+                if not title:
+                    continue
+                company = company_from_html(card)
+                if is_blacklisted(company):
+                    print(f"  -> [Blacklisted] Skipping job '{title}' at '{company}'")
+                    continue
+
+                location_elem = card.find('div', class_=re.compile(r'companyLocation')) or card.find('div', {'data-testid': 'text-location'})
+                job_loc = location_elem.get_text(strip=True) if location_elem else location
+
+                # Extract authoritative jobkey, avoiding /cmp/ or tracking links
+                job_id = None
+                for a_tag in card.find_all('a', href=True):
+                    if a_tag.get('data-jk'):
+                        job_id = a_tag['data-jk']
+                        break
+                    m_jk = re.search(r'jk=([a-zA-Z0-9]+)', a_tag['href'])
+                    if m_jk:
+                        job_id = m_jk.group(1)
+                        break
+                if not job_id and card.get('data-jk'):
+                    job_id = card.get('data-jk')
+
+                if job_id:
+                    ref_url = f"https://in.indeed.com/viewjob?jk={job_id}"
+                else:
+                    job_id = f"indeed_{id_offset + len(jobs) + 1}"
+                    title_link = card.find('a', class_=re.compile(r'jcs-JobTitle')) or card.find('a', href=re.compile(r'/rc/clk|/viewjob'))
+                    if title_link and title_link.get('href'):
+                        h = title_link['href']
+                        ref_url = ("https://in.indeed.com" + h) if h.startswith('/') else h
+                    else:
+                        ref_url = "https://in.indeed.com"
+
+                if job_id in seen_keys:
+                    continue
+                seen_keys.add(job_id)
+
+                salary_elem = card.find(class_=re.compile(r'salary-snippet|attribute_snippet'))
+                salary_text = salary_elem.get_text(strip=True) if salary_elem else ""
+
+                date_elem = card.find(class_=re.compile(r'date|myJobsState'))
+                date_raw = date_elem.get_text(" ", strip=True) if date_elem else ""
+
+                card_copy = BeautifulSoup(str(card), 'html.parser')
+                for s in card_copy.find_all(['style', 'script']):
+                    s.decompose()
+                snippet_elem = card_copy.find(class_=re.compile(r'underShelfFooter|jobCardShelfContainer|job-snippet'))
+                snippet = snippet_elem.get_text(separator=' ', strip=True) if snippet_elem else ""
+
+                jobs.append({
+                    "JobId": job_id,
+                    "Title": title,
+                    "Company": company,
+                    "Location": job_loc,
+                    "ContactEmail": "",
+                    "ReferenceURL": ref_url,
+                    "Salary": salary_text,
+                    "DatePosted": to_iso_date(date_raw),
+                    "DatePostedRaw": date_raw,
+                    "Source": "indeed",
+                    "_snippet": snippet,
+                })
+            except Exception:
+                continue
+        return jobs
+
     def scrape(self, config: dict, max_jobs: int = 25) -> list:
         role = config.get("role", "Frontend Engineer")
         location = config.get("location", "Remote")
-        
+
         keywords = urllib.parse.quote(role)
         loc = urllib.parse.quote(location)
         fromage = config.get("fromage", "1")
         radius = config.get("radius", "50")
-        
+
         if config.get("customUrl"):
             url = config.get("customUrl")
         else:
             url = f"https://in.indeed.com/jobs?q={keywords}&l={loc}&fromage={fromage}&radius={radius}&from=searchOnDesktopSerp"
+        url = with_english_locale(url)
         print(f"[Indeed Provider] Prepared search URL: {url}")
-        
-        browser_act_path = get_browser_act_path()
-        try:
-            result = subprocess.run(
-                [browser_act_path, "stealth-extract", url, "--content-type", "html"],
-                capture_output=True, text=True, check=False, encoding="utf-8"
-            )
-            html_content = result.stdout or ""
-            
-            # Anti-bot / CAPTCHA check
-            html_lower = html_content.lower()
-            if not html_content.strip() or "hcaptcha" in html_lower or "cloudflare" in html_lower or "verify you are human" in html_lower or "just a moment..." in html_lower:
-                print("    -> [ACTION REQUIRED] Anti-bot/CAPTCHA detected on Indeed.")
-                print(f"    -> To resolve manually, please open a new terminal and run:")
-                print(f"    -> {browser_act_path} browser open")
-                print("    -> Navigate to Indeed and solve the CAPTCHA, then click 'Resume Pipeline' on the dashboard.")
-                open(".pipeline_pause", "w").close()
-                while os.path.exists(".pipeline_pause"):
-                    time.sleep(2)
-                
-                print("    -> Retrying extraction...")
-                result = subprocess.run(
-                    [browser_act_path, "stealth-extract", url, "--content-type", "html"], 
-                    capture_output=True, text=True, check=False, encoding="utf-8"
-                )
-                html_content = result.stdout or ""
-        except Exception as e:
-            print(f"[Indeed Provider] Extraction error: {e}")
-            return []
-            
+
         blacklisted_set = set()
+        normalize = None
         try:
             from mongo_client import get_db, normalize_company_name
+            normalize = normalize_company_name
             db = get_db()
             if db is not None:
                 blacklisted_docs = db["blacklisted_companies"].find({}, {"normalized_company": 1})
@@ -162,244 +474,108 @@ class IndeedProvider(BaseScraperProvider):
         except Exception:
             pass
 
-        scraped_jobs = []
-        seen_keys = set()
-        
-        # 1. Primary Strategy: Extract from window.mosaic.providerData["mosaic-provider-jobcards"]
-        pattern = r'window\.mosaic\.providerData\["mosaic-provider-jobcards"\]\s*=\s*({.*?});'
-        m = re.search(pattern, html_content, re.DOTALL)
-        
-        if m:
+        def is_blacklisted(company):
+            if not company or not normalize or not blacklisted_set:
+                return False
             try:
-                mosaic_data = json.loads(m.group(1))
-                api_key = mosaic_data.get("oneGraphApiKey") or DEFAULT_INDEED_GRAPHQL_KEY
-                graphql_url = mosaic_data.get("oneGraphUrl") or DEFAULT_GRAPHQL_URL
-                results = mosaic_data.get("metaData", {}).get("mosaicProviderJobCardsModel", {}).get("results", [])
-                
-                raw_jobs_data = []
-                job_keys_to_fetch = []
-                
-                for item in results:
-                    if len(raw_jobs_data) >= max_jobs:
-                        break
-                    
-                    jk = item.get("jobkey")
-                    if not jk or jk in seen_keys:
-                        continue
-                        
-                    title = item.get("title") or item.get("displayTitle") or ""
-                    if not title:
-                        continue
-                        
-                    company = item.get("company") or item.get("truncatedCompany") or "Unknown Company"
-                    
-                    # Check blacklist
-                    try:
-                        norm_company = normalize_company_name(company)
-                        if norm_company in blacklisted_set:
-                            print(f"  -> [Blacklisted] Skipping job '{title}' at '{company}'")
-                            continue
-                    except Exception:
-                        pass
-                        
-                    seen_keys.add(jk)
-                    job_loc = item.get("formattedLocation") or location
-                    
-                    # Salary extraction
-                    salary_text = ""
-                    if item.get("salarySnippet") and item["salarySnippet"].get("text"):
-                        salary_text = item["salarySnippet"]["text"]
-                    elif item.get("extractedSalary"):
-                        es = item["extractedSalary"]
-                        min_s = es.get("min")
-                        max_s = es.get("max")
-                        stype = es.get("type", "YEARLY").lower()
-                        if min_s and max_s:
-                            salary_text = f"{min_s} - {max_s} ({stype})"
-                        elif min_s:
-                            salary_text = f"From {min_s} ({stype})"
-                            
-                    date_posted = item.get("formattedRelativeTime") or datetime.utcnow().strftime('%Y-%m-%d')
-                    
-                    skills = item.get("jobSeekerMatchSummaryModel", {}).get("sortedMatchingEntityDisplayText", [])
-                    reqs = [r.get("label") for r in item.get("jobCardRequirementsModel", {}).get("jobOnlyRequirements", []) if r.get("label")]
-                    job_types = []
-                    for tax in item.get("taxonomyAttributes", []):
-                        for attr in tax.get("attributes", []):
-                            if attr.get("label"):
-                                job_types.append(attr["label"])
-                                
-                    ref_url = f"https://in.indeed.com/viewjob?jk={jk}"
-                    
-                    raw_jobs_data.append({
-                        "JobId": jk,
-                        "Title": title,
-                        "Company": company,
-                        "Location": job_loc,
-                        "ContactEmail": "",
-                        "ReferenceURL": ref_url,
-                        "Salary": salary_text,
-                        "DatePosted": date_posted,
-                        "Source": "indeed",
-                        "_skills": skills,
-                        "_reqs": reqs,
-                        "_types": job_types,
-                    })
-                    job_keys_to_fetch.append(jk)
-                    
-                print(f"[Indeed Provider] Extracted {len(raw_jobs_data)} structured jobs from mosaic. Fetching complete descriptions...")
-                full_descriptions = fetch_full_job_descriptions(job_keys_to_fetch, api_key, graphql_url)
-                
-                for j in raw_jobs_data:
-                    jk = j["JobId"]
-                    full_jd = full_descriptions.get(jk, "")
-                    
-                    parts = []
-                    if full_jd:
-                        parts.append(full_jd)
-                    else:
-                        parts.append(f"Position: {j['Title']} at {j['Company']}\nLocation: {j['Location']}")
-                        
-                    meta_section = []
-                    if j["_skills"]:
-                        meta_section.append("Skills / Technologies: " + ", ".join(j["_skills"]))
-                    if j["_reqs"]:
-                        meta_section.append("Requirements: " + ", ".join(j["_reqs"]))
-                    if j["_types"]:
-                        meta_section.append("Job Type: " + ", ".join(j["_types"]))
-                    if j["Salary"]:
-                        meta_section.append("Compensation: " + j["Salary"])
-                        
-                    if meta_section:
-                        parts.append("\nKey Details:\n" + "\n".join(f"- {m}" for m in meta_section))
-                        
-                    j["Description"] = "\n\n".join(parts)
-                    del j["_skills"]
-                    del j["_reqs"]
-                    del j["_types"]
-                    scraped_jobs.append(j)
-                    print(f"  -> [Indeed] Scraped: {j['Title']} at {j['Company']} (Canonical: {j['ReferenceURL']})")
-                    
-            except Exception as e:
-                print(f"[Indeed Provider] Error processing mosaic JSON: {e}")
-                
-        # 2. Fallback Strategy: DOM Parsing
-        if not scraped_jobs:
-            soup = BeautifulSoup(html_content, 'html.parser')
-            job_cards = soup.find_all('div', class_=re.compile(r'job_seen_beacon|tapItem'))
-            if not job_cards:
-                job_cards = soup.find_all('td', class_=re.compile(r'resultContent'))
-                
-            print(f"[Indeed Provider] Mosaic not found; fallback to DOM parsing {len(job_cards)} job cards...")
-            
-            raw_dom_jobs = []
-            dom_keys_to_fetch = []
-            
-            for card in job_cards:
-                if len(raw_dom_jobs) >= max_jobs:
-                    break
-                try:
-                    title_elem = card.find(['h2', 'span'], class_=re.compile(r'jobTitle')) or card.find('a', class_=re.compile(r'jcs-JobTitle'))
-                    if not title_elem:
-                        continue
-                        
-                    title = title_elem.get_text(strip=True)
-                    company_elem = card.find('span', class_=re.compile(r'companyName')) or card.find('span', {'data-testid': 'company-name'})
-                    company = company_elem.get_text(strip=True) if company_elem else "Unknown Company"
-                    
-                    try:
-                        norm_company = normalize_company_name(company)
-                        if norm_company in blacklisted_set:
-                            print(f"  -> [Blacklisted] Skipping job '{title}' at '{company}'")
-                            continue
-                    except Exception:
-                        pass
-                        
-                    location_elem = card.find('div', class_=re.compile(r'companyLocation')) or card.find('div', {'data-testid': 'text-location'})
-                    job_loc = location_elem.get_text(strip=True) if location_elem else location
-                    
-                    # Extract authoritative jobkey, avoiding /cmp/ or tracking links
-                    job_id = None
-                    for a_tag in card.find_all('a', href=True):
-                        if a_tag.get('data-jk'):
-                            job_id = a_tag['data-jk']
-                            break
-                        m_jk = re.search(r'jk=([a-zA-Z0-9]+)', a_tag['href'])
-                        if m_jk:
-                            job_id = m_jk.group(1)
-                            break
-                            
-                    if not job_id and card.get('data-jk'):
-                        job_id = card.get('data-jk')
-                        
-                    if job_id:
-                        ref_url = f"https://in.indeed.com/viewjob?jk={job_id}"
-                    else:
-                        job_id = f"indeed_{len(raw_dom_jobs)+1}"
-                        title_link = card.find('a', class_=re.compile(r'jcs-JobTitle')) or card.find('a', href=re.compile(r'/rc/clk|/viewjob'))
-                        if title_link and title_link.get('href'):
-                            h = title_link['href']
-                            ref_url = ("https://in.indeed.com" + h) if h.startswith('/') else h
-                        else:
-                            ref_url = "https://in.indeed.com"
-                            
-                    if job_id in seen_keys:
-                        continue
-                    seen_keys.add(job_id)
-                    
-                    salary_elem = card.find(class_=re.compile(r'salary-snippet|attribute_snippet'))
-                    salary_text = salary_elem.get_text(strip=True) if salary_elem else ""
-                    
-                    date_elem = card.find(class_=re.compile(r'date|myJobsState'))
-                    date_posted = date_elem.get_text(strip=True) if date_elem else datetime.utcnow().strftime('%Y-%m-%d')
-                    
-                    # Clean snippet text
-                    card_copy = BeautifulSoup(str(card), 'html.parser')
-                    for s in card_copy.find_all(['style', 'script']):
-                        s.decompose()
-                    snippet_elem = card_copy.find(class_=re.compile(r'underShelfFooter|jobCardShelfContainer|job-snippet'))
-                    snippet = snippet_elem.get_text(separator=' ', strip=True) if snippet_elem else ""
-                    
-                    raw_dom_jobs.append({
-                        "JobId": job_id,
-                        "Title": title,
-                        "Company": company,
-                        "Location": job_loc,
-                        "ContactEmail": "",
-                        "ReferenceURL": ref_url,
-                        "Salary": salary_text,
-                        "DatePosted": date_posted,
-                        "Source": "indeed",
-                        "_snippet": snippet
-                    })
-                    if not job_id.startswith("indeed_"):
-                        dom_keys_to_fetch.append(job_id)
-                except Exception:
-                    continue
-                    
-            if dom_keys_to_fetch:
-                full_descriptions = fetch_full_job_descriptions(dom_keys_to_fetch, DEFAULT_INDEED_GRAPHQL_KEY, DEFAULT_GRAPHQL_URL)
-            else:
-                full_descriptions = {}
-                
-            for j in raw_dom_jobs:
-                jk = j["JobId"]
-                full_jd = full_descriptions.get(jk, "")
-                snippet = j["_snippet"]
-                
-                if full_jd:
-                    j["Description"] = full_jd
-                else:
-                    desc_parts = [f"Position: {j['Title']} at {j['Company']}\nLocation: {j['Location']}"]
-                    if j["Salary"]:
-                        desc_parts.append(f"Compensation: {j['Salary']}")
-                    if snippet:
-                        desc_parts.append(f"Overview: {snippet}")
-                    j["Description"] = "\n\n".join(desc_parts)
-                    
-                del j["_snippet"]
-                scraped_jobs.append(j)
-                print(f"  -> [Indeed DOM] Scraped: {j['Title']} at {j['Company']} (Canonical: {j['ReferenceURL']})")
+                return normalize(company) in blacklisted_set
+            except Exception:
+                return False
 
-        print(f"[Indeed Provider] Completed scraping. Extracted {len(scraped_jobs)} validated jobs.")
+        browser_act_path = get_browser_act_path()
+        raw_jobs = []
+        seen_keys = set()
+        api_key = None
+        graphql_url = None
+        pages_fetched = 0
+
+        # Pages: start=0, 10, 20, ... until max_jobs, a page with no new job keys, or MAX_SEARCH_PAGES.
+        # Logged-out sessions hit a sign-in wall on page 2+; then the date-sorted first page is tried once,
+        # since it surfaces a partly different set of jobs.
+        queue = [with_start_offset(url, 0)]
+        next_offset = RESULTS_PER_PAGE
+        sort_fallback_used = False
+        attempts = 0
+        while queue and attempts < MAX_SEARCH_PAGES and len(raw_jobs) < max_jobs:
+            page_url = queue.pop(0)
+            attempts += 1
+            if attempts > 1:
+                time.sleep(2)
+                print(f"[Indeed Provider] Fetching results page {attempts}: {page_url}")
+            html_content = self._fetch_page(browser_act_path, page_url, allow_pause=(pages_fetched == 0))
+            if html_content is None:
+                break
+            if html_content == SIGN_IN_WALL:
+                print("[Indeed Provider] Indeed requires sign-in to show more than one page of results.")
+                if not sort_fallback_used and "sort=date" not in url:
+                    sort_fallback_used = True
+                    queue = [with_query_param(url, "sort", "date")]
+                    print("[Indeed Provider] Trying the date-sorted results page for additional jobs.")
+                continue
+            pages_fetched += 1
+
+            remaining = max_jobs - len(raw_jobs)
+            parsed = self._parse_mosaic(html_content, location, seen_keys, is_blacklisted, remaining)
+            if parsed is not None and parsed[0]:
+                page_jobs, page_key, page_graphql = parsed
+                api_key = api_key or page_key
+                graphql_url = graphql_url or page_graphql
+                print(f"[Indeed Provider] Page {attempts}: extracted {len(page_jobs)} new structured jobs from mosaic.")
+            else:
+                page_jobs = self._parse_dom(html_content, location, seen_keys, is_blacklisted, remaining, len(raw_jobs))
+                print(f"[Indeed Provider] Page {attempts}: extracted {len(page_jobs)} new jobs from DOM.")
+
+            if not page_jobs:
+                break
+            raw_jobs.extend(page_jobs)
+            if not queue and not sort_fallback_used:
+                queue.append(with_start_offset(url, next_offset))
+                next_offset += RESULTS_PER_PAGE
+
+        self.last_pages_fetched = pages_fetched
+        if not raw_jobs:
+            print(f"[Indeed Provider] Completed scraping. Extracted 0 validated jobs ({pages_fetched} page(s) fetched).")
+            return []
+
+        print(f"[Indeed Provider] Collected {len(raw_jobs)} jobs across {pages_fetched} page(s). Fetching complete descriptions...")
+        keys_to_fetch = [j["JobId"] for j in raw_jobs if not j["JobId"].startswith("indeed_")]
+        job_details = fetch_indeed_job_details(keys_to_fetch, api_key, graphql_url)
+
+        scraped_jobs = []
+        for j in raw_jobs:
+            detail = job_details.get(j["JobId"]) or {}
+            full_jd = detail.get("description", "")
+            if not j["Company"]:
+                j["Company"] = detail.get("company")
+            if detail.get("date_published"):
+                # Exact publish time (epoch ms) beats the card's relative label, which the logged-out DOM often lacks
+                j["DatePosted"] = to_iso_date(detail["date_published"])
+
+            skills = j.pop("_skills", None) or []
+            reqs = j.pop("_reqs", None) or []
+            types = j.pop("_types", None) or []
+            snippet = j.pop("_snippet", "")
+
+            parts = [full_jd] if full_jd else [f"Position: {_position_line(j)}\nLocation: {j['Location']}"]
+            meta_section = []
+            if skills:
+                meta_section.append("Skills / Technologies: " + ", ".join(skills))
+            if reqs:
+                meta_section.append("Requirements: " + ", ".join(reqs))
+            if types:
+                meta_section.append("Job Type: " + ", ".join(types))
+            if j["Salary"]:
+                meta_section.append("Compensation: " + j["Salary"])
+            if meta_section:
+                parts.append("\nKey Details:\n" + "\n".join(f"- {m}" for m in meta_section))
+            if snippet and not full_jd:
+                parts.append(f"Overview: {snippet}")
+            j["Description"] = "\n\n".join(parts)
+
+            scraped_jobs.append(j)
+            if not j["Company"]:
+                print(f"  -> [Indeed] Company name not found for {j['ReferenceURL']}; leaving it unset.")
+            print(f"  -> [Indeed] Scraped: {_position_line(j)} (Canonical: {j['ReferenceURL']})")
+
+        print(f"[Indeed Provider] Completed scraping. Extracted {len(scraped_jobs)} validated jobs ({pages_fetched} page(s) fetched).")
         return scraped_jobs

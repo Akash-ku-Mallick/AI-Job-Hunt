@@ -1,3 +1,4 @@
+import { requireAuth } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
@@ -9,6 +10,9 @@ import { DEFAULT_SEARCH_CONFIG } from '@/types/configs';
 const configFilePath = path.join(process.cwd(), '..', 'naukri_config.json');
 
 export async function GET(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   try {
     const db = await getDb();
     if (db) {
@@ -31,6 +35,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   try {
     const db = await getDb();
     if (db) {

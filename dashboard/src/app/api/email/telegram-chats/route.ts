@@ -1,15 +1,45 @@
+import { requireAuth } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
+import fs from 'fs';
+import path from 'path';
+import { ObjectId } from 'mongodb';
+import { getDb } from '@/app/lib/db';
+import { isUnchangedSecret } from '@/app/lib/secrets';
+
+async function getStoredBotToken(userId: string): Promise<string | null> {
+  const db = await getDb();
+  if (db) {
+    const user = await db.collection('users').findOne({ _id: new ObjectId(userId) }, { projection: { emailConfig: 1 } });
+    const t = user?.emailConfig?.telegram?.botToken;
+    if (typeof t === 'string' && t) return t;
+  }
+  try {
+    const file = path.join(process.cwd(), '..', 'email_config.json');
+    if (fs.existsSync(file)) {
+      const t = JSON.parse(fs.readFileSync(file, 'utf8'))?.telegram?.botToken;
+      if (typeof t === 'string' && t) return t;
+    }
+  } catch {}
+  return null;
+}
 
 export async function GET(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   try {
     const { searchParams } = new URL(request.url);
-    const token = searchParams.get('token');
+    let token = searchParams.get('token');
+
+    // The UI only ever sees a masked bot token; resolve it to the stored one server-side.
+    if (isUnchangedSecret(token)) {
+      token = await getStoredBotToken(authCheck.user!.userId);
+    }
 
     if (!token) {
       return NextResponse.json({ error: "Bot token is required" }, { status: 400 });
     }
 
-    console.log("Fetching Telegram updates for bot token:", token.substring(0, 10) + "...");
     const response = await fetch(`https://api.telegram.org/bot${token}/getUpdates`, {
       method: "GET",
       headers: { "Content-Type": "application/json" },

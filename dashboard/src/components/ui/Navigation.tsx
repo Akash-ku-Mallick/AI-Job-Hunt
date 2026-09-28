@@ -63,14 +63,13 @@ export default function Navigation() {
     setIsMobileOpen(false);
   };
 
-  const handleLogout = async () => {
-    try {
-      await logoutApi().unwrap();
-      toast.success("Logged out successfully");
-      router.push("/login");
-    } catch (e) {
-      router.push("/login");
-    }
+  const handleLogout = () => {
+    // Fire the logout request and redirect immediately - client auth state
+    // is cleared optimistically (see authApi.logout), and the redirect
+    // shouldn't wait on the server's cookie/session-revocation round trip.
+    logoutApi();
+    toast.success("Logged out successfully");
+    router.push("/login");
   };
 
   const navItems = [
