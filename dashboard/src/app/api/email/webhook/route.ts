@@ -3,8 +3,27 @@ import { spawn } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import { getDb } from '@/app/lib/db';
+import { timingSafeEqual } from 'crypto';
+
+/**
+ * Public endpoint for Gmail Pub/Sub push. When GMAIL_WEBHOOK_TOKEN is set, the push
+ * subscription URL must carry it as ?token=... (or the x-webhook-token header).
+ */
+function webhookTokenValid(request: Request): boolean {
+  const expected = process.env.GMAIL_WEBHOOK_TOKEN;
+  if (!expected) return true;
+  const provided =
+    new URL(request.url).searchParams.get('token') || request.headers.get('x-webhook-token') || '';
+  const a = Buffer.from(expected);
+  const b = Buffer.from(provided);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 export async function POST(request: Request) {
+  if (!webhookTokenValid(request)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
   try {
     const body = await request.json();
     console.log("Received Gmail Pub/Sub webhook payload:", JSON.stringify(body));

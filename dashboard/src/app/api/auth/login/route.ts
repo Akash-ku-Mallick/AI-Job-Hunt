@@ -5,11 +5,17 @@ import { IUser, sanitizeUser } from '@/app/lib/models';
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const { email, password } = body;
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid email or password format' }, { status: 400 });
+    }
+    const email = body?.email;
+    const password = body?.password;
 
-    if (!email || !password) {
-      return NextResponse.json({ error: 'Email and password are required.' }, { status: 400 });
+    if (typeof email !== 'string' || !email.trim() || typeof password !== 'string' || !password) {
+      return NextResponse.json({ error: 'Invalid email or password format' }, { status: 400 });
     }
 
     const db = await getDb();
@@ -68,7 +74,7 @@ export async function POST(request: Request) {
   } catch (error: any) {
     console.error('Login Error:', error);
     return NextResponse.json(
-      { error: error.message || 'An unexpected error occurred during authentication.' },
+      { error: 'An unexpected error occurred during authentication.' },
       { status: 500 }
     );
   }

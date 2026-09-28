@@ -65,6 +65,15 @@ import { useGetEmailConfigQuery, useSendOutreachEmailMutation } from "@/lib/stor
 import { useDeleteJobMutation } from "@/lib/store/api/jobsApi";
 import { useBlacklistJobCompanyMutation, useManualAddContactMutation } from "@/lib/store/api/outreachApi";
 
+// Treat literal "None"/"null"/"undefined" strings (sometimes stringified by
+// the Python scraper) the same as a genuinely missing value.
+const EMPTY_STRING_VALUES = new Set(["none", "null", "undefined", "n/a", ""]);
+function isEmptyDisplayValue(value: unknown): boolean {
+  if (value === null || value === undefined) return true;
+  if (typeof value !== "string") return false;
+  return EMPTY_STRING_VALUES.has(value.trim().toLowerCase());
+}
+
 export default function HRPipelinePage() {
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
@@ -789,7 +798,7 @@ Email: akashkumarmallick.webdev@gmail.com`;
                       {c.firstName} {c.lastName}
                     </TableCell>
                     <TableCell>
-                      {c.company_name ? (
+                      {!isEmptyDisplayValue(c.company_name) ? (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-950/80 text-indigo-300 border border-indigo-800/80 text-xs font-semibold">
                           <Building2 size={12} />
                           {c.company_name}
@@ -799,18 +808,18 @@ Email: akashkumarmallick.webdev@gmail.com`;
                       )}
                     </TableCell>
                     <TableCell>
-                      {c.company_website ? (
+                      {!isEmptyDisplayValue(c.company_website) ? (
                         <a
-                          href={c.company_website.startsWith("http") ? c.company_website : `https://${c.company_website}`}
+                          href={c.company_website!.startsWith("http") ? c.company_website! : `https://${c.company_website}`}
                           target="_blank"
                           rel="noreferrer"
                           className="text-indigo-400 hover:underline inline-flex items-center gap-1 text-xs font-mono"
                         >
-                          {c.company_website.replace(/^https?:\/\//, '')}
+                          {c.company_website!.replace(/^https?:\/\//, '')}
                           <ExternalLink size={12} />
                         </a>
                       ) : (
-                        <span className="text-slate-500 italic">None</span>
+                        <span className="text-slate-500 italic">Not set</span>
                       )}
                     </TableCell>
                     <TableCell>
@@ -925,8 +934,8 @@ Email: akashkumarmallick.webdev@gmail.com`;
                         </span>
                       )}
                     </TableCell>
-                    <TableCell className="max-w-xs truncate text-slate-300 text-xs" title={c.job_title || c.occupation}>
-                      {c.job_title || c.occupation || "N/A"}
+                    <TableCell className="max-w-xs truncate text-slate-300 text-xs" title={!isEmptyDisplayValue(c.job_title) ? c.job_title : (!isEmptyDisplayValue(c.occupation) ? c.occupation : undefined)}>
+                      {!isEmptyDisplayValue(c.job_title) ? c.job_title : (!isEmptyDisplayValue(c.occupation) ? c.occupation : "N/A")}
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-2">

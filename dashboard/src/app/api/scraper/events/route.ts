@@ -1,3 +1,4 @@
+import { requireAuth } from '@/app/lib/auth';
 import { NextRequest } from 'next/server';
 import fs from 'fs';
 import path from 'path';
@@ -38,6 +39,9 @@ function getScraperData() {
 }
 
 export async function GET(req: NextRequest) {
+  const authCheck = await requireAuth(req);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream({

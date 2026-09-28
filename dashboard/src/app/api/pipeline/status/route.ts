@@ -1,3 +1,4 @@
+import { requireAuth } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
@@ -6,7 +7,10 @@ const projectRoot = path.join(process.cwd(), '..');
 const logFile = path.join(projectRoot, '.pipeline.log');
 const statusFile = path.join(projectRoot, '.pipeline_status.json');
 
-export async function GET() {
+export async function GET(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   try {
     let status = 'Idle';
     let logs = '';

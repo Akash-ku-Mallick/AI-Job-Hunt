@@ -7,6 +7,7 @@ import urllib.parse
 from datetime import datetime
 from bs4 import BeautifulSoup
 from .base import BaseScraperProvider
+from .dates import to_iso_date
 
 # Standard Location Mapping for Hirist
 LOCATION_ID_MAP = {
@@ -249,8 +250,9 @@ class HiristProvider(BaseScraperProvider):
                             "Location": location,
                             "ReferenceURL": ref_url,
                             "Description": desc_text or f"Job listing for {title} at {company}. Skills required: {', '.join(tags)}",
-                            "DatePosted": date_posted_str,
-                            "Source": "Hirist",
+                            "DatePosted": to_iso_date(created_ms) if created_ms else to_iso_date(date_posted_str),
+                            "DatePostedRaw": date_posted_str,
+                            "Source": "hirist",
                             "Salary": "Disclosed upon application" if raw.get('hideSal') else f"{raw.get('minSal', '')}-{raw.get('maxSal', '')}",
                             "Experience": exp_str,
                             "Skills": tags,

@@ -1,4 +1,16 @@
 import { NextResponse } from 'next/server';
+import { randomBytes, timingSafeEqual } from 'crypto';
+import { requireAuth, parseCookies } from '@/app/lib/auth';
+import { maskSecrets, isUnchangedSecret } from '@/app/lib/secrets';
+
+const OAUTH_STATE_COOKIE = 'gmail_oauth_state';
+
+function stateMatches(expected: string | undefined, actual: string | null): boolean {
+  if (!expected || !actual) return false;
+  const a = Buffer.from(expected);
+  const b = Buffer.from(actual);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 import fs from 'fs';
 import path from 'path';
 
@@ -29,6 +41,14 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const code = searchParams.get('code');
   const error = searchParams.get('error');
+  const state = searchParams.get('state');
+
+  // Part 1 (starting the flow) requires a logged-in user. Only Google's redirect back
+  // (?code= / ?error=) may arrive without auth, and it must carry the state we issued.
+  if (!code && !error) {
+    const authCheck = await requireAuth(request);
+    if (authCheck.errorResponse) return authCheck.errorResponse;
+  }
 
   const config = loadConfig();
   const oauth = config.oauth2 || {};
@@ -42,11 +62,17 @@ export async function GET(request: Request) {
 
   if (error) {
     console.error("OAuth error returned from Google:", error);
-    return NextResponse.redirect(`${origin}/profile?oauth_error=${encodeURIComponent(error)}`);
+    const res = NextResponse.redirect(`${origin}/profile?oauth_error=${encodeURIComponent(error)}`);
+    res.cookies.set(OAUTH_STATE_COOKIE, '', { path: '/api/email/oauth', maxAge: 0 });
+    return res;
   }
 
   // Part 2: OAuth Callback Handling (Exchange code for tokens)
   if (code) {
+    const expectedState = parseCookies(request.headers.get('cookie'))[OAUTH_STATE_COOKIE];
+    if (!stateMatches(expectedState, state)) {
+      return NextResponse.redirect(`${origin}/profile?oauth_error=${encodeURIComponent("Invalid OAuth state. Please start the Gmail connection again.")}`);
+    }
     if (!clientId || !clientSecret) {
       return NextResponse.json({ error: "Client ID or Client Secret missing in configuration." }, { status: 400 });
     }
@@ -81,10 +107,12 @@ export async function GET(request: Request) {
       
       saveConfig(config);
       
-      return NextResponse.redirect(`${origin}/profile?oauth_success=true`);
+      const okRes = NextResponse.redirect(`${origin}/profile?oauth_success=true`);
+      okRes.cookies.set(OAUTH_STATE_COOKIE, '', { path: '/api/email/oauth', maxAge: 0 });
+      return okRes;
     } catch (err: any) {
       console.error("Error exchanging OAuth code:", err);
-      return NextResponse.redirect(`${origin}/profile?oauth_error=${encodeURIComponent(err.message || "Failed to exchange authorization code")}`);
+      return NextResponse.redirect(`${origin}/profile?oauth_error=${encodeURIComponent("Failed to exchange authorization code")}`);
     }
   }
 
@@ -98,6 +126,7 @@ export async function GET(request: Request) {
     "https://www.googleapis.com/auth/gmail.modify"
   ];
 
+  const oauthState = randomBytes(24).toString('hex');
   const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?` + new URLSearchParams({
     response_type: "code",
     client_id: clientId,
@@ -105,13 +134,25 @@ export async function GET(request: Request) {
     scope: scopes.join(" "),
     access_type: "offline",
     prompt: "consent", // Force consent screen to ensure refresh token is returned
+    state: oauthState,
   }).toString();
 
-  return NextResponse.redirect(authUrl);
+  const redirectRes = NextResponse.redirect(authUrl);
+  redirectRes.cookies.set(OAUTH_STATE_COOKIE, oauthState, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: 600,
+    path: '/api/email/oauth',
+  });
+  return redirectRes;
 }
 
 // POST endpoint to configure credentials
 export async function POST(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   try {
     const body = await request.json();
     const { clientId, clientSecret, authMode, telegramBotToken, telegramChatId } = body;
@@ -122,27 +163,31 @@ export async function POST(request: Request) {
       config.authMode = authMode;
     }
     
-    if (clientId !== undefined || clientSecret !== undefined) {
+    // Masked/blank secrets echoed back by the UI mean "keep the stored value".
+    const newClientSecret = isUnchangedSecret(clientSecret) ? undefined : clientSecret;
+    const newBotToken = isUnchangedSecret(telegramBotToken) ? undefined : telegramBotToken;
+
+    if (clientId !== undefined || newClientSecret !== undefined) {
       config.oauth2 = {
         ...(config.oauth2 || {}),
         ...(clientId !== undefined ? { clientId } : {}),
-        ...(clientSecret !== undefined ? { clientSecret } : {}),
+        ...(newClientSecret !== undefined ? { clientSecret: newClientSecret } : {}),
       };
     }
     
-    if (telegramBotToken !== undefined || telegramChatId !== undefined) {
+    if (newBotToken !== undefined || telegramChatId !== undefined) {
       config.telegram = {
         ...(config.telegram || {}),
-        ...(telegramBotToken !== undefined ? { botToken: telegramBotToken } : {}),
+        ...(newBotToken !== undefined ? { botToken: newBotToken } : {}),
         ...(telegramChatId !== undefined ? { chatId: telegramChatId } : {}),
       };
     }
     
     saveConfig(config);
     
-    return NextResponse.json({ success: true, config });
+    return NextResponse.json({ success: true, config: maskSecrets(config) });
   } catch (err: any) {
     console.error("Error updating config:", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: "Failed to update OAuth configuration" }, { status: 500 });
   }
 }

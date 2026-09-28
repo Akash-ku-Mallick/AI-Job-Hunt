@@ -76,10 +76,15 @@ export const authApi = baseApi.injectEndpoints({
         method: 'POST',
       }),
       async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        // Clear client auth state optimistically instead of waiting on the
+        // server round trip - the redirect to /login shouldn't be gated on
+        // the (session-revocation) DB writes the logout route performs.
+        dispatch(logout());
         try {
           await queryFulfilled;
-        } finally {
-          dispatch(logout());
+        } catch {
+          // Best-effort: cookies/session are still cleared server-side even
+          // if this response is slow or fails; client state is already reset.
         }
       },
       invalidatesTags: ['User'],

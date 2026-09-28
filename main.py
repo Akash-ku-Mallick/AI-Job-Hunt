@@ -270,11 +270,13 @@ def update_frontend_jobs_status(jobs_path, ref_url, status, score=None, error=No
 
 def process_single_job(job, i, total, cv_text, profile_config, llm_model, custom_instructions, min_score, email_config, auto_apply, jobs_path, force_rerun=False):
     """Worker function to process a single job with status tracking and error handling."""
-    if os.path.exists(".pipeline_pause"):
+    from scraper_engine.utils import PAUSE_FILE, wait_for_resume
+    if os.path.exists(PAUSE_FILE):
         print("    -> Pipeline paused. Waiting for resume signal...", flush=True)
-        while os.path.exists(".pipeline_pause"):
-            time.sleep(2)
-        print("    -> Pipeline resumed.", flush=True)
+        if wait_for_resume(label="Pipeline"):
+            print("    -> Pipeline resumed.", flush=True)
+        else:
+            print("    -> Pause timed out (PIPELINE_PAUSE_MAX_SECONDS); continuing.", flush=True)
         
     title = job.get("Title", "Unknown Title")
     company = job.get("Company", "Unknown Company")

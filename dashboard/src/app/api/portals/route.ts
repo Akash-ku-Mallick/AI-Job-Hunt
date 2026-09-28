@@ -1,7 +1,11 @@
+import { requireAuth } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
 import { getDb } from '@/app/lib/db';
 
 export async function GET(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   try {
     const db = await getDb();
     if (!db) {
@@ -124,6 +128,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   try {
     const db = await getDb();
     if (!db) {

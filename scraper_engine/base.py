@@ -17,7 +17,7 @@ class BaseScraperProvider(abc.ABC):
         {
             "JobId": str,
             "Title": str,
-            "Company": str,
+            "Company": str | None (None when the employer is unknown; never ""),
             "Location": str,
             "ReferenceURL": str,
             "Description": str,

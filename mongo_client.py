@@ -173,7 +173,11 @@ def get_user_search_config(user_id=None, db=None) -> dict:
 def normalize_company_name(name):
     if not name:
         return ""
-    clean = re.sub(r'[\(\)\,\.\-\_]', ' ', str(name))
+    # Drop parenthetical qualifiers such as "(A Unit of Shivaay)" before normalizing
+    clean = re.sub(r'\([^)]*\)?', ' ', str(name))
+    if not clean.strip():
+        clean = str(name)
+    clean = re.sub(r'[\(\)\,\.\-\_]', ' ', clean)
     clean = re.sub(r'\b(pvt|ltd|limited|inc|llc|corp|corporation|private|group|services|solutions|technologies|technology|india|foundation|international)\b', '', clean, flags=re.IGNORECASE)
     clean = ' '.join(clean.split()).lower()
     return clean
@@ -215,71 +219,100 @@ def check_job_exists(title, company, date_posted=None, ref_url=None, db=None):
 def upsert_scraped_job(job_data: dict, user_id=None, db=None) -> tuple:
     """
     Safely inserts or updates a scraped job in MongoDB with deduplication.
+
+    A re-scrape of a job that already exists only refreshes the scrape fields (title, company, location,
+    description, salary, dates, source, URL). Workflow state (Status, autoApplied, outreach/contact fields)
+    is never reset; Score/reasoning are refreshed only while the job is still "Filtered".
+    Keys starting with "_" (e.g. the scraper's "_target" settings) are never stored.
     Returns (is_new: bool, job_doc: dict)
     """
     if db is None:
         db = get_db()
     if db is None:
         return False, job_data
-        
+
     if user_id is None:
         user_id = get_primary_user_id(db)
-        
+
+    job_data = {k: v for k, v in job_data.items() if not str(k).startswith("_")}
     jobs_coll = db["jobs"]
-    title = job_data.get("Title", "").strip()
-    company = job_data.get("Company", "Unknown").strip()
-    norm_company = normalize_company_name(company)
-    ref_url = job_data.get("ReferenceURL") or job_data.get("url") or f"{company}_{title}"
+    title = (job_data.get("Title") or "").strip()
+    # An unknown company stays unset (never "") so callers can tell it is missing
+    company = (job_data.get("Company") or "").strip() or None
+    norm_company = normalize_company_name(company) if company else None
+    ref_url = job_data.get("ReferenceURL") or job_data.get("url") or f"{company or 'unknown'}_{title}"
     date_posted = job_data.get("DatePosted") or job_data.get("date_posted") or datetime.utcnow().strftime('%Y-%m-%d')
-    
-    doc = {
+    now = datetime.utcnow()
+
+    # Fields a scrape owns: refreshed on every upsert
+    scrape_fields = {
         "Title": title,
-        "Company": company,
-        "normalized_company": norm_company,
         "Location": job_data.get("Location", ""),
-        "ContactEmail": job_data.get("ContactEmail", ""),
-        "ReferenceURL": ref_url,
         "Description": job_data.get("Description", ""),
-        "Score": job_data.get("Score", 0),
-        "Status": job_data.get("Status", "Filtered"),
+        "Salary": job_data.get("Salary", ""),
         "Source": job_data.get("Source", "linkedin"),
+        "ReferenceURL": ref_url,
         "DatePosted": date_posted,
         "date_posted": date_posted,
-        "reasoning": job_data.get("reasoning", ""),
-        "autoApplied": job_data.get("autoApplied", False),
-        "updated_at": datetime.utcnow()
+        "updated_at": now,
     }
-    if user_id:
-        doc["userId"] = user_id
-        
+    if job_data.get("DatePostedRaw"):
+        scrape_fields["DatePostedRaw"] = job_data["DatePostedRaw"]
+    if company:
+        # Left out when unknown so an update never erases a company learned earlier
+        scrape_fields["Company"] = company
+        scrape_fields["normalized_company"] = norm_company
+    score_fields = {"Score": job_data.get("Score", 0), "reasoning": job_data.get("reasoning", "")}
+
     # Check if existing (dedupe within the same user only; another user's copy is a separate record)
-    existing_query = {
-        "$or": [
-            {"ReferenceURL": ref_url},
-            {"$and": [
-                {"Title": {"$regex": f"^{re.escape(title)}$", "$options": "i"}},
-                {"$or": [
-                    {"Company": {"$regex": f"^{re.escape(company)}$", "$options": "i"}},
-                    {"normalized_company": norm_company}
-                ]},
-                {"$or": [{"DatePosted": date_posted}, {"date_posted": date_posted}]}
-            ]}
-        ]
-    }
+    match_clauses = [{"ReferenceURL": ref_url}]
+    if company:
+        match_clauses.append({"$and": [
+            {"Title": {"$regex": f"^{re.escape(title)}$", "$options": "i"}},
+            {"$or": [
+                {"Company": {"$regex": f"^{re.escape(company)}$", "$options": "i"}},
+                {"normalized_company": norm_company}
+            ]},
+            {"$or": [{"DatePosted": date_posted}, {"date_posted": date_posted}]}
+        ]})
+    existing_query = {"$or": match_clauses}
     if user_id:
         existing_query["userId"] = user_id
     existing = jobs_coll.find_one(existing_query)
-    
+
     if existing:
-        # Update existing record
-        jobs_coll.update_one({"_id": existing["_id"]}, {"$set": doc})
-        doc["_id"] = existing["_id"]
+        set_fields = dict(scrape_fields)
+        if (existing.get("Status") or "Filtered") == "Filtered":
+            set_fields.update(score_fields)
+        if job_data.get("ContactEmail") and not existing.get("ContactEmail"):
+            set_fields["ContactEmail"] = job_data["ContactEmail"]
+        jobs_coll.update_one({"_id": existing["_id"]}, {"$set": set_fields})
+        doc = dict(existing)
+        doc.update(set_fields)
         return False, doc
-    else:
-        doc["created_at"] = datetime.utcnow()
-        res = jobs_coll.insert_one(doc)
-        doc["_id"] = res.inserted_id
+
+    set_fields = dict(scrape_fields)
+    set_fields.update(score_fields)
+    on_insert = {
+        "Status": job_data.get("Status", "Filtered"),
+        "autoApplied": job_data.get("autoApplied", False),
+        "ContactEmail": job_data.get("ContactEmail", ""),
+        "created_at": now,
+    }
+    upsert_filter = {"ReferenceURL": ref_url}
+    if user_id:
+        upsert_filter["userId"] = user_id
+        on_insert["userId"] = user_id
+    res = jobs_coll.update_one(upsert_filter, {"$set": set_fields, "$setOnInsert": on_insert}, upsert=True)
+    doc = dict(set_fields)
+    doc.update(on_insert)
+    if getattr(res, "upserted_id", None) is not None:
+        doc["_id"] = res.upserted_id
         return True, doc
+    # A concurrent writer created it between find_one and update_one
+    existing = jobs_coll.find_one(upsert_filter) or {}
+    doc["_id"] = existing.get("_id")
+    return False, doc
 
 def sync_jobs_from_json(json_file_path="frontend_jobs.json", user_id=None):
     """Syncs frontend_jobs.json into MongoDB jobs collection."""

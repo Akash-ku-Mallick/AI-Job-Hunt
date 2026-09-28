@@ -5,10 +5,29 @@ import { IUser, sanitizeUser } from '@/app/lib/models';
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const { email, password, name, phone, location, linkedin, github } = body;
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid email or password format' }, { status: 400 });
+    }
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid email or password format' }, { status: 400 });
+    }
+    const { email, password } = body;
+    // Optional profile fields: ignore anything that is not a string.
+    const str = (v: unknown) => (typeof v === 'string' ? v : '');
+    const name = str(body.name);
+    const phone = str(body.phone);
+    const location = str(body.location);
+    const linkedin = str(body.linkedin);
+    const github = str(body.github);
 
-    if (!email || !email.includes('@')) {
+    if (typeof email !== 'string' || !email.trim() || typeof password !== 'string' || !password) {
+      return NextResponse.json({ error: 'Invalid email or password format' }, { status: 400 });
+    }
+
+    if (!email.includes('@')) {
       return NextResponse.json({ error: 'A valid email address is required.' }, { status: 400 });
     }
 
@@ -76,7 +95,7 @@ export async function POST(request: Request) {
   } catch (error: any) {
     console.error('Registration Error:', error);
     return NextResponse.json(
-      { error: error.message || 'An unexpected error occurred during registration.' },
+      { error: 'An unexpected error occurred during registration.' },
       { status: 500 }
     );
   }

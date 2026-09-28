@@ -8,6 +8,7 @@ import urllib.parse
 from datetime import datetime, timedelta
 from bs4 import BeautifulSoup
 from .base import BaseScraperProvider
+from .dates import to_iso_date
 
 def get_browser_act_path():
     env_path = os.environ.get("BROWSER_ACT_PATH")
@@ -36,23 +37,7 @@ def parse_posted_date(text: str) -> str:
     Converts Naukri's relative posted labels ("Just now", "Today", "2 days ago",
     "3+ weeks ago", "30+ days ago") into a YYYY-MM-DD date string.
     """
-    now = datetime.now()
-    t = (text or "").strip().lower()
-    m = re.search(r'(\d+)', t)
-    n = int(m.group(1)) if m else 1
-    if not t or "just now" in t or "today" in t or "few hours" in t or "hour" in t or "minute" in t:
-        delta = 0
-    elif "yesterday" in t:
-        delta = 1
-    elif "day" in t:
-        delta = n
-    elif "week" in t:
-        delta = n * 7
-    elif "month" in t:
-        delta = n * 30
-    else:
-        return now.strftime('%Y-%m-%d')
-    return (now - timedelta(days=delta)).strftime('%Y-%m-%d')
+    return to_iso_date(text)
 
 class NaukriProvider(BaseScraperProvider):
     provider_id = "naukri"
@@ -331,7 +316,7 @@ class NaukriProvider(BaseScraperProvider):
                     "ReferenceURL": clean_ref or page_url,
                     "Description": "\n\n".join(full_desc_parts),
                     "DatePosted": date_posted,
-                    "Source": "Naukri",
+                    "Source": "naukri",
                     "Salary": salary_text,
                     "Experience": exp_text,
                     "Skills": skills,

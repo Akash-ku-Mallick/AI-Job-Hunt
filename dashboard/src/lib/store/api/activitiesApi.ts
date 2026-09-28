@@ -17,6 +17,7 @@ export interface ActivitiesResponse {
   activities: ActivityItem[];
   activitiesByDate: Record<string, ActivityItem[]>;
   total: number;
+  jobsScrapedFallbackCount?: number;
 }
 
 export const activitiesApi = baseApi.injectEndpoints({

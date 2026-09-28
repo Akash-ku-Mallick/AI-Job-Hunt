@@ -358,7 +358,7 @@ export default function PipelineRunner() {
           </div>
 
           {/* Sources Checkboxes */}
-          <div className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-xs transition-colors ${!hasSelectedSources
+          <div className={`flex flex-wrap items-center gap-2 px-3.5 py-1.5 rounded-2xl sm:rounded-full border text-xs transition-colors max-w-full ${!hasSelectedSources
               ? "bg-slate-950 border-amber-500/50 shadow-sm shadow-amber-500/10"
               : "bg-slate-950 border-slate-800"
             }`}>

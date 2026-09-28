@@ -54,15 +54,24 @@ export default function ConfigDiagnosticsModal() {
   const fetchHealth = async (manual = false) => {
     setIsLoading(true);
     try {
-      const res = await fetch('/api/system/health');
+      const res = await fetch(manual ? '/api/system/health?refresh=1' : '/api/system/health');
       if (res.ok) {
         const json: HealthResponse = await res.json();
         setData(json);
 
-        // Auto-open on initial load if any failure occurs or on first visit
+        // Auto-open only when a REQUIRED check has failed, and only once per
+        // browser session (sessionStorage remembers a prior dismissal).
         if (!manual && !hasAutoOpened) {
-          const hasFailures = json.checks.some((c) => c.status === 'FAIL');
-          if (hasFailures || !healthCheckDismissed) {
+          const hasRequiredFailures = json.checks.some(
+            (c) => c.status === 'FAIL' && c.required
+          );
+          let dismissedThisSession = false;
+          try {
+            dismissedThisSession = window.sessionStorage.getItem('configDiagnosticsDismissed') === '1';
+          } catch {
+            // sessionStorage unavailable (private mode, etc.) - fall back to not dismissed
+          }
+          if (hasRequiredFailures && !dismissedThisSession && !healthCheckDismissed) {
             setIsOpen(true);
             setHasAutoOpened(true);
           }
@@ -95,6 +104,11 @@ export default function ConfigDiagnosticsModal() {
   const handleClose = () => {
     setIsOpen(false);
     dispatch(dismissHealthCheck());
+    try {
+      window.sessionStorage.setItem('configDiagnosticsDismissed', '1');
+    } catch {
+      // ignore - sessionStorage unavailable
+    }
   };
 
   const getCategoryIcon = (category: string) => {

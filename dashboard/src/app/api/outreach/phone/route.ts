@@ -1,3 +1,4 @@
+import { requireAuth } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
 import path from 'path';
 import fs from 'fs';
@@ -12,6 +13,9 @@ interface PhoneOutreachRequestBody {
 }
 
 export async function POST(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   try {
     const body = await request.json();
     const {

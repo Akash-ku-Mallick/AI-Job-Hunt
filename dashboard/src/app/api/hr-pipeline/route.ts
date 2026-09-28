@@ -1,3 +1,4 @@
+import { requireAuth } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
 import { exec } from 'child_process';
 import path from 'path';
@@ -5,6 +6,9 @@ import fs from 'fs';
 import { getDb } from '@/app/lib/db';
 
 export async function POST(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   try {
     const formData = await request.formData();
     const file = formData.get('file') as File | null;

@@ -1,11 +1,14 @@
 import { NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import { getDb } from '@/app/lib/db';
-import { getAuthUser } from '@/app/lib/auth';
+import { getAuthUser, requireAuth } from '@/app/lib/auth';
 
 const BOUNCE_THRESHOLD_FOR_REVIEW = 2;
 
 export async function POST(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   try {
     const authUser = await getAuthUser(request);
     const { contactId, email, status, comment } = await request.json();

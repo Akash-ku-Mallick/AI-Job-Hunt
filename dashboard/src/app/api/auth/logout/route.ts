@@ -1,5 +1,13 @@
 import { NextResponse } from 'next/server';
-import { revokeRefreshToken, clearAuthCookies, parseCookies } from '@/app/lib/auth';
+import {
+  revokeRefreshToken,
+  revokeSession,
+  getSidForRefreshToken,
+  getAccessTokenFromRequest,
+  verifyAccessToken,
+  clearAuthCookies,
+  parseCookies
+} from '@/app/lib/auth';
 
 export async function POST(request: Request) {
   try {
@@ -7,20 +15,33 @@ export async function POST(request: Request) {
 
     try {
       const body = await request.json();
-      if (body && body.refreshToken) {
+      if (body && typeof body.refreshToken === 'string' && body.refreshToken) {
         refreshToken = body.refreshToken;
       }
     } catch (e) {}
 
     if (!refreshToken) {
-      const cookieHeader = request.headers.get('cookie');
-      const cookies = parseCookies(cookieHeader);
+      const cookies = parseCookies(request.headers.get('cookie'));
       refreshToken = cookies['refresh_token'] || cookies['refreshToken'] || null;
     }
 
-    if (refreshToken) {
-      await revokeRefreshToken(refreshToken);
+    // Collect the session ids to end: from the access token (even if expired) and the refresh token.
+    const sids = new Set<string>();
+    const accessToken = getAccessTokenFromRequest(request);
+    if (accessToken) {
+      const payload = verifyAccessToken(accessToken, { ignoreExpiration: true });
+      if (payload?.sid) sids.add(payload.sid);
     }
+    if (refreshToken) {
+      // These two don't depend on each other's result - run concurrently
+      // instead of sequentially awaiting each DB round trip.
+      const [sid] = await Promise.all([
+        getSidForRefreshToken(refreshToken),
+        revokeRefreshToken(refreshToken) // Covers legacy tokens without a sid.
+      ]);
+      if (sid) sids.add(sid);
+    }
+    await Promise.all(Array.from(sids).map((sid) => revokeSession(sid)));
 
     const response = NextResponse.json({
       success: true,

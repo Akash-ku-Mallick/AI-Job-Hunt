@@ -1,7 +1,14 @@
+import { requireAuth } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
 import { getDb } from '@/app/lib/db';
 import fs from 'fs';
 import path from 'path';
+
+// Throttle the frontend_jobs.json -> MongoDB sync so it runs at most once per
+// 10 minutes instead of on every single GET (which was serializing dozens of
+// blocking upserts into every page load / poll of this route).
+const JOBS_SYNC_THROTTLE_MS = 10 * 60 * 1000;
+let lastJobsSyncAt = 0;
 
 function normalizeCompany(name: string): string {
   if (!name) return '';
@@ -11,6 +18,9 @@ function normalizeCompany(name: string): string {
 }
 
 export async function GET(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   try {
     const db = await getDb();
     const authUser = await (await import('@/app/lib/auth')).getAuthUser(request);
@@ -31,10 +41,17 @@ export async function GET(request: Request) {
     let rawContacts: any[] = [];
     let userInteractionsMap: Record<string, any> = {};
 
+    // The Relations UI only reads Title/Company/Location/ReferenceURL/_id (and
+    // normalized_company for server-side matching) - exclude large fields like
+    // Description that aren't used here to shrink the payload (was 667-905 KB).
+    const jobsProjection = {
+      Description: 0
+    };
+
     if (db) {
       // 1. Shared HR pool: Search across all contacts globally
       rawContacts = await db.collection('hr_contacts').find({}).toArray();
-      mongoJobs = await db.collection('jobs').find(userFilter).toArray();
+      mongoJobs = await db.collection('jobs').find(userFilter, { projection: jobsProjection }).toArray();
 
       // Load user interactions if authenticated
       if (authUser) {
@@ -47,8 +64,12 @@ export async function GET(request: Request) {
         }
       }
 
-      // If fileJobs exist, sync them to MongoDB
-      if (fileJobs.length > 0) {
+      // Sync frontend_jobs.json -> MongoDB, but throttled: this used to run
+      // (and block) on every single GET of this route, serializing an
+      // upsert per scraped job on every page load/poll.
+      const now = Date.now();
+      if (fileJobs.length > 0 && now - lastJobsSyncAt > JOBS_SYNC_THROTTLE_MS) {
+        lastJobsSyncAt = now;
         const jobsColl = db.collection('jobs');
         for (const j of fileJobs) {
           const company = j.Company || j.company || 'Unknown';
@@ -74,7 +95,7 @@ export async function GET(request: Request) {
             );
           }
         }
-        mongoJobs = await db.collection('jobs').find(userFilter).toArray();
+        mongoJobs = await db.collection('jobs').find(userFilter, { projection: jobsProjection }).toArray();
       }
     }
 

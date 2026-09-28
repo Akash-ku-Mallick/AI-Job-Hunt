@@ -1,3 +1,4 @@
+import { requireAuth } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
 import { spawn } from 'child_process';
 import { execSync } from 'child_process';
@@ -7,7 +8,10 @@ import fs from 'fs';
 const logFilePath = path.join(process.cwd(), '..', '.scraper.log');
 const pidFilePath = path.join(process.cwd(), '..', '.scraper.pid');
 
-export async function POST() {
+export async function POST(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   if (fs.existsSync(pidFilePath)) {
     return NextResponse.json({ error: "Scraper is already running" }, { status: 400 });
   }
@@ -54,7 +58,10 @@ export async function POST() {
   return NextResponse.json({ success: true, message: "Scraper started" });
 }
 
-export async function DELETE() {
+export async function DELETE(request: Request) {
+  const authCheck = await requireAuth(request);
+  if (authCheck.errorResponse) return authCheck.errorResponse;
+
   if (fs.existsSync(pidFilePath)) {
     try {
       const pid = fs.readFileSync(pidFilePath, 'utf-8').trim();
