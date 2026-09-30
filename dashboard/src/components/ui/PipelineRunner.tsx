@@ -19,6 +19,7 @@ import {
   Check
 } from "lucide-react";
 import toast from "react-hot-toast";
+import AuthRequiredBanner from "@/components/ui/AuthRequiredBanner";
 import {
   useGetPipelineStatusQuery,
   useStartPipelineMutation,
@@ -310,6 +311,8 @@ export default function PipelineRunner() {
 
   return (
     <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl flex flex-col w-full space-y-5">
+      <AuthRequiredBanner providers={pipelineData?.authRequired} message={pipelineData?.authMessage} />
+
       {/* Header & Controls Bar */}
       <div className="flex justify-between items-center flex-wrap gap-4 border-b border-slate-800 pb-5">
         <div className="flex items-center gap-3">

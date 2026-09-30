@@ -27,6 +27,26 @@ export async function POST(request: Request) {
       }
     }
 
+    // Never run alongside an automation-worker run or an MCP scrape (scrape_jobs) that is still alive
+    const isAlive = (pid: unknown) => {
+      const n = Number(pid);
+      if (!Number.isInteger(n) || n <= 0) return false;
+      try { process.kill(n, 0); return true; } catch { return false; }
+    };
+    const readText = (file: string) => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
+    const lockPid = readText(path.join(projectRoot, '.automation_run.lock')).trim();
+    if (lockPid && isAlive(lockPid)) {
+      return NextResponse.json({ error: "The automation worker is running a scrape. Try again when it finishes." }, { status: 409 });
+    }
+    try {
+      const mcp = JSON.parse(readText(path.join(projectRoot, '.mcp_scrape.json')) || '{}');
+      if (mcp.status === 'running' && isAlive(mcp.pid)) {
+        return NextResponse.json({ error: `A scrape started from MCP (run ${mcp.runId}) is still running. Wait for it or stop it with stop_scrape.` }, { status: 409 });
+      }
+    } catch {
+      // unreadable marker: ignore
+    }
+
     // Read autoApply, clearData, and sources from request body
     let autoApply = false;
     let clearData = false;

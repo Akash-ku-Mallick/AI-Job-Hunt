@@ -94,7 +94,10 @@ export const baseApi = createApi({
     'EmailConfig',
     'JdHistory',
     'Offers',
-    'ReferralHistory'
+    'ReferralHistory',
+    'AutomationStatus',
+    'AutomationSettings',
+    'AutomationQueue'
   ],
   endpoints: () => ({}),
 });

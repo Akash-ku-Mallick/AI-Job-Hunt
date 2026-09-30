@@ -10,6 +10,8 @@ Antigravity v2, Claude Code / Desktop, Cursor, and Codex:
 6. log_outreach: Record outreach already sent elsewhere, update job status, protect against duplicates
 7. check_inbox_replies: List recruiter replies already classified by email_watcher.py
 8. get_profile_summary: Return candidate profile config and resume summary
+9. scrape_jobs / scrape_status / stop_scrape: Run the scraper pipeline in the background and follow it
+10. get_search_config / update_search_config: Read and edit per-provider search settings (Configs page)
 """
 
 import os
@@ -497,6 +499,312 @@ def log_outreach(
         "message": f"Successfully recorded {channel} outreach to {recipient}.",
         "entry": entry
     }, indent=2)
+
+
+# --- Automation worker (docs/automation.md). These tools never send email: the worker does. ---
+
+def _automation_user(db, user: str = ""):
+    """An ObjectId string or email selects a user; otherwise the primary user, like the other tools."""
+    from bson import ObjectId
+    user = (user or "").strip()
+    if user:
+        if ObjectId.is_valid(user):
+            return ObjectId(user)
+        doc = db["users"].find_one({"email": user.lower()}, {"_id": 1})
+        return doc["_id"] if doc else None
+    return primary_user_id(db)
+
+
+@server.tool()
+def run_automation(user: str = "") -> str:
+    """Ask the automation worker to start a run now (scrape, JD automation, auto-send or queue).
+
+    Args:
+        user: Optional user id or email; defaults to the primary user.
+    """
+    db = get_db() if mongo_client else None
+    if db is None:
+        return json.dumps({"success": False, "error": "MongoDB is not available."})
+    uid = _automation_user(db, user)
+    if uid is None:
+        return json.dumps({"success": False, "error": f"User '{user}' not found."})
+    res = db["automation_commands"].insert_one({"userId": uid, "command": "run", "source": "mcp",
+                                                "createdAt": datetime.utcnow(), "consumedAt": None})
+    hb = db["automation_heartbeat"].find_one({"_id": "worker"}) or {}
+    online = bool(hb.get("updatedAt")) and (datetime.utcnow() - hb["updatedAt"]).total_seconds() < 120
+    return json.dumps({"success": True, "commandId": str(res.inserted_id), "userId": str(uid),
+                       "workerOnline": online,
+                       "note": "The worker picks this up within ~10 s." if online else
+                               "The worker looks offline; start it with scripts/start_automation_worker.bat."})
+
+
+@server.tool()
+def automation_status(user: str = "") -> str:
+    """Automation settings, last run, worker heartbeat age, emails sent today and pending queue counts.
+
+    Args:
+        user: Optional user id or email; defaults to the primary user.
+    """
+    db = get_db() if mongo_client else None
+    if db is None:
+        return json.dumps({"success": False, "error": "MongoDB is not available."})
+    uid = _automation_user(db, user)
+    if uid is None:
+        return json.dumps({"success": False, "error": f"User '{user}' not found."})
+    from automation import settings as auto_settings
+    from automation import queue as auto_queue
+    settings = auto_settings.load_settings(uid, db)
+    settings.pop("telegramOffset", None)
+    hb = db["automation_heartbeat"].find_one({"_id": "worker"}) or {}
+    age = (datetime.utcnow() - hb["updatedAt"]).total_seconds() if hb.get("updatedAt") else None
+    last_run = db["automation_runs"].find_one({"userId": uid}, {"log": 0}, sort=[("startedAt", -1)])
+    counts = auto_queue.status_counts(uid, db)
+    return json.dumps(serialize_val({
+        "success": True,
+        "userId": uid,
+        "settings": settings,
+        "lastRun": last_run,
+        "heartbeatAgeSeconds": age,
+        "workerOnline": age is not None and age < 120,
+        "sentToday": auto_settings.sent_today_count(uid, db),
+        "dailyEmailCap": settings.get("dailyEmailCap"),
+        "queue": {k: counts[k] for k in ("pending_email", "pending_approval", "approved", "failed")},
+    }), indent=2, ensure_ascii=False)
+
+
+@server.tool()
+def list_automation_queue(status: str = "pending_approval", limit: int = 20, user: str = "") -> str:
+    """List automation queue items (jobs waiting for a send/skip decision or already handled).
+
+    Args:
+        status: pending_email, pending_approval, approved, sending, sent, skipped, failed, or "all".
+        limit: Maximum items (default 20).
+        user: Optional user id or email; defaults to the primary user.
+    """
+    db = get_db() if mongo_client else None
+    if db is None:
+        return json.dumps({"success": False, "error": "MongoDB is not available."})
+    uid = _automation_user(db, user)
+    if uid is None:
+        return json.dumps({"success": False, "error": f"User '{user}' not found."})
+    from automation import queue as auto_queue
+    status = (status or "").strip()
+    if status and status != "all" and status not in auto_queue.STATUSES:
+        return json.dumps({"success": False, "error": f"Unknown status '{status}'."})
+    items = auto_queue.list_items(uid, None if status in ("", "all") else status, limit=limit, db=db)
+    out = []
+    for it in items:
+        it = serialize_val(it)
+        it["id"] = it.pop("_id", None)
+        if it.get("draft"):
+            it["draft"]["body"] = (it["draft"].get("body") or "")[:600]
+        out.append(it)
+    return json.dumps({"success": True, "count": len(out), "items": out}, indent=2, ensure_ascii=False)
+
+
+@server.tool()
+def resolve_queue_item(item_id: str, action: str, email: str = "") -> str:
+    """Decide on a queued job. "send" marks it approved (the worker sends it within ~15 s);
+    "skip" marks it skipped. Pass email to set/replace the recruiter address (stored unverified).
+
+    Args:
+        item_id: The queue item id (from list_automation_queue).
+        action: "send" or "skip".
+        email: Optional recruiter email to use.
+    """
+    db = get_db() if mongo_client else None
+    if db is None:
+        return json.dumps({"success": False, "error": "MongoDB is not available."})
+    from automation import queue as auto_queue
+    from automation.contacts import valid_email
+    action = (action or "").strip().lower()
+    if action not in ("send", "skip"):
+        return json.dumps({"success": False, "error": "action must be 'send' or 'skip'."})
+    item = auto_queue.get_item(item_id, db)
+    if not item or item.get("userId") != primary_user_id(db):
+        return json.dumps({"success": False, "error": f"Queue item '{item_id}' not found."})
+    fields = {}
+    if email:
+        email = email.strip().lower()
+        if not valid_email(email):
+            return json.dumps({"success": False, "error": f"'{email}' is not a valid email address."})
+        fields.update(contactEmail=email, emailVerified=False)
+    if action == "skip":
+        updated = auto_queue.set_status(item["_id"], "skipped", db, reason="Skipped via MCP", **fields)
+    else:
+        if not (fields.get("contactEmail") or item.get("contactEmail")):
+            return json.dumps({"success": False, "error": "No recruiter email; pass email=..."})
+        updated = auto_queue.set_status(item["_id"], "approved", db, reason="Approved via MCP", **fields)
+    if not updated:
+        return json.dumps({"success": False, "error": f"Item is '{item.get('status')}' and cannot be changed to that."})
+    return json.dumps({"success": True, "id": str(updated["_id"]), "status": updated["status"],
+                       "contactEmail": updated.get("contactEmail"),
+                       "note": "The worker sends approved items within ~15 s." if action == "send" else ""})
+
+
+# --- Scraping and search settings (logic in mcp_server/scrape_tools.py) ---
+
+from mcp_server import scrape_tools  # noqa: E402
+
+
+def _scrape_db_user():
+    """(db, primary user id) - db is None in local no-database mode."""
+    db = get_db() if mongo_client else None
+    return db, (primary_user_id(db) if db is not None else None)
+
+
+def _dump(obj) -> str:
+    return json.dumps(serialize_val(obj), indent=2, ensure_ascii=False)
+
+
+@server.tool()
+def scrape_jobs(sources: List[str] | str = "", max_jobs: int = 25, workers: int = 3,
+                role: str = "", location: str = "") -> str:
+    """Start a background job scrape (LinkedIn / Indeed / Hirist / Naukri) for the primary user.
+
+    Runs scraper_pipeline.py detached (scrape -> tier-1 heuristic filter -> LLM scoring -> save qualified
+    jobs to MongoDB) and returns immediately with a run_id. Poll scrape_status(run_id) to follow it; runs take
+    several minutes. Refuses to start while another scrape is running (dashboard pipeline, automation worker
+    run, or an earlier MCP scrape). It never sends email.
+
+    role / location are a ONE-RUN override: saved search settings are NOT changed. To change what future
+    scrapes search for, use update_search_config instead.
+    Examples:
+      "search React jobs in Pune now"        -> scrape_jobs(role="React Developer", location="Pune")
+      "scrape naukri and linkedin"           -> scrape_jobs(sources=["naukri", "linkedin"])
+      "always look for React jobs in Pune"   -> update_search_config(...) then scrape_jobs()
+
+    Args:
+        sources: Providers to run: any of linkedin, indeed, hirist, naukri (list or "linkedin,naukri"; "all").
+            Empty = every enabled provider that has a role / search URL configured (with role=..., every
+            enabled provider).
+        max_jobs: Max raw jobs per provider for this run (1-200, default 25).
+        workers: Parallel LLM-scoring workers (1-8, default 3).
+        role: Optional job title / keywords for this run only (e.g. "React Developer").
+        location: Optional location for this run only (e.g. "Pune"). With LinkedIn, an override collapses
+            its several search targets into one for this run; a saved custom search URL is ignored.
+    """
+    db, uid = _scrape_db_user()
+    doc = scrape_tools.load_config_doc(db, uid) if db is not None else None
+    return _dump(scrape_tools.start_scrape(uid, doc, sources, max_jobs, workers, role, location))
+
+
+@server.tool()
+def scrape_status(run_id: str = "") -> str:
+    """Progress of the latest scrape (or the given run_id): running / finished / failed / stopped.
+
+    Returns elapsed time, counts parsed from the log (raw scraped per source, tier-1 passed, qualified,
+    newly saved), the last ~25 log lines (secrets stripped) and any login problems ([AUTH_REQUIRED], e.g. the
+    LinkedIn authwall) that need the user to log in again. Without an MCP run it reports the dashboard's run.
+    After a finished run, use list_jobs to see the saved jobs.
+
+    Args:
+        run_id: A run_id from scrape_jobs; empty = the latest MCP scrape.
+    """
+    return _dump(scrape_tools.scrape_status(run_id))
+
+
+@server.tool()
+def stop_scrape(run_id: str = "", force: bool = False) -> str:
+    """Stop a running scrape started by scrape_jobs (kills the pipeline and its browser processes).
+
+    Only MCP-started runs are stopped unless force=True, which also stops a pipeline started from the
+    dashboard. It never stops the automation worker itself.
+
+    Args:
+        run_id: The run to stop; empty = the latest MCP scrape.
+        force: Also stop a dashboard-started pipeline.
+    """
+    return _dump(scrape_tools.stop_scrape(run_id, force))
+
+
+@server.tool()
+def search_config_help(source: str = "") -> str:
+    """Help: list the search-setting keys that can be changed, with meaning, example value and aliases.
+
+    Use this whenever the user asks for help with search settings or filters, e.g. "what keys can I set?",
+    "what options does Naukri have?", "help with search config", "which fields can I change?". It reads
+    nothing from the database; use get_search_config to see the current values.
+
+    Args:
+        source: linkedin, indeed, hirist or naukri for that provider's keys; empty for an overview of all four.
+    """
+    return _dump(scrape_tools.search_config_help(source))
+
+
+@server.tool()
+def get_search_config(source: str) -> str:
+    """Show the saved search settings for one provider (what the Configs page shows; secrets masked).
+
+    LinkedIn has several search targets in `searches` (each with role, location, workMode, salary...);
+    the others have one role/location. Call this before update_search_config to see current values and
+    LinkedIn target indexes.
+
+    Args:
+        source: linkedin, indeed, hirist or naukri.
+    """
+    source = (source or "").strip().lower()
+    if source not in scrape_tools.PROVIDERS:
+        return _dump({"success": False,
+                      "error": f"Unknown source '{source}'. Use one of {list(scrape_tools.PROVIDERS)}."})
+    db, uid = _scrape_db_user()
+    cfg, storage = scrape_tools.get_provider_config(source, db, uid)
+    doc = scrape_tools.load_config_doc(db, uid) if db is not None else None
+    return _dump({"success": True, "source": source, "userId": uid, "storage": storage,
+                  "enabled": cfg.get("isEnabled") is not False,
+                  "hasSearchCriteria": scrape_tools.has_search_criteria(cfg),
+                  "selectedOnDashboard": bool(((doc or {}).get("selectedSources") or {}).get(source, False)),
+                  "editableFields": scrape_tools.allowed_fields(source),
+                  "config": scrape_tools.mask_secrets(cfg)})
+
+
+@server.tool()
+def update_search_config(source: str, changes: Dict[str, Any], target_index: Optional[int] = None) -> str:
+    """Change the saved search settings for one provider (same storage as the dashboard's Configs page).
+
+    Applies a partial update, validates and coerces values, and returns a before/after diff. Only these
+    fields can be edited: role, location (alias locations, list ok), workMode, experience (naukri; hirist
+    as "2-5" -> minexp/maxexp), datePosted (max age in days -> indeed fromage / hirist posting / naukri
+    jobAge; not linkedin), fromage, radius, posting, jobAge, minexp, maxexp, salaryMin, salaryCurrency
+    (INR/USD), salaryPeriod (Monthly/Yearly), minScore (0-100), maxJobs (1-200), llmModel,
+    customInstructions, isEnabled (alias enabled), customUrl (alias searchUrl; overrides role/location -
+    set "" to clear). Unknown fields are rejected with the allowed list. If unsure which keys exist, call
+    search_config_help(source) first.
+
+    LinkedIn keeps several targets in `searches`: target_index picks one (default 0); pass
+    target_index = number of targets to append a new target (needs a role). Target 0 is mirrored to the
+    root fields like the dashboard does.
+    Examples:
+      "look for React jobs in Pune on LinkedIn" -> update_search_config("linkedin", {"role": "React Developer", "location": "Pune"})
+      "also search Node jobs in Bengaluru"      -> update_search_config("linkedin", {"role": "Node.js Developer", "location": "Bengaluru"}, target_index=<len(searches)>)
+      "only Naukri jobs from the last 7 days, 3 yrs exp" -> update_search_config("naukri", {"datePosted": 7, "experience": 3})
+      "disable Indeed"                          -> update_search_config("indeed", {"enabled": False})
+    For a one-off search without saving, use scrape_jobs(role=..., location=...) instead.
+
+    Args:
+        source: linkedin, indeed, hirist or naukri.
+        changes: Object of field -> new value, e.g. {"role": "React Developer", "location": "Pune", "minScore": 70}.
+        target_index: LinkedIn only - which search target to edit (0-based; = count appends a new one).
+    """
+    source = (source or "").strip().lower()
+    db, uid = _scrape_db_user()
+    if db is not None and uid is None:
+        return _dump({"success": False, "error": "No user found in the database."})
+    try:
+        if source not in scrape_tools.PROVIDERS:
+            raise ValueError(f"Unknown source '{source}'. Use one of {list(scrape_tools.PROVIDERS)}.")
+        current, storage = scrape_tools.get_provider_config(source, db, uid)
+        new, diff = scrape_tools.apply_config_changes(source, current, changes, target_index)
+    except ValueError as e:
+        return _dump({"success": False, "error": str(e)})
+    if not diff:
+        return _dump({"success": True, "source": source, "changed": False, "message": "Nothing changed."})
+    saved_to = scrape_tools.save_provider_config(source, new, db, uid)
+    return _dump({"success": True, "source": source, "changed": True, "savedTo": saved_to,
+                  "diff": scrape_tools.mask_secrets(diff),
+                  "searches": [{"index": i, "role": s.get("role"), "location": s.get("location")}
+                               for i, s in enumerate(new.get("searches") or [])] or None,
+                  "note": "Saved. The dashboard's Configs page shows it after a refresh; the next scrape uses it."})
 
 
 @server.tool()

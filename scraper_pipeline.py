@@ -14,6 +14,7 @@ from bson import ObjectId
 from dotenv import load_dotenv
 from pypdf import PdfReader
 from scraper_engine import registry, tier1_heuristic_prefilter, tier2_parallel_llm_filter
+from scraper_engine.base import ScraperAuthError, mark_auth_required, clear_auth_required
 from mongo_client import (upsert_scraped_job, update_job_status, record_sent_email, get_db,
                           get_user_search_config, get_primary_user_id, DEFAULT_SEARCH_CONFIG)
 
@@ -84,6 +85,22 @@ def has_search_criteria(cfg: dict) -> bool:
     if (cfg.get("role") or "").strip() or (cfg.get("customUrl") or "").strip():
         return True
     return any((s.get("role") or "").strip() for s in (cfg.get("searches") or []) if isinstance(s, dict))
+
+def apply_search_override(cfg: dict, role: str = "", location: str = "") -> dict:
+    """Returns a copy of a provider config with role/location replaced for this run only (never saved).
+    A custom search URL would ignore the override, so it is dropped for the run."""
+    cfg = dict(cfg or {})
+    if role:
+        cfg["role"] = role
+    if location:
+        cfg["location"] = location
+    cfg["customUrl"] = ""
+    searches = [s for s in (cfg.get("searches") or []) if isinstance(s, dict)]
+    if searches:
+        target = dict(searches[0])
+        target.update({k: v for k, v in (("role", role), ("location", location)) if v})
+        cfg["searches"] = [target]
+    return cfg
 
 def resolve_sender(user_doc: dict, file_email_cfg: dict) -> tuple:
     """
@@ -215,6 +232,9 @@ def main():
     parser.add_argument("--workers", type=int, default=4, help="Parallel workers for fast LLM filtering")
     parser.add_argument("--max-jobs-per-source", type=int, default=25, help="Max raw jobs to scrape per provider")
     parser.add_argument("--user-id", default=None, help="Run for this user: their search config, resume and job list")
+    parser.add_argument("--role", default="", help="One-run override of the searched role (saved configs are not changed)")
+    parser.add_argument("--location", default="", help="One-run override of the searched location (saved configs are not changed)")
+    parser.add_argument("--max-jobs", type=int, default=None, help="Max raw jobs per provider; overrides the provider's maxJobs")
     args = parser.parse_args()
 
     root_dir = os.path.dirname(os.path.abspath(__file__))
@@ -276,6 +296,10 @@ def main():
         "naukri": naukri_cfg
     }
 
+    if args.role or args.location:
+        config_map = {name: apply_search_override(c, args.role, args.location) for name, c in config_map.items()}
+        print(f"One-run override: role='{args.role or '(saved)'}', location='{args.location or '(saved)'}'")
+
     all_raw_jobs = []
     jobs_by_source = []  # (provider config, jobs) so each source is filtered with its own settings
 
@@ -294,13 +318,18 @@ def main():
         
         try:
             try:
-                max_jobs = int(cfg.get("maxJobs") or args.max_jobs_per_source)
+                max_jobs = int(args.max_jobs or cfg.get("maxJobs") or args.max_jobs_per_source)
             except (TypeError, ValueError):
                 max_jobs = args.max_jobs_per_source
             scraped = provider.scrape(cfg, max_jobs=max_jobs)
             print(f"Extracted {len(scraped)} raw jobs from {provider.name}.")
             all_raw_jobs.extend(scraped)
             jobs_by_source.append((cfg, scraped))
+            clear_auth_required(src.lower())  # logged in again: drop any earlier login banner
+        except ScraperAuthError as auth_err:
+            # Logged out: skip this provider, keep running the others, and tell the dashboard/worker
+            print(f"[AUTH_REQUIRED] {auth_err.provider}: {auth_err.message}", flush=True)
+            mark_auth_required(auth_err.provider, auth_err.message, user_id=user_oid)
         except Exception as sc_err:
             print(f"Error executing provider '{src}': {sc_err}", file=sys.stderr)
 

@@ -37,6 +37,21 @@ export async function runMigration() {
 
     await activitiesColl.createIndex({ userId: 1, timestamp: -1 });
 
+    // Automation worker collections (see docs/automation.md). The Python worker creates these too;
+    // failures (e.g. existing duplicate data) must not block the rest of the migration.
+    const automationIndexes: [string, Record<string, 1 | -1>, { unique?: boolean }][] = [
+      ['automation_queue', { userId: 1, jobRef: 1 }, { unique: true }],
+      ['automation_queue', { userId: 1, status: 1, createdAt: -1 }, {}],
+      ['automation_commands', { userId: 1, consumedAt: 1 }, {}],
+    ];
+    for (const [coll, keys, opts] of automationIndexes) {
+      try {
+        await db.collection(coll).createIndex(keys, opts);
+      } catch (idxErr) {
+        console.warn(`Note on ${coll} index:`, idxErr);
+      }
+    }
+
     // Sparse/safe index on user_integrations for multi-tenant portal mapping
     try {
       await integrationsColl.createIndex({ userId: 1, portal_id: 1 }, { unique: true });

@@ -39,6 +39,18 @@ A Model Context Protocol (MCP) server that exposes the entire automation pipelin
 | **`log_outreach`** | `job_reference` (str), `recipient` (str), `channel` (str), `subject` (str), `body` (str), `prevent_duplicates` (bool) | Records outreach that was already sent elsewhere (this tool sends nothing). Updates job status and safeguards against duplicate outreach. `job_reference` must be the job's exact ReferenceURL. |
 | **`check_inbox_replies`** | `lookback_hours` (int), `limit` (int) | Lists recruiter replies already fetched and classified by `email_watcher.py` (MongoDB `received_emails`). |
 | **`get_profile_summary`** | *None* | Retrieves candidate contact info, target roles, preferred locations, and master resume status. |
+| **`scrape_jobs`** | `sources` (list/str), `max_jobs` (int), `workers` (int), `role` (str), `location` (str) | Starts `scraper_pipeline.py` detached for the primary user and returns a `run_id` at once. Empty `sources` = enabled providers with a role configured. `role`/`location` are a one-run override (saved configs unchanged). Refuses while a dashboard pipeline, automation-worker run or other MCP scrape is running. |
+| **`scrape_status`** | `run_id` (str) | State (running/finished/failed/stopped), elapsed time, counts parsed from the log (scraped, tier-1 passed, qualified, saved), last 25 log lines (secrets stripped) and `[AUTH_REQUIRED]` / `.pipeline_auth.json` notices. |
+| **`stop_scrape`** | `run_id` (str), `force` (bool) | Kills an MCP-started scrape's process tree (`taskkill /T /F`). A dashboard-started run is only stopped with `force=true`. |
+| **`get_search_config`** | `source` (str) | The user's saved LinkedIn / Indeed / Hirist / Naukri settings (LinkedIn `searches[]` targets included), secrets masked, plus the editable field list. |
+| **`search_config_help`** | `source` (str, optional) | Help: lists the search-setting keys `update_search_config` accepts, with meaning, example value and aliases. Empty `source` gives an overview of all four providers. Reads nothing from the database. |
+| **`update_search_config`** | `source` (str), `changes` (object), `target_index` (int) | Validated partial update written where the dashboard Configs page reads it (`user_search_configs.providers.<source>`). Returns a before/after diff; unknown fields are rejected with the allowed list. LinkedIn: `target_index` picks `searches[i]`, `= len(searches)` appends. |
+
+Scrape runs started by `scrape_jobs` are tracked in `.mcp_scrape.json` (latest run, checked by the dashboard's
+pipeline/start route and by `scrape_jobs` itself), `logs/mcp_scrape_<run_id>.json` and
+`logs/mcp_scrape_<run_id>.log`. A small wrapper (`mcp_server/scrape_runner.py`) mirrors the output into
+`.pipeline.log` and writes `.pipeline_status.json` in the dashboard's format, so the dashboard's pipeline view
+shows the run live. Details: `docs/automation.md`.
 
 ---
 
@@ -109,7 +121,7 @@ Add the following entry under `"mcpServers"`:
 
 ### Step 3: Verify in Antigravity v2 UI
 1. In the Antigravity v2 IDE / Desktop window, click **Options (`...`) > MCP Servers**.
-2. You will see **`job-hunt-agent`** listed with all 8 tools registered and ready for model invocation.
+2. You will see **`job-hunt-agent`** listed with all its tools registered and ready for model invocation.
 
 ---
 
