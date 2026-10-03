@@ -367,6 +367,198 @@ def test_search_config_help():
     assert st.search_config_help("monster")["success"] is False
 
 
+# ----------------------------------------------------------------------------- automation run tools
+
+class AutomationEnv(TempPaths):
+    """TempPaths plus a fake database behind the server's automation tools."""
+
+    def __enter__(self):
+        super().__enter__()
+        from mcp_server import automation_tools as at
+        self.at = at
+        self.db = FakeDB()
+        self.db["users"].insert_one({"_id": USER, "email": "me@example.org"})
+        self.saved_srv = (srv.get_db, srv.primary_user_id)
+        self.saved_cmd_fn = at.one_off_command
+        srv.get_db = lambda: self.db
+        srv.primary_user_id = lambda db: USER
+        self.commands = []
+
+        def dummy(user_id, run_id, dry_run=False, sources=None):
+            self.commands.append(self.saved_cmd_fn(user_id, run_id, dry_run, sources))
+            return [PY, "-u", "-c", "print('one-off started password=hunter2')"]
+
+        at.one_off_command = dummy
+        return self
+
+    def __exit__(self, *exc):
+        srv.get_db, srv.primary_user_id = self.saved_srv
+        self.at.one_off_command = self.saved_cmd_fn
+        return super().__exit__(*exc)
+
+    def heartbeat(self, age_seconds):
+        from datetime import datetime, timedelta
+        self.db["automation_heartbeat"].update_one(
+            {"_id": "worker"}, {"$set": {"updatedAt": datetime.utcnow() - timedelta(seconds=age_seconds)}}, upsert=True)
+
+
+def test_run_automation_worker_online_inserts_command_with_run_id():
+    with AutomationEnv() as env:
+        env.heartbeat(5)
+        r = json.loads(srv.run_automation(sources="naukri, linkedin"))
+        assert r["success"] and r["mode"] == "worker" and r["workerOnline"] and r["pid"] is None, r
+        cmd = env.db["automation_commands"].find_one({})
+        assert cmd["command"] == "run" and cmd["source"] == "mcp" and cmd["consumedAt"] is None
+        assert str(cmd["runId"]) == r["run_id"] and cmd["sources"] == ["naukri", "linkedin"]
+        assert str(cmd["_id"]) == r["commandId"]
+        run = env.db["automation_runs"].find_one({"_id": cmd["runId"]})
+        assert run["status"] == "queued" and run["phase"] == "queued" and run["trigger"] == "manual"
+        assert run["source"] == "mcp" and run["userId"] == USER and run["dryRun"] is False and run["items"] == []
+        assert env.commands == []  # nothing was spawned
+        s = json.loads(srv.automation_run_status(r["commandId"]))  # a commandId resolves to its run
+        assert s["run_id"] == r["run_id"] and s["status"] == "queued" and s["command"]["state"] == "pending", s
+        st_ = json.loads(srv.automation_status())
+        assert st_["pendingCommands"] == 1 and st_["run"]["run_id"] == r["run_id"]
+        assert st_["run"]["phase"] == "queued" and st_["run"]["active"] and "items" not in st_["lastRun"]
+        assert not json.loads(srv.run_automation(sources="monster"))["success"]
+        assert not json.loads(srv.run_automation(user="nobody@example.org"))["success"]
+
+
+def test_run_automation_offline_starts_detached_one_off():
+    with AutomationEnv() as env:
+        env.heartbeat(600)  # stale heartbeat = offline
+        r = json.loads(srv.run_automation(sources="naukri"))
+        assert r["success"] and r["mode"] == "one-off" and not r["workerOnline"] and r["pid"], r
+        assert r["log_file"].endswith(f"automation_run_{r['run_id']}.log")
+        assert env.db["automation_commands"].count_documents({}) == 0  # no command left behind for later
+        real = env.commands[0]
+        assert real[-7:] == ["--once", "--user-id", str(USER), "--run-id", r["run_id"], "--sources", "naukri"], real
+        assert real[2].endswith("automation_worker.py") and "--dry-run" not in real
+        run = env.db["automation_runs"].find_one({"_id": ObjectId(r["run_id"])})
+        assert run["status"] == "queued" and run["mode"] == "one-off" and run["pid"] == r["pid"]
+        assert run["sources"] == ["naukri"] and run["logFile"] == r["log_file"]
+        assert wait_for(lambda: "one-off started" in st._read_text(r["log_file"]))
+        assert wait_for(lambda: not st.pid_alive(r["pid"]))
+        # The dummy process exited without finishing the run: reported as failed, with the log tail
+        s = json.loads(srv.automation_run_status(r["run_id"]))
+        assert s["status"] == "failed" and s["pid_alive"] is False and "exited without finishing" in s["note"], s
+        assert s["log_tail"] == ["one-off started password=***"] and s["mode"] == "one-off"
+
+        # dry run: one-off even when the worker is online, and wait_seconds returns the status
+        env.heartbeat(5)
+        r = json.loads(srv.run_automation(dry_run=True, wait_seconds=20))
+        assert r["success"] and r["mode"] == "dry-run" and "--dry-run" in env.commands[1], r
+        assert env.db["automation_runs"].find_one({"_id": ObjectId(r["run_id"])})["dryRun"] is True
+        assert r["status"]["status"] == "failed" and r["note"] == "Run finished: failed."
+        assert env.db["automation_commands"].count_documents({}) == 0
+
+
+def test_run_automation_refuses_when_busy():
+    with AutomationEnv() as env:
+        env.heartbeat(600)
+        with open(env.path("AUTOMATION_LOCK_FILE"), "w") as f:
+            f.write(str(os.getpid()))
+        r = json.loads(srv.run_automation())
+        assert not r["success"] and "middle of a run" in r["error"], r
+        r = json.loads(srv.run_automation(dry_run=True))
+        assert not r["success"]
+        os.remove(env.path("AUTOMATION_LOCK_FILE"))
+        st.write_json(env.path("PIPELINE_STATUS_FILE"), {"status": "Running", "pid": os.getpid()})
+        assert "dashboard" in json.loads(srv.run_automation())["error"]
+        assert env.commands == [] and env.db["automation_runs"].count_documents({}) == 0
+        # With the worker online the command is still queued, with a warning
+        env.heartbeat(5)
+        r = json.loads(srv.run_automation())
+        assert r["success"] and r["mode"] == "worker" and "dashboard" in r["warning"]
+
+
+def test_automation_run_status_formatting():
+    from datetime import datetime, timedelta
+    with AutomationEnv() as env:
+        db = env.db
+        assert json.loads(srv.automation_run_status())["status"] == "none"
+        now = datetime.utcnow()
+        waiting = db["automation_queue"].insert_one({"userId": USER, "status": "pending_approval"}).inserted_id
+        no_email = db["automation_queue"].insert_one({"userId": USER, "status": "pending_email"}).inserted_id
+        sent = db["automation_queue"].insert_one({"userId": USER, "status": "sent"}).inserted_id
+        items = [
+            {"jobRef": "https://j/1", "title": "Frontend Dev", "company": "Acme", "score": 92.0, "outcome": "auto_sent",
+             "reason": "auto-sent: score 92 >= 85, verified email", "contactEmail": "hr@acme.io", "emailVerified": True,
+             "queueId": str(sent)},
+            {"jobRef": "https://j/2", "title": "React Dev", "company": "Beta", "score": 71.0,
+             "outcome": "queued_pending_approval", "reason": "Score 71 is below the auto-send threshold 85",
+             "contactEmail": "jobs@beta.io", "emailVerified": False, "queueId": str(waiting)},
+            {"jobRef": "https://j/3", "title": "UI Dev", "company": "Gamma", "score": 95.0,
+             "outcome": "queued_pending_email", "reason": "No recruiter email found", "contactEmail": None,
+             "emailVerified": False, "queueId": str(no_email)},
+            {"jobRef": "https://j/4", "title": "Dev", "company": "Delta", "score": 60.0, "outcome": "error",
+             "reason": "boom", "contactEmail": None, "emailVerified": False, "queueId": None},
+        ]
+        done = db["automation_runs"].insert_one({
+            "userId": USER, "startedAt": now - timedelta(minutes=9), "finishedAt": now - timedelta(minutes=5),
+            "updatedAt": now - timedelta(minutes=5), "trigger": "manual", "source": "mcp", "mode": "worker",
+            "status": "auth_required", "phase": "done", "phaseDetail": "4 job(s) processed", "dryRun": False,
+            "pid": dead_pid(), "items": items, "log": ["x"],
+            "summary": {"scraped": 40, "qualified": 4, "autoSent": 1, "queued": 2, "skipped": 0,
+                        "errors": ["linkedin: login required", "Dev at Delta: boom"]}}).inserted_id
+        st.write_json(env.path("AUTH_STATUS_FILE"), {"authRequired": ["linkedin"], "message": "authwall token=abc"})
+        db["automation_settings"].insert_one({"userId": USER, "enabled": True, "nextRunAt": now + timedelta(hours=1)})
+
+        s = json.loads(srv.automation_run_status(str(done)))
+        assert s["success"] and s["status"] == "auth_required" and s["phase"] == "done" and not s["dryRun"], s
+        assert s["elapsed_seconds"] == 240 and s["nextRunAt"] and "log" not in s and "log_tail" not in s
+        assert s["summary"] == {"scraped": 40, "qualified": 4, "processed": 4, "autoSent": 1, "waiting": 2,
+                                "skipped": 0, "errors": 2}
+        assert s["autoSent"] == [{"title": "Frontend Dev", "company": "Acme", "contactEmail": "hr@acme.io",
+                                  "score": 92.0}]
+        assert [w["queueId"] for w in s["waiting"]] == [str(waiting), str(no_email)]
+        assert s["waiting"][0]["needs"] == "approval" and s["waiting"][0]["queueStatus"] == "pending_approval"
+        assert s["waiting"][1]["needs"] == "email" and s["waiting"][0]["reason"].startswith("Score 71")
+        assert "resolve_queue_item(queueId" in s["hint"] and "offline" in s["hint"]
+        assert s["errors"] == ["linkedin: login required", "Dev at Delta: boom"]
+        assert s["authRequired"]["providers"] == ["linkedin"] and s["authRequired"]["message"] == "authwall token=***"
+
+        # A worker run whose process died mid-run is reported as failed; a live one keeps its phase
+        dead = db["automation_runs"].insert_one({
+            "userId": USER, "startedAt": now - timedelta(minutes=2), "updatedAt": now, "status": "running",
+            "phase": "processing", "phaseDetail": "job 4/12: Frontend Dev @ Acme", "pid": dead_pid(),
+            "items": [], "summary": {}}).inserted_id
+        s = json.loads(srv.automation_run_status())  # latest run
+        assert s["run_id"] == str(dead) and s["status"] == "failed" and "exited without finishing" in s["note"], s
+        assert s["phaseDetail"] == "job 4/12: Frontend Dev @ Acme"
+        db["automation_runs"].update_one({"_id": dead}, {"$set": {"pid": os.getpid()}})
+        s = json.loads(srv.automation_run_status(str(dead)))
+        assert s["status"] == "running" and s["phase"] == "processing" and "Still running" in s["note"]
+
+        # Dry-run wording
+        dry = db["automation_runs"].insert_one({
+            "userId": USER, "startedAt": now, "finishedAt": now, "status": "ok", "phase": "done", "dryRun": True,
+            "mode": "dry-run", "logFile": os.path.join(env.path("LOG_DIR"), "missing.log"),
+            "items": [dict(items[0], outcome="would_auto_send", queueId=None),
+                      dict(items[1], outcome="would_queue", queueId=None)],
+            "summary": {"scraped": 0, "qualified": 0, "autoSent": 1, "queued": 1, "errors": []}}).inserted_id
+        s = json.loads(srv.automation_run_status(str(dry)))
+        assert s["dryRun"] and s["summary"]["wouldAutoSend"] == 1 and s["summary"]["wouldQueue"] == 1
+        assert len(s["wouldAutoSend"]) == 1 and len(s["wouldQueue"]) == 1 and "autoSent" not in s and "hint" not in s
+        assert "Dry run" in s["note"] and s["log_tail"] == []
+
+        # Commands: expired, pending without a run, and unknown ids
+        expired = db["automation_commands"].insert_one({
+            "userId": USER, "command": "run", "source": "mcp", "createdAt": now - timedelta(hours=3),
+            "consumedAt": now, "result": "expired"}).inserted_id
+        s = json.loads(srv.automation_run_status(str(expired)))
+        assert s["status"] == "expired" and s["run_id"] is None and "nothing was run" in s["note"]
+        pending = db["automation_commands"].insert_one({
+            "userId": USER, "command": "run", "source": "dashboard", "createdAt": now, "consumedAt": None}).inserted_id
+        s = json.loads(srv.automation_run_status(str(pending)))
+        assert s["status"] == "pending" and "offline" in s["note"]
+        assert json.loads(srv.automation_status())["pendingCommands"] == 1
+        assert not json.loads(srv.automation_run_status("not-an-id"))["success"]
+        assert not json.loads(srv.automation_run_status(str(ObjectId())))["success"]
+        other = db["automation_runs"].insert_one({"userId": ObjectId(), "status": "ok"}).inserted_id
+        assert not json.loads(srv.automation_run_status(str(other)))["success"]  # another user's run
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     failed = 0

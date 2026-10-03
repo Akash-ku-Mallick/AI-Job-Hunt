@@ -42,6 +42,28 @@ export type AutomationSettingsInput = Partial<
   >
 >;
 
+export type AutomationRunPhase = 'queued' | 'scraping' | 'processing' | 'done';
+export type AutomationItemOutcome =
+  | 'auto_sent'
+  | 'queued_pending_approval'
+  | 'queued_pending_email'
+  | 'would_auto_send'
+  | 'would_queue'
+  | 'skipped'
+  | 'error';
+
+export interface AutomationRunItem {
+  jobRef: string;
+  title: string;
+  company: string;
+  score: number | null;
+  outcome: AutomationItemOutcome | string;
+  reason: string;
+  contactEmail: string | null;
+  emailVerified: boolean;
+  queueId: string | null;
+}
+
 export interface AutomationRun {
   _id: string;
   startedAt: string | null;
@@ -50,6 +72,22 @@ export interface AutomationRun {
   status: string | null;
   summary: AutomationRunSummary | null;
   log: string[];
+  phase?: AutomationRunPhase | null;
+  phaseDetail?: string | null;
+  dryRun?: boolean;
+  updatedAt?: string | null;
+  items?: AutomationRunItem[];
+}
+
+/** A run is active while it has a phase that is not "done" and has not finished. */
+const RUN_STALE_MS = 10 * 60 * 1000;
+
+export function isRunActive(run: AutomationRun | null | undefined): boolean {
+  if (!run || !run.phase || run.phase === 'done' || run.finishedAt) return false;
+  if (run.status === 'failed' || run.status === 'expired') return false;
+  // A run that stopped reporting (crashed one-off run) is not shown as running forever.
+  const last = run.updatedAt ?? run.startedAt;
+  return !last || Date.now() - new Date(last).getTime() < RUN_STALE_MS;
 }
 
 export interface AutomationStatusResponse {
@@ -102,6 +140,7 @@ export type AutomationQueueAction =
 
 /** Poll intervals (ms) used by the automation page. */
 export const AUTOMATION_STATUS_POLL_MS = 15_000;
+export const AUTOMATION_STATUS_ACTIVE_POLL_MS = 5_000;
 export const AUTOMATION_QUEUE_POLL_MS = 30_000;
 
 export const automationApi = baseApi.injectEndpoints({

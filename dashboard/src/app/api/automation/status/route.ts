@@ -2,7 +2,7 @@ import { requireAuth, unauthorizedResponse } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import { getDb } from '@/app/lib/db';
-import { HEARTBEAT_STALE_MS, QUEUE_STATUSES, readAuthRequired, serializeSettings } from '@/app/lib/automation';
+import { HEARTBEAT_STALE_MS, QUEUE_STATUSES, readAuthRequired, serializeRunItems, serializeSettings } from '@/app/lib/automation';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,7 +49,7 @@ export async function GET(request: Request) {
       db.collection('automation_queue').countDocuments({ userId, status: 'sent', sentAt: { $gte: startOfDay } }),
       db
         .collection('automation_runs')
-        .find({ userId, startedAt: { $gte: startOfDay } }, { projection: { 'summary.autoSent': 1 } })
+        .find({ userId, startedAt: { $gte: startOfDay }, dryRun: { $ne: true } }, { projection: { 'summary.autoSent': 1 } })
         .toArray(),
     ]);
 
@@ -73,6 +73,11 @@ export async function GET(request: Request) {
           trigger: lastRunDoc.trigger ?? null,
           status: lastRunDoc.status ?? null,
           summary: lastRunDoc.summary ?? null,
+          phase: typeof lastRunDoc.phase === 'string' ? lastRunDoc.phase : null,
+          phaseDetail: typeof lastRunDoc.phaseDetail === 'string' ? lastRunDoc.phaseDetail : null,
+          dryRun: !!lastRunDoc.dryRun,
+          updatedAt: lastRunDoc.updatedAt ?? null,
+          items: serializeRunItems(lastRunDoc.items),
           log: Array.isArray(lastRunDoc.log) ? lastRunDoc.log.slice(-30) : [],
         }
       : null;

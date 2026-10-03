@@ -65,13 +65,52 @@ Unique on `(userId, jobRef)`.
 
 ### `automation_commands`
 
-`{userId, command: "run" | "pause" | "resume", source: "dashboard" | "telegram" | "mcp", createdAt, consumedAt: null}`
+`{userId, command: "run" | "pause" | "resume", source: "dashboard" | "telegram" | "mcp", createdAt, consumedAt: null,
+runId?, sources?}`
 
-The worker polls this collection every ~10 s and sets `consumedAt` when it handles a command.
+The worker polls this collection every ~10 s and sets `consumedAt` and `result` when it handles a command.
+
+- **Expiry**: a command not consumed within `AUTOMATION_COMMAND_TTL_SECONDS` (env, default 900, minimum 30) of its
+  `createdAt` is never executed. The worker marks it `consumedAt: now, result: "expired"` on every poll and at
+  startup (a command without a `createdAt` is treated as expired), and sets the run document it points to
+  (`runId`) to `status: "expired"`. So a "run" requested while the worker was offline does not fire - and
+  auto-send email - hours or days later when the worker next starts. This holds for dashboard, Telegram and MCP
+  commands alike. Pause/resume also write `paused` directly, so an expired pause/resume loses nothing.
+- `runId` (run commands): the `automation_runs` document for the run. The MCP tool creates it up front
+  (`status: "queued"`); for dashboard/Telegram commands the worker creates it when it consumes the command and
+  stores the id on the command. `sources` is an optional one-run override of `settings.sources`.
+- `result`: `"run queued"`, `"run already queued"` (a run for that user was already waiting; this command's run
+  document is closed as `skipped`), `"ok"`, `"expired"` or `"unknown command ..."`.
 
 ### `automation_runs`
 
-`{userId, startedAt, finishedAt, trigger: "schedule" | "manual", status, summary, log: string[]}`
+One document per run, updated while the run goes (so a run can be followed live):
+
+| Field | Type |
+|---|---|
+| `userId` | ObjectId |
+| `trigger` | `"schedule"`, `"manual"` |
+| `source` | `"mcp"`, `"dashboard"`, `"telegram"` or null (who asked for a manual run) |
+| `mode` | `"worker"`, `"one-off"`, `"dry-run"` (set for runs started by the MCP tool) |
+| `status` | `"queued"`, `"running"`, then `"ok"`, `"error"`, `"auth_required"`, `"skipped"`; also `"expired"` (command never picked up) and `"failed"` (a one-off run that could not be started) |
+| `phase` | `"queued"`, `"scraping"`, `"processing"`, `"done"` |
+| `phaseDetail` | string, e.g. `"LinkedIn 18 scraped; now: Naukri"`, `"job 4/12: Frontend Dev @ Acme"` |
+| `summary` | `{scraped, qualified, autoSent, queued, skipped, errors: string[]}`, running counts |
+| `items` | one entry appended per processed job (below) |
+| `dryRun` | bool; in a dry run `summary.autoSent` / `queued` count what *would* be sent / queued |
+| `sources` | the sources this run used |
+| `pid`, `logFile` | the process running it; the log of a one-off run |
+| `createdAt`, `startedAt`, `updatedAt`, `finishedAt` | Date (`updatedAt` moves with every progress update) |
+| `log` | string[] (written when the run finishes) |
+
+`items[]`: `{jobRef, title, company, score, outcome, reason, contactEmail, emailVerified, queueId}` with `outcome`
+`"auto_sent"`, `"queued_pending_approval"`, `"queued_pending_email"`, `"would_auto_send"` / `"would_queue"` (dry run),
+`"skipped"` (already sent/skipped earlier) or `"error"`. `queueId` is the `automation_queue` id (null in a dry run).
+
+During `scraping` the scraper's output goes to `logs/automation_scrape_live.log`; every ~10 s the runner reads it
+and writes the per-source counts to `phaseDetail` and `summary.scraped`. A run counts as live while its status is
+`queued`/`running` and `updatedAt` is less than 10 minutes old. At startup the worker marks `running` runs whose
+`pid` is gone as `error`.
 
 ### `automation_heartbeat`
 
@@ -102,7 +141,9 @@ user to log in again. The dashboard shows a banner.
 - It is long-polled (`getUpdates`) inside the worker, so no public URL is needed.
 - It only accepts messages from the configured `chatId`.
 - The `getUpdates` offset is stored in `automation_settings.telegramOffset`.
-- Commands: `/status`, `/run`, `/pause`, `/resume`, `/queue`, `/today`, `/help`.
+- Commands: `/status`, `/run`, `/pause`, `/resume`, `/queue`, `/today`, `/help`. `/status` shows a
+  "Run in progress" line (phase, phaseDetail, counts so far) while a run is live.
+- The run-summary message lists what was auto-sent and what is waiting (at most 10 lines).
 - Queue cards have inline buttons `Send`, `Skip`, `Change email`.
 - Replying to a card with an email address sets `contactEmail` and moves the item to
   `pending_approval`; the card is then re-sent with a `Send` button.
@@ -171,9 +212,21 @@ venv\Scripts\python.exe automation_worker.py --once --dry-run --user-id <id>
 ```
 
 `--dry-run` reads settings and jobs but never scrapes, never runs jd_parser, never sends email or
-Telegram messages and never writes to MongoDB. Only one worker runs at a time
-(`.automation_worker.lock`). Logs: `logs/automation_worker.log` (rotating) and
-`logs/automation_scrape.log` (scraper output).
+Telegram messages and writes nothing to MongoDB except its own `automation_runs` document (`dryRun: true`,
+with `items` saying what it would auto-send or queue; no indexes are created either). Its candidates are the
+`Filtered` jobs since `lastRunAt`. Only one worker runs at a time
+(`.automation_worker.lock`). Logs: `logs/automation_worker.log` (rotating),
+`logs/automation_scrape.log` (scraper output) and `logs/automation_scrape_live.log` (the scrape in progress).
+
+One-off run for a run document (what the MCP tool starts when the worker is offline):
+
+```
+venv\Scripts\python.exe automation_worker.py --once --user-id <id> --run-id <automation_runs id> [--dry-run] [--sources linkedin naukri]
+```
+
+With `--run-id` the process does not take `.automation_worker.lock` (it never polls Telegram or sends approved
+items); `.automation_run.lock` still keeps two runs from overlapping. `--sources` overrides `settings.sources`
+for that run only.
 
 To start it automatically at logon (restarts on failure, 3 x 1 min, no time limit, only while you
 are logged on because the LinkedIn scraper needs your desktop session):
@@ -183,9 +236,31 @@ powershell -ExecutionPolicy Bypass -File scripts\install_automation_task.ps1
 powershell -ExecutionPolicy Bypass -File scripts\install_automation_task.ps1 -Uninstall
 ```
 
-MCP tools (for Antigravity): `run_automation(user?)`, `automation_status(user?)`,
-`list_automation_queue(status, limit, user?)`, `resolve_queue_item(item_id, action: send|skip, email?)`.
-They only insert commands or change queue status; the worker does the sending.
+MCP tools (for Antigravity): `run_automation(user?, dry_run?, sources?, wait_seconds?)`,
+`automation_run_status(run_id?, user?)`, `automation_status(user?)`,
+`list_automation_queue(status, limit, user?)`, `resolve_queue_item(item_id, action: send|skip, email?)`
+(logic for the first two in `mcp_server/automation_tools.py`). The MCP server process itself never sends email.
+
+`run_automation`:
+- Worker online (heartbeat < 2 min) and not a dry run: creates the run document (`queued`, trigger `manual`,
+  source `mcp`, mode `worker`) and inserts the `run` command with `runId` (and `sources`). Returns `run_id`,
+  `commandId`, mode `worker`.
+- Worker offline, or `dry_run=true`: starts `automation_worker.py --once --user-id <id> --run-id <run_id>
+  [--dry-run] [--sources ...]` detached (same flags as `scrape_jobs`), output in
+  `logs/automation_run_<run_id>.log`. No command is inserted, so nothing is left to fire later. Refused while
+  `scrape_tools.busy_reason()` reports a dashboard pipeline, MCP scrape or automation run. Returns `run_id`,
+  mode `one-off` or `dry-run`, `pid`, `log_file`. A real one-off run auto-sends by the same rules as the worker.
+- `sources`: one-run override of `settings.sources`. `wait_seconds` (0-50): poll the run document and include its
+  status if it finishes in time; otherwise the reply says it is still running.
+
+`automation_run_status(run_id?)` (`run_id` may also be a `commandId`; empty = latest run) returns status, phase,
+phaseDetail, elapsed seconds, summary counts, `autoSent` (title, company, contactEmail), `waiting` (queueId, title,
+company, score, reason, contactEmail, current queue status) with a hint to call
+`resolve_queue_item(queueId, "send" | "skip", email?)`, errors, `authRequired` (`.pipeline_auth.json`), `dryRun`
+(the lists are then named `wouldAutoSend` / `wouldQueue`), `nextRunAt`, and for one-off runs the last 15 log lines
+(secrets stripped) and `pid_alive`. A queued/running run whose pid is gone is reported as `failed`.
+`automation_status` also returns `run` (id, status, phase, phaseDetail, summary of the current/last run) and
+`pendingCommands` (unconsumed commands still inside the TTL).
 
 ## MCP scrape and search-config tools
 

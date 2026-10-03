@@ -5,6 +5,7 @@ import toast from "react-hot-toast";
 import {
   AutomationStatusResponse,
   AutomationCommand,
+  isRunActive,
   useSendAutomationCommandMutation,
 } from "@/lib/store/api/automationApi";
 import { formatDateTime, formatRelative, getErrorMessage } from "./format";
@@ -15,6 +16,12 @@ const RUN_STATUS_STYLES: Record<string, string> = {
   auth_required: "bg-amber-500/10 text-amber-300 border-amber-500/30",
   skipped: "bg-slate-700/40 text-slate-300 border-slate-600",
   running: "bg-indigo-500/10 text-indigo-300 border-indigo-500/30",
+};
+
+const PHASE_LABELS: Record<string, string> = {
+  queued: "Queued",
+  scraping: "Scraping job sites",
+  processing: "Processing jobs",
 };
 
 export default function StatusCard({
@@ -36,6 +43,8 @@ export default function StatusCard({
   const cap = settings?.dailyEmailCap ?? 0;
   const sent = status?.todaySent ?? 0;
   const capPct = cap > 0 ? Math.min(100, Math.round((sent / cap) * 100)) : 0;
+
+  const runActive = isRunActive(lastRun);
 
   const issue = async (command: AutomationCommand) => {
     try {
@@ -116,6 +125,25 @@ export default function StatusCard({
           </button>
         </div>
       </div>
+
+      {(runActive || lastRun?.dryRun) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {runActive && (
+            <span className="flex items-center gap-1.5 text-[11px] font-mono font-bold px-2.5 py-1 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/30">
+              <span className="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" /> Running
+              {lastRun?.phase && PHASE_LABELS[lastRun.phase] ? ` · ${PHASE_LABELS[lastRun.phase]}` : ""}
+            </span>
+          )}
+          {runActive && lastRun?.phaseDetail && (
+            <span className="text-xs text-slate-400 break-words min-w-0">{lastRun.phaseDetail}</span>
+          )}
+          {lastRun?.dryRun && (
+            <span className="text-[11px] font-mono font-bold px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/30">
+              Preview run - nothing was sent
+            </span>
+          )}
+        </div>
+      )}
 
       {status && !status.workerOnline && (
         <div className="rounded-2xl border border-slate-800 bg-slate-950/70 px-4 py-3 text-sm text-slate-300">

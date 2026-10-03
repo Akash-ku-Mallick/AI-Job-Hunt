@@ -3,15 +3,18 @@ import json
 import logging
 import os
 import re
+import subprocess
 import threading
 from datetime import datetime, timedelta
+
+from bson import ObjectId
 
 from .db import ROOT_DIR, get_db, is_dry_run
 from . import contacts
 from . import outreach
 from . import queue as q
 from . import settings as st
-from .util import PidLock, RUN_LOCK_FILE, dashboard_pipeline_running, python_cmd
+from .util import PidLock, RUN_LOCK_FILE, dashboard_pipeline_running, pid_alive, python_cmd
 
 log = logging.getLogger("automation")
 
@@ -20,12 +23,21 @@ JD_PARSER_TIMEOUT = 180
 AUTH_LINE_RE = re.compile(r"^\[AUTH_REQUIRED\]\s*([\w-]+):\s*(.*)$", re.MULTILINE)
 SUMMARY_RE = re.compile(r"Raw Scraped:\s*(\d+)\s*\|\s*Qualified:\s*(\d+)")
 SCRAPE_LOG = os.path.join(ROOT_DIR, "logs", "automation_scrape.log")
+SCRAPE_LIVE_LOG = os.path.join(ROOT_DIR, "logs", "automation_scrape_live.log")  # output of the scrape in progress
+SCRAPE_TICK_SECONDS = 10
+SOURCE_START_RE = re.compile(r">>> Running Scraper: ([\w-]+)")
+SOURCE_COUNT_RE = re.compile(r"Extracted (\d+) raw jobs from (.+?)\.")
+RUNS = st.RUNS
+ACTIVE_STATUSES = ("queued", "running")
+ACTIVE_STALE = timedelta(minutes=10)  # a queued/running run not updated for this long is not shown as live
+AUTO_OUTCOMES = ("auto_sent", "would_auto_send")
+WAITING_OUTCOMES = ("queued_pending_approval", "queued_pending_email", "would_queue")
 
 _run_mutex = threading.Lock()
 
 
 class NullNotifier:
-    def run_summary(self, user_id, status, summary):
+    def run_summary(self, user_id, status, summary, items=None):
         pass
 
     def auth_required(self, user_id, providers, message):
@@ -56,15 +68,115 @@ def parse_jd_output(stdout):
         return {}
 
 
+def new_summary():
+    return {"scraped": 0, "qualified": 0, "autoSent": 0, "queued": 0, "skipped": 0, "errors": []}
+
+
+def run_oid(run_id):
+    return run_id if isinstance(run_id, ObjectId) else ObjectId(str(run_id))
+
+
+def create_run_doc(user_id, db=None, trigger="manual", source=None, sources=None, dry_run=False, run_id=None,
+                   **extra):
+    """Inserts an automation_runs document with status "queued" (before the run starts, so the caller
+    has an id to follow) and returns its _id. run_for_user(run_id=...) then uses that document."""
+    db = db if db is not None else get_db()
+    now = datetime.utcnow()
+    doc = {"userId": st.to_oid(user_id), "startedAt": now, "createdAt": now, "updatedAt": now, "trigger": trigger,
+           "source": source, "status": "queued", "phase": "queued", "phaseDetail": "", "summary": new_summary(),
+           "items": [], "log": [], "dryRun": bool(dry_run)}
+    if sources:
+        doc["sources"] = list(sources)
+    if run_id is not None:
+        doc["_id"] = run_oid(run_id)
+    doc.update(extra)
+    return db[RUNS].insert_one(doc).inserted_id
+
+
+def fail_run(run_id, message, db=None, status="error"):
+    """Closes a run that never started or died (only while it is still queued/running)."""
+    db = db if db is not None else get_db()
+    now = datetime.utcnow()
+    return db[RUNS].update_one(
+        {"_id": run_oid(run_id), "status": {"$in": list(ACTIVE_STATUSES)}},
+        {"$set": {"status": status, "phase": "done", "phaseDetail": str(message)[:300], "finishedAt": now,
+                  "updatedAt": now}})
+
+
+def fail_stale_runs(db=None, alive=pid_alive):
+    """Marks runs still "running" whose process is gone as "error" (worker startup). Returns the count."""
+    db = db if db is not None else get_db()
+    n = 0
+    for run in list(db[RUNS].find({"status": "running"}, {"pid": 1})):
+        if not alive(run.get("pid")):
+            fail_run(run["_id"], "Interrupted: the process that ran it is gone", db)
+            n += 1
+    return n
+
+
+def run_is_active(run, now=None):
+    """True for a queued/running run that was updated recently (a crashed run stops being "live")."""
+    if not run or run.get("status") not in ACTIVE_STATUSES:
+        return False
+    seen = run.get("updatedAt") or run.get("startedAt")
+    return isinstance(seen, datetime) and (now or datetime.utcnow()) - seen < ACTIVE_STALE
+
+
+def active_run(user_id, db=None):
+    db = db if db is not None else get_db()
+    run = db[RUNS].find_one({"userId": st.to_oid(user_id), "status": {"$in": list(ACTIVE_STATUSES)}},
+                            {"log": 0, "items": 0}, sort=[("startedAt", -1)])
+    return run if run_is_active(run) else None
+
+
+def _read_text(path):
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def scrape_progress(text):
+    """(detail, scraped so far) from the pipeline output written so far, e.g.
+    ("LinkedIn 18, Naukri 7 scraped; now: Indeed", 25)."""
+    text = text or ""
+    counts = {}
+    for m in SOURCE_COUNT_RE.finditer(text):
+        counts[m.group(2).strip()] = int(m.group(1))
+    done = {name.lower() for name in counts}
+    current = [s for s in SOURCE_START_RE.findall(text) if s.lower() not in done]
+    parts = []
+    if counts:
+        parts.append(", ".join(f"{name} {n}" for name, n in counts.items()) + " scraped")
+    if current:
+        parts.append("now: " + current[-1])
+    elif counts:
+        parts.append("filtering / saving")
+    return "; ".join(parts), sum(counts.values())
+
+
 def run_scraper(user_id, sources, max_jobs):
-    """Runs scraper_pipeline.py (no --auto-apply) and returns (returncode, output)."""
+    """Runs scraper_pipeline.py (no --auto-apply) and returns (returncode, output). The output goes to
+    SCRAPE_LIVE_LOG while the scrape runs, so the run document can show per-source progress."""
     from scraper_engine.utils import run_cmd
     cmd = [python_cmd(), "-u", os.path.join(ROOT_DIR, "scraper_pipeline.py"), "--workers", "3",
            "--sources", *sources, "--user-id", str(user_id), "--max-jobs-per-source", str(max_jobs)]
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     log.info("Starting scrape for %s: %s", user_id, " ".join(sources))
-    res = run_cmd(cmd, timeout=SCRAPE_TIMEOUT, label="automation scrape", cwd=ROOT_DIR, env=env)
-    output = (res.stdout or "") + ("\n" + res.stderr if res.stderr else "")
+    try:
+        os.makedirs(os.path.dirname(SCRAPE_LIVE_LOG), exist_ok=True)
+        live = open(SCRAPE_LIVE_LOG, "w", encoding="utf-8")
+    except OSError:
+        live = None
+    if live is None:
+        res = run_cmd(cmd, timeout=SCRAPE_TIMEOUT, label="automation scrape", cwd=ROOT_DIR, env=env)
+        output = (res.stdout or "") + ("\n" + res.stderr if res.stderr else "")
+    else:
+        with live:
+            res = run_cmd(cmd, timeout=SCRAPE_TIMEOUT, label="automation scrape", cwd=ROOT_DIR, env=env,
+                          capture_output=False, stdout=live, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        output = _read_text(SCRAPE_LIVE_LOG) + ("\n" + res.stderr if res.stderr else "")
     try:
         os.makedirs(os.path.dirname(SCRAPE_LOG), exist_ok=True)
         with open(SCRAPE_LOG, "a", encoding="utf-8") as f:
@@ -98,10 +210,12 @@ def candidate_jobs(user_id, since, limit, db=None):
     return out[:limit]
 
 
-def process_job(job, user_id, settings, db=None, dry_run=False, notifier=None, jd_runner=run_jd_parser,
-                verifier=contacts.verify_email):
-    """Runs one job through JD automation and contact lookup, then auto-sends or queues it.
-    Returns "auto_sent", "queued" or "error"."""
+def process_job_item(job, user_id, settings, db=None, dry_run=False, notifier=None, jd_runner=run_jd_parser,
+                     verifier=contacts.verify_email):
+    """Runs one job through JD automation and contact lookup, then auto-sends or queues it. Returns the
+    entry for automation_runs.items: {jobRef, title, company, score, outcome, reason, contactEmail,
+    emailVerified, queueId} with outcome auto_sent | queued_pending_approval | queued_pending_email |
+    would_auto_send | would_queue (dry-run) | skipped | error."""
     db = db if db is not None else get_db()
     notifier = notifier or NullNotifier()
     import mongo_client
@@ -138,88 +252,167 @@ def process_job(job, user_id, settings, db=None, dry_run=False, notifier=None, j
     else:
         item["reason"] = reason
 
+    def entry(outcome, why=None, saved=None):
+        saved = saved or {}
+        return {"jobRef": ref, "title": title, "company": company, "score": score, "outcome": outcome,
+                "reason": item["reason"] if why is None else why,
+                "contactEmail": saved.get("contactEmail", item["contactEmail"]),
+                "emailVerified": bool(saved.get("emailVerified", item["emailVerified"])),
+                "queueId": str(saved["_id"]) if saved.get("_id") is not None else None}
+
     if dry_run:
         log.info("[dry-run] %s at %s (score %s, email %s, verified %s) -> %s", title, company, score,
                  item["contactEmail"], item["emailVerified"], "AUTO-SEND" if auto else f"queue: {reason}")
-        return "auto_sent" if auto else "queued"
+        if auto:
+            return entry("would_auto_send", item["reason"].replace("auto-sent:", "would auto-send:"))
+        return entry("would_queue")
 
     saved = q.upsert_item(user_id, ref, item, db)
+    if saved.get("status") in q.FINAL_STATUSES:  # handled earlier (sent or skipped); never reopened
+        return entry("skipped", f"Already {saved['status']}", saved)
     mongo_client.update_job_status(ref, "Pending Outreach" if item["contactEmail"] else "Enriched (No Email)",
                                    extra_data={"ContactEmail": item["contactEmail"] or ""}, user_id=st.to_oid(user_id))
     if auto:
         ok, message = outreach.send_queue_item(saved, db, auto=True)
         if ok:
-            notifier.auto_sent(q.get_item(saved["_id"], db))
-            return "auto_sent"
+            saved = q.get_item(saved["_id"], db) or saved
+            notifier.auto_sent(saved)
+            return entry("auto_sent", saved=saved)
         saved = q.get_item(saved["_id"], db) or saved
         if saved.get("status") == "failed":
             notifier.new_item(saved)
-            return "error"
+            return entry("error", f"Send failed: {saved.get('error') or message}", saved)
         q.set_status(saved["_id"], "pending_approval", db, reason=message)
         saved = q.get_item(saved["_id"], db) or saved
+        notifier.new_item(saved)
+        return entry("queued_pending_approval", message, saved)
     notifier.new_item(saved)
-    return "queued"
+    return entry("queued_pending_email" if not item["contactEmail"] else "queued_pending_approval", saved=saved)
+
+
+def process_job(job, user_id, settings, db=None, dry_run=False, notifier=None, jd_runner=run_jd_parser,
+                verifier=contacts.verify_email):
+    """process_job_item reduced to "auto_sent", "queued" or "error"."""
+    outcome = process_job_item(job, user_id, settings, db, dry_run=dry_run, notifier=notifier, jd_runner=jd_runner,
+                               verifier=verifier)["outcome"]
+    if outcome in AUTO_OUTCOMES:
+        return "auto_sent"
+    return "error" if outcome == "error" else "queued"
 
 
 def run_for_user(user_id, trigger="schedule", db=None, dry_run=None, notifier=None, scraper=run_scraper,
-                 jd_runner=run_jd_parser):
-    """One full run. Returns the run summary dict (with "status")."""
+                 jd_runner=run_jd_parser, run_id=None, sources=None, source=None):
+    """One full run. Returns the run summary dict (with "status" and "runId").
+
+    run_id: an automation_runs document created up front (create_run_doc) to use instead of a new one.
+    sources: one-run override of settings.sources. source: who asked ("mcp", "dashboard", "telegram").
+    The run document is updated as the run goes: phase, phaseDetail, summary, items, updatedAt.
+    In dry-run nothing is scraped, sent or queued and only the run document is written (dryRun: true)."""
     db = db if db is not None else get_db()
     dry_run = is_dry_run() if dry_run is None else dry_run
     notifier = notifier or NullNotifier()
     user_id = st.to_oid(user_id)
     settings = st.load_settings(user_id, db)
+    override = [s for s in (str(x).lower().strip() for x in (sources or [])) if s in st.VALID_SOURCES]
+    if override:
+        settings["sources"] = list(dict.fromkeys(override))
     started = datetime.utcnow()
-    summary = {"scraped": 0, "qualified": 0, "autoSent": 0, "queued": 0, "errors": []}
+    summary = new_summary()
+    items = []
     run_log = []
+    run_id = run_oid(run_id) if run_id else ObjectId()
 
     def note(msg):
         run_log.append(f"{datetime.utcnow().strftime('%H:%M:%S')} {msg}")
         log.info("[run %s] %s", user_id, msg)
 
-    def finish(status):
-        next_run = datetime.utcnow() + timedelta(minutes=settings["intervalMinutes"])
-        st.save_settings(user_id, {"lastRunAt": started, "nextRunAt": next_run, "lastRunStatus": status,
-                                   "lastRunSummary": summary}, db)
-        db["automation_runs"].update_one({"_id": run_id}, {"$set": {
-            "finishedAt": datetime.utcnow(), "status": status, "summary": summary, "log": run_log[-200:]}})
-        return dict(summary, status=status)
+    def open_run(status):
+        fields = {"startedAt": started, "updatedAt": started, "status": status, "pid": os.getpid(),
+                  "dryRun": bool(dry_run), "sources": settings["sources"], "summary": summary,
+                  "phase": "scraping" if status == "running" else "done", "phaseDetail": ""}
+        on_insert = {"userId": user_id, "trigger": trigger, "source": source, "createdAt": started,
+                     "items": [], "log": []}
+        db[RUNS].update_one({"_id": run_id}, {"$set": fields, "$setOnInsert": on_insert}, upsert=True)
+
+    def progress(phase=None, detail=None, item=None):
+        fields = {"summary": summary, "updatedAt": datetime.utcnow()}
+        if phase:
+            fields["phase"] = phase
+        if detail is not None:
+            fields["phaseDetail"] = str(detail)[:300]
+        update = {"$set": fields}
+        if item is not None:
+            update["$push"] = {"items": item}
+        try:
+            db[RUNS].update_one({"_id": run_id}, update)
+        except Exception as e:  # progress is best effort; the run itself goes on
+            log.debug("Run progress update failed: %s", e)
+
+    def finish(status, detail=""):
+        now = datetime.utcnow()
+        if not dry_run:
+            next_run = now + timedelta(minutes=settings["intervalMinutes"])
+            st.save_settings(user_id, {"lastRunAt": started, "nextRunAt": next_run, "lastRunStatus": status,
+                                       "lastRunSummary": summary}, db)
+        db[RUNS].update_one({"_id": run_id}, {"$set": {
+            "finishedAt": now, "updatedAt": now, "status": status, "phase": "done", "phaseDetail": detail,
+            "summary": summary, "log": run_log[-200:]}})
+        return dict(summary, status=status, runId=str(run_id))
 
     # Only one run at a time, and never while the dashboard pipeline is running
     lock = PidLock(RUN_LOCK_FILE)
     busy = dashboard_pipeline_running()
     if busy or not _run_mutex.acquire(blocking=False):
         reason = "dashboard pipeline is running" if busy else "another automation run is active"
-        run_id = db["automation_runs"].insert_one({"userId": user_id, "startedAt": started, "trigger": trigger,
-                                                   "status": "skipped", "log": []}).inserted_id
+        open_run("skipped")
         note(f"Skipped: {reason}")
         summary["errors"].append(f"Skipped: {reason}")
-        return finish("skipped")
+        return finish("skipped", f"Skipped: {reason}")
     try:
         if not lock.acquire():
-            run_id = db["automation_runs"].insert_one({"userId": user_id, "startedAt": started, "trigger": trigger,
-                                                       "status": "skipped", "log": []}).inserted_id
+            open_run("skipped")
             summary["errors"].append("Skipped: another automation run holds the run lock")
-            return finish("skipped")
-        run_id = db["automation_runs"].insert_one({"userId": user_id, "startedAt": started, "trigger": trigger,
-                                                   "status": "running", "log": []}).inserted_id
+            return finish("skipped", "Skipped: another automation run holds the run lock")
+        open_run("running")
         status = "ok"
         auth = []
         try:
             if dry_run:
                 note(f"[dry-run] would scrape {settings['sources']} (max {settings['maxJobsPerRun']} per source)")
+                progress("scraping", f"[dry-run] scrape skipped (would scrape {', '.join(settings['sources'])})")
                 since = settings.get("lastRunAt") or (started - timedelta(days=1))
                 if not isinstance(since, datetime):
                     since = started - timedelta(days=1)
             else:
-                code, output = scraper(user_id, settings["sources"], settings["maxJobsPerRun"])
+                progress("scraping", f"starting {', '.join(settings['sources'])}")
+                ticking = threading.Event()
+
+                def tick():
+                    while not ticking.wait(SCRAPE_TICK_SECONDS):
+                        detail, scraped = scrape_progress(_read_text(SCRAPE_LIVE_LOG))
+                        summary["scraped"] = max(summary["scraped"], scraped)
+                        progress("scraping", detail or f"running {', '.join(settings['sources'])}")
+
+                ticker = None
+                if scraper is run_scraper:  # only the real scraper writes SCRAPE_LIVE_LOG
+                    ticker = threading.Thread(target=tick, name=f"run-progress-{user_id}", daemon=True)
+                    ticker.start()
+                try:
+                    code, output = scraper(user_id, settings["sources"], settings["maxJobsPerRun"])
+                finally:
+                    ticking.set()
+                    if ticker:
+                        ticker.join(timeout=5)
                 auth = parse_auth_lines(output)
+                detail, scraped = scrape_progress(output)
+                summary["scraped"] = scraped
                 m = SUMMARY_RE.search(output or "")
                 if m:
                     summary["scraped"], summary["qualified"] = int(m.group(1)), int(m.group(2))
                 if code not in (0,):
                     summary["errors"].append(f"Scraper exited with code {code}")
-                note(f"Scrape finished (exit {code}): {summary['scraped']} scraped, {summary['qualified']} qualified")
+                note(f"Scrape finished (exit {code}): {summary['scraped']} scraped, {summary['qualified']} qualified"
+                     + (f" ({detail})" if detail else ""))
                 since = started
             for provider, message in auth:
                 summary["errors"].append(f"{provider}: login required")
@@ -229,28 +422,48 @@ def run_for_user(user_id, trigger="schedule", db=None, dry_run=None, notifier=No
                 notifier.auth_required(user_id, [p for p, _ in auth], auth[0][1])
 
             jobs = candidate_jobs(user_id, since, settings["maxJobsPerRun"], db)
-            note(f"{len(jobs)} qualified job(s) to process")
-            for job in jobs:
+            total = len(jobs)
+            note(f"{total} qualified job(s) to process")
+            progress("processing", f"{total} qualified job(s) to process")
+            for i, job in enumerate(jobs, 1):
+                title, company = job.get("Title") or "", job.get("Company") or ""
+                progress("processing", f"job {i}/{total}: {title} @ {company}")
                 try:
-                    result = process_job(job, user_id, settings, db, dry_run=dry_run, notifier=notifier,
-                                         jd_runner=jd_runner)
+                    entry = process_job_item(job, user_id, settings, db, dry_run=dry_run, notifier=notifier,
+                                             jd_runner=jd_runner)
                 except Exception as e:
                     log.exception("Job %s failed", job.get("ReferenceURL"))
-                    result = "error"
-                    summary["errors"].append(f"{job.get('Title')} at {job.get('Company')}: {e}"[:300])
-                if result == "auto_sent":
+                    try:
+                        score = float(job.get("Score") or 0)
+                    except (TypeError, ValueError):
+                        score = 0.0
+                    entry = {"jobRef": job.get("ReferenceURL"), "title": title, "company": company, "score": score,
+                             "outcome": "error", "reason": str(e)[:300], "contactEmail": None,
+                             "emailVerified": False, "queueId": None}
+                outcome = entry["outcome"]
+                if outcome in AUTO_OUTCOMES:
                     summary["autoSent"] += 1
-                elif result == "queued":
+                elif outcome in WAITING_OUTCOMES:
                     summary["queued"] += 1
+                elif outcome == "skipped":
+                    summary["skipped"] += 1
+                else:
+                    summary["errors"].append(f"{title} at {company}: {entry.get('reason')}"[:300])
+                note(f"{title} @ {company}: {outcome}" + (f" ({entry['reason']})" if entry.get("reason") else ""))
+                items.append(entry)
+                progress(item=entry)
             if status == "ok" and summary["errors"] and not jobs:
                 status = "error"
         except Exception as e:
             log.exception("Run failed for %s", user_id)
             summary["errors"].append(str(e)[:300])
             status = "error"
-        result = finish(status)
+        done = (f"{'[dry-run] ' if dry_run else ''}{len(items)} job(s) processed: {summary['autoSent']} "
+                f"{'would auto-send' if dry_run else 'auto-sent'}, {summary['queued']} "
+                f"{'would wait for you' if dry_run else 'waiting for you'}")
+        result = finish(status, done)
         if status == "error" or summary["autoSent"] or summary["queued"] or summary["qualified"]:
-            notifier.run_summary(user_id, status, summary)
+            notifier.run_summary(user_id, status, summary, items=items)
         return result
     finally:
         lock.release()

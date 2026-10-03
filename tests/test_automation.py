@@ -339,6 +339,267 @@ def test_linkedin_provider_raises_on_authwall():
         ("linkedin", "LinkedIn shows a sign-in wall")]
 
 
+# --- command expiry, run documents and live progress --------------------------------------------------
+
+def _snapshot(db, skip=("automation_runs",)):
+    import copy
+    return {name: copy.deepcopy(coll.docs) for name, coll in db.colls.items() if name not in skip}
+
+
+class _RunEnv:
+    """Keeps run_for_user away from the repository's lock/status files."""
+
+    def __enter__(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = (runner.RUN_LOCK_FILE, runner.dashboard_pipeline_running)
+        runner.RUN_LOCK_FILE = os.path.join(self.tmp.name, ".automation_run.lock")
+        runner.dashboard_pipeline_running = lambda: False
+        return self
+
+    def __exit__(self, *exc):
+        runner.RUN_LOCK_FILE, runner.dashboard_pipeline_running = self.saved
+        self.tmp.cleanup()
+
+
+def test_command_expiry():
+    import automation_worker
+    db = fresh_db()
+    saved_ttl = os.environ.get("AUTOMATION_COMMAND_TTL_SECONDS")
+    os.environ["AUTOMATION_COMMAND_TTL_SECONDS"] = "60"
+    try:
+        assert st.command_ttl_seconds() == 60
+        now = datetime.utcnow()
+        stale_run = runner.create_run_doc(USER, db, trigger="manual", source="mcp")
+        stale = db["automation_commands"].insert_one({
+            "userId": USER, "command": "run", "source": "mcp", "createdAt": now - timedelta(minutes=20),
+            "consumedAt": None, "runId": stale_run}).inserted_id
+        no_date = db["automation_commands"].insert_one({"userId": USER, "command": "run", "source": "dashboard",
+                                                        "consumedAt": None}).inserted_id
+        fresh_run = runner.create_run_doc(USER, db, trigger="manual", source="mcp")
+        fresh = db["automation_commands"].insert_one({
+            "userId": USER, "command": "run", "source": "mcp", "createdAt": now, "consumedAt": None,
+            "runId": fresh_run, "sources": ["naukri"]}).inserted_id
+        assert st.pending_command_count(USER, db) == 1
+
+        worker = automation_worker.Worker(dry_run=False)
+        worker.poll_commands()
+        for cid in (stale, no_date):
+            cmd = db["automation_commands"].find_one({"_id": cid})
+            assert cmd["result"] == "expired" and isinstance(cmd["consumedAt"], datetime), cmd
+        run = db["automation_runs"].find_one({"_id": stale_run})
+        assert run["status"] == "expired" and run["phase"] == "done" and "60 s" in run["phaseDetail"]
+        cmd = db["automation_commands"].find_one({"_id": fresh})
+        assert cmd["result"] == "run queued" and cmd["consumedAt"]
+        # Only the fresh command became a run, and it carries its run document and sources
+        assert worker.pending_runs == [(USER, "manual", {"run_id": fresh_run, "sources": ["naukri"], "source": "mcp"})]
+        assert db["automation_runs"].find_one({"_id": fresh_run})["status"] == "queued"
+        assert st.pending_command_count(USER, db) == 0
+
+        # A dashboard/Telegram command (no runId) gets a run document; with a run already waiting it is merged away
+        tg = db["automation_commands"].insert_one({"userId": USER, "command": "run", "source": "telegram",
+                                                   "createdAt": datetime.utcnow(), "consumedAt": None}).inserted_id
+        worker.poll_commands()
+        cmd = db["automation_commands"].find_one({"_id": tg})
+        assert cmd["result"] == "run already queued" and cmd["runId"]
+        assert db["automation_runs"].find_one({"_id": cmd["runId"]})["status"] == "skipped"
+        assert len(worker.pending_runs) == 1
+        # A scheduled run that is waiting takes over the run document of a manual command
+        other = ObjectId()
+        worker.request_run(other, "schedule")
+        assert worker.request_run(other, "manual", run_id=fresh_run, source="mcp")
+        assert worker.pending_runs[-1] == (other, "manual", {"run_id": fresh_run, "sources": None, "source": "mcp"})
+        # Startup closes runs whose process died
+        dead = db["automation_runs"].insert_one({"userId": USER, "status": "running", "pid": 0}).inserted_id
+        mine = db["automation_runs"].insert_one({"userId": USER, "status": "running", "pid": os.getpid()}).inserted_id
+        worker.fail_stale_runs()
+        assert db["automation_runs"].find_one({"_id": dead})["status"] == "error"
+        assert db["automation_runs"].find_one({"_id": mine})["status"] == "running"
+    finally:
+        if saved_ttl is None:
+            os.environ.pop("AUTOMATION_COMMAND_TTL_SECONDS", None)
+        else:
+            os.environ["AUTOMATION_COMMAND_TTL_SECONDS"] = saved_ttl
+    assert st.command_ttl_seconds() == (int(saved_ttl) if saved_ttl else 900)
+
+
+SCRAPE_OUTPUT = """>>> Running Scraper: LinkedIn (Role: 'Dev', Loc: 'Pune') <<<
+Extracted 18 raw jobs from LinkedIn.
+>>> Running Scraper: Naukri (Role: 'Dev', Loc: 'Pune') <<<
+Extracted 7 raw jobs from Naukri.
+Raw Scraped: 25 | Qualified: 3 | Newly Inserted: 3
+"""
+
+
+def test_scrape_progress_detail():
+    partial = SCRAPE_OUTPUT.split("Extracted 7")[0]
+    assert runner.scrape_progress(partial) == ("LinkedIn 18 scraped; now: Naukri", 18)
+    assert runner.scrape_progress(SCRAPE_OUTPUT) == ("LinkedIn 18, Naukri 7 scraped; filtering / saving", 25)
+    assert runner.scrape_progress("") == ("", 0)
+
+
+def test_run_writes_progress_and_items():
+    db = fresh_db()
+    sent = []
+    _patch_smtp(sent)
+    st.save_settings(USER, {"enabled": True, "activeHours": {"start": "00:00", "end": "00:00"},
+                            "sources": ["linkedin", "indeed"]}, db)
+    parse = {"https://jobs/p1": {"extractedEmail": "hr@alpha.io"}, "https://jobs/p2": {"extractedEmail": "hr@beta.io"},
+             "https://jobs/p3": {}}
+    seen = {}
+
+    def scraper(user_id, sources, max_jobs):
+        seen["sources"] = list(sources)
+        seen["during"] = db["automation_runs"].find_one({"_id": run_id})
+        later = datetime.utcnow() + timedelta(seconds=5)
+        for ref, company, score in (("https://jobs/p1", "Alpha", 92), ("https://jobs/p2", "Beta", 70),
+                                    ("https://jobs/p3", "Gamma", 95), ("https://jobs/p4", "Delta", 60)):
+            db["jobs"].insert_one({"userId": USER, "ReferenceURL": ref, "Title": "Frontend Dev", "Company": company,
+                                   "Score": score, "Status": "Filtered", "created_at": later})
+        return 0, SCRAPE_OUTPUT
+
+    def jd_runner(job):
+        if job["ReferenceURL"] == "https://jobs/p4":
+            raise RuntimeError("jd_parser exploded")
+        return parse[job["ReferenceURL"]]
+
+    details = []
+    runs = db["automation_runs"]
+    original_update = runs.update_one
+
+    def recording_update(flt, update, **kw):
+        detail = (update.get("$set") or {}).get("phaseDetail")
+        if detail:
+            details.append(((update["$set"]).get("phase"), detail))
+        return original_update(flt, update, **kw)
+
+    runs.update_one = recording_update
+    summaries = []
+
+    class Notifier(runner.NullNotifier):
+        def run_summary(self, user_id, status, summary, items=None):
+            summaries.append((status, list(items or [])))
+
+    run_id = runner.create_run_doc(USER, db, trigger="manual", source="mcp")
+    assert runs.find_one({"_id": run_id})["phase"] == "queued"
+    with _RunEnv():
+        result = runner.run_for_user(USER, trigger="manual", db=db, dry_run=False, notifier=Notifier(),
+                                     scraper=scraper, jd_runner=jd_runner, run_id=run_id, sources=["naukri", "bogus"])
+    assert seen["sources"] == ["naukri"]  # one-run override; the saved sources are untouched
+    assert st.load_settings(USER, db)["sources"] == ["linkedin", "indeed"]
+    assert seen["during"]["status"] == "running" and seen["during"]["phase"] == "scraping"
+    assert seen["during"]["pid"] == os.getpid()
+    assert runs.count_documents({}) == 1 and result["runId"] == str(run_id) and result["status"] == "ok"
+
+    run = runs.find_one({"_id": run_id})
+    assert run["status"] == "ok" and run["phase"] == "done" and run["dryRun"] is False
+    assert run["trigger"] == "manual" and run["source"] == "mcp" and run["sources"] == ["naukri"]
+    assert isinstance(run["updatedAt"], datetime) and isinstance(run["finishedAt"], datetime)
+    assert run["summary"]["scraped"] == 25 and run["summary"]["qualified"] == 3
+    assert run["summary"]["autoSent"] == 1 and run["summary"]["queued"] == 2 and len(run["summary"]["errors"]) == 1
+    assert ("processing", "job 1/4: Frontend Dev @ Gamma") in details and details[-1][0] == "done", details
+    assert ("processing", "job 4/4: Frontend Dev @ Delta") in details
+
+    by_company = {i["company"]: i for i in run["items"]}
+    assert [i["company"] for i in run["items"]] == ["Gamma", "Alpha", "Beta", "Delta"]  # best score first
+    for i in run["items"]:
+        assert set(i) == {"jobRef", "title", "company", "score", "outcome", "reason", "contactEmail",
+                          "emailVerified", "queueId"}, i
+    alpha = by_company["Alpha"]
+    assert alpha["outcome"] == "auto_sent" and alpha["contactEmail"] == "hr@alpha.io" and alpha["emailVerified"]
+    assert q.get_item(alpha["queueId"], db)["status"] == "sent" and len(sent) == 1
+    assert by_company["Beta"]["outcome"] == "queued_pending_approval" and "below" in by_company["Beta"]["reason"]
+    gamma = by_company["Gamma"]
+    assert gamma["outcome"] == "queued_pending_email" and gamma["contactEmail"] is None
+    assert q.get_item(gamma["queueId"], db)["status"] == "pending_email"
+    delta = by_company["Delta"]
+    assert delta["outcome"] == "error" and "exploded" in delta["reason"] and delta["queueId"] is None
+    assert summaries and summaries[0][0] == "ok" and len(summaries[0][1]) == 4
+    assert st.load_settings(USER, db)["lastRunStatus"] == "ok"
+    assert runner.active_run(USER, db) is None
+
+    # A second run finds p1-p3 queued already; a job already sent/skipped is reported as skipped
+    job = {"ReferenceURL": "https://jobs/p1", "Title": "Frontend Dev", "Company": "Alpha", "Score": 92}
+    again = runner.process_job_item(job, USER, st.load_settings(USER, db), db, jd_runner=lambda j: parse["https://jobs/p1"])
+    assert again["outcome"] == "skipped" and again["reason"] == "Already sent" and len(sent) == 1
+
+
+def test_dry_run_writes_only_the_run_doc():
+    db = fresh_db()
+    sent = []
+    _patch_smtp(sent)
+    st.save_settings(USER, {"enabled": True, "activeHours": {"start": "00:00", "end": "00:00"},
+                            "lastRunAt": datetime.utcnow() - timedelta(hours=2)}, db)
+    db["hr_contacts"].insert_one({"company_name": "Alpha", "proEmail": "hr@alpha.io", "firstName": "Asha",
+                                  "verificationStatus": "deliverable"})
+    for ref, company, score in (("https://jobs/d1", "Alpha", 93), ("https://jobs/d2", "Beta", 88)):
+        db["jobs"].insert_one({"userId": USER, "ReferenceURL": ref, "Title": "Dev", "Company": company, "Score": score,
+                               "Status": "Filtered", "created_at": datetime.utcnow()})
+    before = _snapshot(db)
+
+    def forbidden(*a, **k):
+        raise AssertionError("a dry run must not scrape or run jd_parser")
+
+    # 1) dry_run=True on a writable database: the runner itself writes nothing but the run document
+    with _RunEnv():
+        result = runner.run_for_user(USER, trigger="manual", db=db, dry_run=True, scraper=forbidden,
+                                     jd_runner=forbidden)
+    assert _snapshot(db) == before and sent == []
+    run = db["automation_runs"].find_one({"_id": ObjectId(result["runId"])})
+    assert run["dryRun"] is True and run["status"] == "ok" and run["phase"] == "done"
+    outcomes = {i["company"]: i for i in run["items"]}
+    assert outcomes["Alpha"]["outcome"] == "would_auto_send" and outcomes["Alpha"]["contactEmail"] == "hr@alpha.io"
+    assert outcomes["Alpha"]["reason"].startswith("would auto-send") and outcomes["Alpha"]["queueId"] is None
+    assert outcomes["Beta"]["outcome"] == "would_queue" and "No recruiter email" in outcomes["Beta"]["reason"]
+    assert run["summary"]["autoSent"] == 1 and run["summary"]["queued"] == 1
+    assert "[dry-run]" in run["phaseDetail"]
+
+    # 2) the wrapper --dry-run uses: every write is dropped except to automation_runs
+    ro = adb.ReadOnlyDB(db, writable=("automation_runs",))
+    ro["automation_queue"].insert_one({"userId": USER, "jobRef": "x"})
+    ro["automation_settings"].update_one({"userId": USER}, {"$set": {"paused": True}})
+    ro["jobs"].update_many({}, {"$set": {"Status": "Gone"}})
+    assert _snapshot(db) == before
+    run_id = runner.create_run_doc(USER, ro, dry_run=True, source="mcp")
+    with _RunEnv():
+        runner.run_for_user(USER, trigger="manual", db=ro, dry_run=True, scraper=forbidden, jd_runner=forbidden,
+                            run_id=run_id)
+    assert _snapshot(db) == before and db["automation_runs"].count_documents({}) == 2
+    assert len(db["automation_runs"].find_one({"_id": run_id})["items"]) == 2
+
+
+def test_telegram_status_and_summary_show_run():
+    db = fresh_db()
+    bot, http = make_bot(db)
+    bot.cmd_status()
+    assert "Run in progress" not in http.sent_texts()[-1]
+    run_id = runner.create_run_doc(USER, db, source="mcp")
+    db["automation_runs"].update_one({"_id": run_id}, {"$set": {
+        "status": "running", "phase": "processing", "phaseDetail": "job 4/12: Frontend Dev @ Acme <x>",
+        "summary": {"autoSent": 1, "queued": 2}}})
+    bot.cmd_status()
+    text = http.sent_texts()[-1]
+    assert "Run in progress</b>: processing - job 4/12: Frontend Dev @ Acme &lt;x&gt;" in text
+    assert "1 auto-sent, 2 waiting" in text
+    # A run that stopped updating (crashed) is not shown as live
+    db["automation_runs"].update_one({"_id": run_id}, {"$set": {"updatedAt": datetime.utcnow() - timedelta(hours=1)}})
+    bot.cmd_status()
+    assert "Run in progress" not in http.sent_texts()[-1]
+
+    items = [{"title": "Dev", "company": "Alpha", "outcome": "auto_sent", "contactEmail": "hr@alpha.io", "score": 92}]
+    items += [{"title": f"Dev {n}", "company": "Beta", "outcome": "queued_pending_approval", "score": 70,
+               "reason": "Score 70 is below the auto-send threshold 85"} for n in range(14)]
+    items.append({"title": "Bad", "company": "Zeta", "outcome": "error", "reason": "x"})
+    bot.run_summary(USER, "ok", {"scraped": 30, "qualified": 15, "autoSent": 1, "queued": 14, "errors": []}, items=items)
+    text = http.sent_texts()[-1]
+    lines = text.split("\n")
+    assert lines[2] == "Sent: Dev @ Alpha -> hr@alpha.io"
+    assert lines[3].startswith("Waiting: Dev 0 @ Beta (70) - Score 70")
+    assert len(lines) == 2 + 10 and lines[-1].startswith("... and 6 more") and "Zeta" not in text
+    bot.run_summary(USER, "ok", {"scraped": 1})  # items are optional
+    assert http.sent_texts()[-1].count("\n") == 1
+
+
 def _run_all():
     failures = 0
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]

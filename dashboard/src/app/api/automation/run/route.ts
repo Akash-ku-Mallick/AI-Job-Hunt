@@ -28,7 +28,8 @@ export async function POST(request: Request) {
     // Avoid piling up identical unconsumed commands from repeated clicks.
     const pending = await db
       .collection('automation_commands')
-      .findOne({ userId, command, consumedAt: null });
+      // The worker expires unconsumed commands after 15 minutes, so older ones don't count as pending.
+      .findOne({ userId, command, consumedAt: null, createdAt: { $gte: new Date(now.getTime() - 15 * 60 * 1000) } });
     if (pending) {
       return NextResponse.json({ success: true, queued: false, message: `A ${command} command is already pending` });
     }

@@ -155,6 +155,27 @@ export function serializeQueueItem(doc: Document) {
   };
 }
 
+const str = (v: unknown): string => (v == null ? '' : typeof v === 'string' ? v : String(v));
+
+/** Last 50 per-job results of a run, with every value reduced to a plain string/number/boolean. */
+export function serializeRunItems(items: unknown) {
+  if (!Array.isArray(items)) return [];
+  return items.slice(-50).map((raw) => {
+    const it = (raw && typeof raw === 'object' ? raw : {}) as Document;
+    return {
+      jobRef: str(it.jobRef),
+      title: str(it.title),
+      company: str(it.company),
+      score: typeof it.score === 'number' ? it.score : null,
+      outcome: str(it.outcome),
+      reason: str(it.reason),
+      contactEmail: it.contactEmail ? str(it.contactEmail) : null,
+      emailVerified: !!it.emailVerified,
+      queueId: it.queueId ? str(it.queueId) : null,
+    };
+  });
+}
+
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const projectRoot = path.join(process.cwd(), '..');

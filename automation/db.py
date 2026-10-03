@@ -69,10 +69,16 @@ class ReadOnlyCollection:
 
 
 class ReadOnlyDB:
-    def __init__(self, db):
+    """Reads pass through; writes are dropped, except to the collections named in `writable`
+    (--dry-run keeps its automation_runs document so the run can be followed)."""
+
+    def __init__(self, db, writable=()):
         self._db = db
+        self._writable = frozenset(writable)
 
     def __getitem__(self, name):
+        if name in self._writable:
+            return self._db[name]
         return ReadOnlyCollection(self._db[name], name)
 
     def __getattr__(self, name):

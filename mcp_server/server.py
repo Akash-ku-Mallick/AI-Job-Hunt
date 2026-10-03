@@ -516,10 +516,52 @@ def _automation_user(db, user: str = ""):
 
 
 @server.tool()
-def run_automation(user: str = "") -> str:
-    """Ask the automation worker to start a run now (scrape, JD automation, auto-send or queue).
+def run_automation(user: str = "", dry_run: bool = False, sources: str = "", wait_seconds: int = 0) -> str:
+    """Start an automation run now: scrape, JD automation, recruiter lookup, then auto-send or queue each job.
+
+    IMPORTANT: a real run may SEND EMAILS AUTOMATICALLY, without asking, for jobs that pass the auto-send
+    rules (score >= autoSend.minScore, verified recruiter email, inside active hours, under the daily cap, no
+    email to that company in 30 days). Use dry_run=True to preview what would be sent or queued: a dry run
+    never scrapes, sends or queues anything.
+
+    If the worker is online the run is handed to it; if it is offline (or for a dry run) a one-off run is
+    started in the background on this PC, so the run happens either way. Returns run_id and mode
+    ("worker", "one-off" or "dry-run"); follow it with automation_run_status(run_id). Refuses to start a
+    one-off run while another scrape or run is active.
 
     Args:
+        user: Optional user id or email; defaults to the primary user.
+        dry_run: True = preview only (no scrape, no email, nothing queued).
+        sources: Optional one-run override of the saved sources, e.g. "linkedin,naukri"
+                 (linkedin, indeed, hirist, naukri). Empty = the automation settings' sources.
+        wait_seconds: 0-50. Wait up to this long and include the run status if it finishes in time
+                      (useful for dry runs); otherwise the reply says it is still running.
+    """
+    db = get_db() if mongo_client else None
+    if db is None:
+        return json.dumps({"success": False, "error": "MongoDB is not available."})
+    uid = _automation_user(db, user)
+    if uid is None:
+        return json.dumps({"success": False, "error": f"User '{user}' not found."})
+    from mcp_server import automation_tools
+    return json.dumps(serialize_val(automation_tools.start_run(db, uid, dry_run=dry_run, sources=sources,
+                                                               wait_seconds=wait_seconds)),
+                      indent=2, ensure_ascii=False)
+
+
+@server.tool()
+def automation_run_status(run_id: str = "", user: str = "") -> str:
+    """Progress and results of an automation run (the latest one when run_id is empty).
+
+    Returns status (queued, running, ok, error, auth_required, skipped, expired, failed), phase
+    (queued, scraping, processing, done) with phaseDetail (e.g. "job 4/12: Frontend Dev @ Acme"), elapsed
+    seconds, summary counts, the emails that were auto-sent (title, company, contactEmail), the jobs waiting
+    for a decision (queueId, title, company, score, reason, contactEmail) - resolve each with
+    resolve_queue_item(queueId, "send" | "skip", email?) - errors, a login-required notice, dryRun, nextRunAt
+    and, for one-off runs, the last log lines and whether the process is still alive.
+
+    Args:
+        run_id: A run_id from run_automation, or a commandId; empty = the latest run.
         user: Optional user id or email; defaults to the primary user.
     """
     db = get_db() if mongo_client else None
@@ -528,19 +570,14 @@ def run_automation(user: str = "") -> str:
     uid = _automation_user(db, user)
     if uid is None:
         return json.dumps({"success": False, "error": f"User '{user}' not found."})
-    res = db["automation_commands"].insert_one({"userId": uid, "command": "run", "source": "mcp",
-                                                "createdAt": datetime.utcnow(), "consumedAt": None})
-    hb = db["automation_heartbeat"].find_one({"_id": "worker"}) or {}
-    online = bool(hb.get("updatedAt")) and (datetime.utcnow() - hb["updatedAt"]).total_seconds() < 120
-    return json.dumps({"success": True, "commandId": str(res.inserted_id), "userId": str(uid),
-                       "workerOnline": online,
-                       "note": "The worker picks this up within ~10 s." if online else
-                               "The worker looks offline; start it with scripts/start_automation_worker.bat."})
+    from mcp_server import automation_tools
+    return json.dumps(serialize_val(automation_tools.run_status(db, uid, run_id)), indent=2, ensure_ascii=False)
 
 
 @server.tool()
 def automation_status(user: str = "") -> str:
-    """Automation settings, last run, worker heartbeat age, emails sent today and pending queue counts.
+    """Automation settings, the current/last run (id, phase, summary), worker heartbeat age, emails sent
+    today, pending queue counts and the number of commands still waiting for the worker.
 
     Args:
         user: Optional user id or email; defaults to the primary user.
@@ -557,13 +594,18 @@ def automation_status(user: str = "") -> str:
     settings.pop("telegramOffset", None)
     hb = db["automation_heartbeat"].find_one({"_id": "worker"}) or {}
     age = (datetime.utcnow() - hb["updatedAt"]).total_seconds() if hb.get("updatedAt") else None
-    last_run = db["automation_runs"].find_one({"userId": uid}, {"log": 0}, sort=[("startedAt", -1)])
+    last_run = db["automation_runs"].find_one({"userId": uid}, {"log": 0, "items": 0}, sort=[("startedAt", -1)])
     counts = auto_queue.status_counts(uid, db)
+    from mcp_server import automation_tools
+    extras = automation_tools.status_extras(db, uid)
     return json.dumps(serialize_val({
         "success": True,
         "userId": uid,
         "settings": settings,
         "lastRun": last_run,
+        "run": extras["run"],
+        "pendingCommands": extras["pendingCommands"],
+        "commandTtlSeconds": extras["commandTtlSeconds"],
         "heartbeatAgeSeconds": age,
         "workerOnline": age is not None and age < 120,
         "sentToday": auto_settings.sent_today_count(uid, db),

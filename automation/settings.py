@@ -1,5 +1,6 @@
 """automation_settings: defaults, load/save, active hours, daily email count and company dedupe."""
 import copy
+import os
 from datetime import datetime, timedelta, timezone
 
 from bson import ObjectId
@@ -8,6 +9,9 @@ from .db import get_db
 
 SETTINGS = "automation_settings"
 QUEUE = "automation_queue"
+COMMANDS = "automation_commands"
+RUNS = "automation_runs"
+DEFAULT_COMMAND_TTL_SECONDS = 900
 VALID_SOURCES = ("linkedin", "indeed", "hirist", "naukri")
 DEDUPE_DAYS = 30
 MIN_INTERVAL_MINUTES = 30
@@ -82,6 +86,62 @@ def enabled_user_ids(db=None):
     if db is None:
         return []
     return [d["userId"] for d in db[SETTINGS].find({"enabled": True}, {"userId": 1}) if d.get("userId")]
+
+
+# --- commands -------------------------------------------------------------------------------------
+
+def command_ttl_seconds():
+    """AUTOMATION_COMMAND_TTL_SECONDS (default 900): an unconsumed command older than this is never run."""
+    try:
+        return max(30, int(float(os.environ.get("AUTOMATION_COMMAND_TTL_SECONDS", DEFAULT_COMMAND_TTL_SECONDS))))
+    except (TypeError, ValueError):
+        return DEFAULT_COMMAND_TTL_SECONDS
+
+
+def command_expired(cmd, now=None):
+    """True for a command that waited longer than the TTL (or has no usable createdAt)."""
+    created = (cmd or {}).get("createdAt")
+    if not isinstance(created, datetime):
+        return True
+    return ((now or datetime.utcnow()) - created).total_seconds() > command_ttl_seconds()
+
+
+def expire_commands(db=None, user_id=None, now=None):
+    """Marks every unconsumed command older than the TTL as consumed with result "expired" (it is
+    never executed) and closes the queued run document it points to. Returns the expired commands."""
+    db = db if db is not None else get_db()
+    if db is None:
+        return []
+    now = now or datetime.utcnow()
+    flt = {"consumedAt": None}
+    if user_id is not None:
+        flt["userId"] = to_oid(user_id)
+    expired = []
+    for cmd in list(db[COMMANDS].find(flt)):
+        if not command_expired(cmd, now):
+            continue
+        res = db[COMMANDS].update_one({"_id": cmd["_id"], "consumedAt": None},
+                                      {"$set": {"consumedAt": now, "result": "expired"}})
+        if not getattr(res, "matched_count", 0):
+            continue
+        expired.append(cmd)
+        if cmd.get("runId") is not None:
+            db[RUNS].update_one(
+                {"_id": cmd["runId"], "status": "queued"},
+                {"$set": {"status": "expired", "phase": "done", "finishedAt": now, "updatedAt": now,
+                          "phaseDetail": f"Not started: the worker did not pick the command up within "
+                                         f"{command_ttl_seconds()} s"}})
+    return expired
+
+
+def pending_command_count(user_id, db=None, now=None):
+    """Unconsumed commands that are still inside the TTL."""
+    db = db if db is not None else get_db()
+    if db is None:
+        return 0
+    cutoff = (now or datetime.utcnow()) - timedelta(seconds=command_ttl_seconds())
+    return db[COMMANDS].count_documents({"userId": to_oid(user_id), "consumedAt": None,
+                                         "createdAt": {"$gte": cutoff}})
 
 
 # --- time helpers ---------------------------------------------------------------------------------

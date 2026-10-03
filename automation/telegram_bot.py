@@ -156,10 +156,25 @@ class TelegramBot:
 
     # --- notifications (runner / worker) ----------------------------------------------------------
 
-    def run_summary(self, user_id, status, summary):
+    @staticmethod
+    def summary_lines(items, limit=10):
+        """Short "what happened" lines for the run summary: auto-sent first, then waiting; at most `limit`."""
+        auto = [i for i in (items or []) if i.get("outcome") in ("auto_sent", "would_auto_send")]
+        waiting = [i for i in (items or []) if str(i.get("outcome") or "").startswith(("queued_", "would_queue"))]
+        rows = [f"Sent: {esc(i.get('title'))} @ {esc(i.get('company'))} -> {esc(i.get('contactEmail'))}" for i in auto]
+        rows += [f"Waiting: {esc(i.get('title'))} @ {esc(i.get('company'))} ({esc(round(float(i.get('score') or 0)))})"
+                 + (f" - {esc(i['reason'])}" if i.get("reason") else "") for i in waiting]
+        if len(rows) > limit:
+            rows = rows[:limit - 1] + [f"... and {len(rows) - (limit - 1)} more (/queue shows what is waiting)"]
+        return rows
+
+    def run_summary(self, user_id, status, summary, items=None):
         text = (f"<b>Run finished</b> ({esc(status)})\nScraped {summary.get('scraped', 0)}, "
                 f"qualified {summary.get('qualified', 0)}, auto-sent {summary.get('autoSent', 0)}, "
                 f"waiting for you {summary.get('queued', 0)}")
+        rows = self.summary_lines(items)
+        if rows:
+            text += "\n" + "\n".join(rows)
         errors = summary.get("errors") or []
         if errors:
             text += "\nErrors:\n" + "\n".join(f"- {esc(e)}" for e in errors[:5])
@@ -302,8 +317,17 @@ class TelegramBot:
         sent = st.sent_today_count(self.user_id, self.db)
         state = "paused" if s.get("paused") else ("on" if s.get("enabled") else "off")
         summary = s.get("lastRunSummary") or {}
+        from . import runner  # imported here: runner is not needed to build a bot
+        live = runner.active_run(self.user_id, self.db)
+        live_line = ""
+        if live:
+            counts_now = live.get("summary") or {}
+            live_line = (f"<b>Run in progress</b>: {esc(live.get('phase') or live.get('status'))}"
+                         + (f" - {esc(live['phaseDetail'])}" if live.get("phaseDetail") else "")
+                         + f" ({counts_now.get('autoSent', 0)} auto-sent, {counts_now.get('queued', 0)} waiting"
+                         + (", dry run" if live.get("dryRun") else "") + ")\n")
         self.send(
-            f"<b>Automation {state}</b>\n"
+            f"<b>Automation {state}</b>\n" + live_line +
             f"Last run: {_fmt_time(s.get('lastRunAt'))} ({esc(s.get('lastRunStatus') or '-')})"
             + (f", {summary.get('autoSent', 0)} auto-sent, {summary.get('queued', 0)} queued" if summary else "")
             + f"\nNext run: {_fmt_time(s.get('nextRunAt'))}\n"

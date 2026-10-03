@@ -4,9 +4,11 @@ Job-hunt automation worker (see docs/automation.md).
     python automation_worker.py                 # run forever for every user with automation enabled
     python automation_worker.py --once          # one run for each enabled user, then exit
     python automation_worker.py --once --user-id <id> --dry-run
+    python automation_worker.py --once --user-id <id> --run-id <automation_runs id> [--sources linkedin naukri]
 
---dry-run never sends email or Telegram messages and never writes to MongoDB: it reads settings and
-jobs, skips the scrape and jd_parser, and logs what it would do.
+--dry-run never scrapes, never sends email or Telegram messages and writes nothing to MongoDB except its
+own automation_runs document (dryRun: true): it reads settings and jobs, skips jd_parser, and records
+what it would do. --run-id is how the MCP tool run_automation starts a one-off run it can follow.
 """
 import argparse
 import logging
@@ -66,10 +68,10 @@ class MultiNotifier:
     def _bot(self, user_id):
         return self.worker.bot(user_id)
 
-    def run_summary(self, user_id, status, summary):
+    def run_summary(self, user_id, status, summary, items=None):
         bot = self._bot(user_id)
         if bot:
-            bot.run_summary(user_id, status, summary)
+            bot.run_summary(user_id, status, summary, items=items)
 
     def auth_required(self, user_id, providers, message):
         bot = self._bot(user_id)
@@ -88,15 +90,17 @@ class MultiNotifier:
 
 
 class Worker:
-    def __init__(self, dry_run=False, only_user=None):
+    def __init__(self, dry_run=False, only_user=None, run_id=None, sources=None):
         self.dry_run = dry_run
         self.only_user = st.to_oid(only_user) if only_user else None
+        self.run_id = run_id          # --once: the automation_runs document to use
+        self.sources = sources        # --once: one-run override of settings.sources
         self.stop = threading.Event()
         self.bots = {}           # user_id -> TelegramBot (None when not configured)
         self.poll_threads = {}   # user_id -> Thread
         self.run_thread = None
         self.active_user = None
-        self.pending_runs = []   # [(user_id, trigger)]
+        self.pending_runs = []   # [(user_id, trigger, {run_id, sources, source})]
         self.notifier = MultiNotifier(self)
         self.users = []
 
@@ -144,24 +148,50 @@ class Worker:
         if getattr(res, "modified_count", 0):
             log.warning("Marked %s interrupted 'sending' item(s) as failed.", res.modified_count)
 
+    def expire_commands(self):
+        """A command nobody consumed within AUTOMATION_COMMAND_TTL_SECONDS is closed, never executed."""
+        for cmd in st.expire_commands(self.db, self.only_user):
+            log.warning("Command %s for %s from %s expired (created %s); not executed.", cmd.get("command"),
+                        cmd.get("userId"), cmd.get("source"), cmd.get("createdAt"))
+
+    def fail_stale_runs(self):
+        n = runner.fail_stale_runs(self.db)
+        if n:
+            log.warning("Marked %s interrupted run(s) as error.", n)
+
     def poll_commands(self):
+        self.expire_commands()
         flt = {"consumedAt": None}
         if self.only_user is not None:
             flt["userId"] = self.only_user
         for cmd in list(self.db["automation_commands"].find(flt).sort("createdAt", 1).limit(20)):
+            if st.command_expired(cmd):
+                continue  # only still here when the database is read-only (--dry-run)
             uid, name = cmd.get("userId"), cmd.get("command")
-            result = "ok"
+            result, extra = "ok", {}
             if name == "run":
-                self.request_run(uid, "manual")
-                result = "run queued"
+                run_id = cmd.get("runId")
+                if run_id is None and not self.dry_run:
+                    # Dashboard/Telegram commands get their run document here, so every command has a runId
+                    run_id = runner.create_run_doc(uid, self.db, trigger="manual", source=cmd.get("source"),
+                                                   sources=cmd.get("sources"))
+                    extra["runId"] = run_id
+                if self.request_run(uid, "manual", run_id=run_id, sources=cmd.get("sources"),
+                                    source=cmd.get("source")):
+                    result = "run queued"
+                else:
+                    result = "run already queued"
+                    if run_id is not None:
+                        runner.fail_run(run_id, "Skipped: another run was already queued for this user", self.db,
+                                        status="skipped")
             elif name in ("pause", "resume"):
                 # The dashboard/Telegram may already have set `paused`; setting it again is harmless
                 st.save_settings(uid, {"paused": name == "pause"}, self.db)
             else:
                 result = f"unknown command {name}"
             log.info("Command %s for %s from %s: %s", name, uid, cmd.get("source"), result)
-            self.db["automation_commands"].update_one({"_id": cmd["_id"]},
-                                                      {"$set": {"consumedAt": datetime.utcnow(), "result": result}})
+            self.db["automation_commands"].update_one(
+                {"_id": cmd["_id"]}, {"$set": dict(extra, consumedAt=datetime.utcnow(), result=result)})
 
     def send_approved(self):
         flt = {"status": "approved"}
@@ -195,17 +225,27 @@ class Worker:
 
     # --- runs -------------------------------------------------------------------------------------
 
-    def request_run(self, user_id, trigger):
+    def request_run(self, user_id, trigger, run_id=None, sources=None, source=None):
+        """Queues a run. Returns False when one is already queued for the user and this request could
+        not be merged into it (a waiting run without a run document takes over the given one)."""
         user_id = st.to_oid(user_id)
-        if all(u != user_id for u, _ in self.pending_runs):
-            self.pending_runs.append((user_id, trigger))
+        opts = {"run_id": run_id, "sources": sources, "source": source}
+        for i, (u, _, pending) in enumerate(self.pending_runs):
+            if u != user_id:
+                continue
+            if run_id is not None and pending.get("run_id") is None:
+                self.pending_runs[i] = (user_id, trigger, opts)
+                return True
+            return run_id is None
+        self.pending_runs.append((user_id, trigger, opts))
+        return True
 
     def start_next_run(self):
         if self.run_thread and self.run_thread.is_alive():
             return
         if not self.pending_runs:
             return
-        user_id, trigger = self.pending_runs.pop(0)
+        user_id, trigger, opts = self.pending_runs.pop(0)
         if trigger == "schedule" and not self.run_due(user_id):
             return  # a run finished since this was queued and moved nextRunAt
         self.active_user = user_id
@@ -213,10 +253,13 @@ class Worker:
         def _target():
             try:
                 result = runner.run_for_user(user_id, trigger=trigger, db=self.db, dry_run=self.dry_run,
-                                             notifier=self.notifier)
+                                             notifier=self.notifier, run_id=opts.get("run_id"),
+                                             sources=opts.get("sources"), source=opts.get("source"))
                 log.info("Run for %s (%s) finished: %s", user_id, trigger, result)
-            except Exception:
+            except Exception as e:
                 log.exception("Run for %s crashed", user_id)
+                if opts.get("run_id") is not None:
+                    self._safe(lambda: runner.fail_run(opts["run_id"], f"Run crashed: {e}", self.db))
             finally:
                 self.active_user = None
 
@@ -233,8 +276,11 @@ class Worker:
 
     def run_forever(self):
         log.info("Automation worker %s started (pid %s, dry_run=%s)", VERSION, os.getpid(), self.dry_run)
-        self._safe(lambda: q.ensure_indexes(self.db))
+        if not self.dry_run:  # a dry run creates nothing, not even indexes
+            self._safe(lambda: q.ensure_indexes(self.db))
         self._safe(self.reset_stale_sending)
+        self._safe(self.expire_commands)
+        self._safe(self.fail_stale_runs)
         last = {"hb": 0, "cmd": 0, "appr": 0, "sched": 0, "users": 0}
         while not self.stop.is_set():
             now = time.monotonic()
@@ -261,7 +307,8 @@ class Worker:
         log.info("Automation worker stopped.")
 
     def run_once(self):
-        self._safe(lambda: q.ensure_indexes(self.db))
+        if not self.dry_run:  # a dry run creates nothing, not even indexes
+            self._safe(lambda: q.ensure_indexes(self.db))
         users = [self.only_user] if self.only_user is not None else st.enabled_user_ids(self.db)
         self.users = users
         if not users:
@@ -272,8 +319,14 @@ class Worker:
             s = st.load_settings(uid, self.db)
             if not s.get("enabled"):
                 log.info("User %s does not have automation enabled; running anyway because --user-id was given.", uid)
-            result = runner.run_for_user(uid, trigger="manual", db=self.db, dry_run=self.dry_run,
-                                         notifier=self.notifier)
+            try:
+                result = runner.run_for_user(uid, trigger="manual", db=self.db, dry_run=self.dry_run,
+                                             notifier=self.notifier, run_id=self.run_id, sources=self.sources)
+            except Exception as e:
+                log.exception("Run for %s crashed", uid)
+                if self.run_id:
+                    self._safe(lambda: runner.fail_run(self.run_id, f"Run crashed: {e}", self.db))
+                raise
             log.info("Run for %s finished: %s", uid, result)
 
 
@@ -281,10 +334,23 @@ def main():
     parser = argparse.ArgumentParser(description="Job-hunt automation worker")
     parser.add_argument("--once", action="store_true", help="One run for each enabled user, then exit")
     parser.add_argument("--user-id", default=None, help="Only this user")
-    parser.add_argument("--dry-run", action="store_true", help="Never send email/Telegram or write to MongoDB")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="Never scrape or send email/Telegram; only the automation_runs document is written")
+    parser.add_argument("--run-id", default=None,
+                        help="With --once --user-id: use this automation_runs document id for the run")
+    parser.add_argument("--sources", nargs="*", default=None,
+                        help="With --once: one-run override of settings.sources")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
     setup_logging(args.verbose)
+    if args.run_id and not (args.once and args.user_id):
+        log.error("--run-id needs --once and --user-id.")
+        return 1
+    if args.run_id:
+        from bson import ObjectId
+        if not ObjectId.is_valid(args.run_id):
+            log.error("--run-id must be a 24-character hex id.")
+            return 1
 
     if args.dry_run:
         import mongo_client
@@ -292,21 +358,23 @@ def main():
         if real is None:
             log.error("MongoDB is not reachable.")
             return 1
-        ro = adb.ReadOnlyDB(real)
+        ro = adb.ReadOnlyDB(real, writable=(st.RUNS,))  # the run document is the only thing a dry run writes
         adb.set_db(ro)
         adb.set_dry_run(True)
         mongo_client.get_db = lambda: ro  # helpers such as update_job_status/log_activity become no-ops
-        log.info("DRY RUN: no email, no Telegram, no MongoDB writes.")
+        log.info("DRY RUN: no scrape, no email, no Telegram, no MongoDB writes except the automation_runs document.")
     elif adb.get_db() is None:
         log.error("MongoDB is not reachable.")
         return 1
 
+    # A one-off run for a given run document (MCP) does not take the worker lock: it never polls Telegram or
+    # sends approved items, and .automation_run.lock already keeps two runs from overlapping.
     lock = PidLock(WORKER_LOCK_FILE)
-    if not args.dry_run and not lock.acquire():
+    if not args.dry_run and not args.run_id and not lock.acquire():
         log.error("Another automation worker is already running (%s). Exiting.", WORKER_LOCK_FILE)
         return 2
 
-    worker = Worker(dry_run=args.dry_run, only_user=args.user_id)
+    worker = Worker(dry_run=args.dry_run, only_user=args.user_id, run_id=args.run_id, sources=args.sources)
 
     def _stop(*_):
         log.info("Shutdown requested.")
