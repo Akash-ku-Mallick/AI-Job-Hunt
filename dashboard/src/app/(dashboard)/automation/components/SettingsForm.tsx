@@ -9,6 +9,7 @@ import {
   useGetAutomationSettingsQuery,
   useUpdateAutomationSettingsMutation,
 } from "@/lib/store/api/automationApi";
+import DarkSelect from "@/components/ui/DarkSelect";
 import { getErrorMessage } from "./format";
 
 const SOURCES: { id: AutomationSource; label: string }[] = [
@@ -128,25 +129,22 @@ function SettingsFields({ initial }: { initial: AutomationSettings }) {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <label className="space-y-1.5 block">
           <span className={labelClass}>Run every</span>
-          <select
-            className={inputClass}
+          <DarkSelect
+            options={[
+              ...INTERVAL_PRESETS.map((m) => ({ value: String(m), label: `${m / 60} hour${m === 60 ? "" : "s"}` })),
+              { value: "custom", label: "Custom…" },
+            ]}
             value={customInterval ? "custom" : String(intervalMinutes)}
-            onChange={(e) => {
-              if (e.target.value === "custom") {
+            onChange={(val) => {
+              if (val === "custom") {
                 setCustomInterval(true);
               } else {
                 setCustomInterval(false);
-                setIntervalMinutes(Number(e.target.value));
+                setIntervalMinutes(Number(val));
               }
             }}
-          >
-            {INTERVAL_PRESETS.map((m) => (
-              <option key={m} value={m}>
-                {m / 60} hour{m === 60 ? "" : "s"}
-              </option>
-            ))}
-            <option value="custom">Custom…</option>
-          </select>
+            aria-label="Run every"
+          />
         </label>
         {customInterval && (
           <label className="space-y-1.5 block">

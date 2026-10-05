@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useId, useMemo } from "react";
+import React, { useEffect, useId, useMemo, useState } from "react";
 import Select, { Props as SelectProps, StylesConfig, GroupBase } from "react-select";
 
 export interface DarkSelectOption<T = string | number> {
@@ -84,6 +84,10 @@ export default function DarkSelect<
   ...props
 }: DarkSelectProps<Option, IsMulti>) {
   const generatedId = useId();
+  // The menu is portaled to <body> so cards with overflow-hidden and the sticky PageHeader never clip or
+  // cover it; document only exists after mount, so the portal target is set then (no hydration mismatch).
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
+  useEffect(() => setPortalTarget(document.body), []);
 
   // Resolve accent colors
   const accentBorder = {
@@ -150,6 +154,8 @@ export default function DarkSelect<
       boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.6), 0 8px 10px -6px rgba(0, 0, 0, 0.5)",
       padding: "4px",
     }),
+    menuPortal: (base) => ({ ...base, zIndex: 9999 }),
+    noOptionsMessage: (base) => ({ ...base, color: "#64748b", fontSize: "0.75rem" }),
     menuList: (base) => ({
       ...base,
       padding: 0,
@@ -261,8 +267,14 @@ export default function DarkSelect<
       styles={customStyles}
       isSearchable={isSearchable}
       className={`dark-select-container ${className}`}
+      classNamePrefix="dark-select"
       placeholder={placeholder}
       menuPlacement="auto"
+      menuPortalTarget={portalTarget}
+      menuPosition="fixed"
+      // A fixed menu would float away from its field when the page scrolls; close it instead (but not
+      // when the user scrolls the option list itself)
+      closeMenuOnScroll={(e) => !(e.target instanceof Element && e.target.closest(".dark-select__menu-list"))}
       formatOptionLabel={formatOptionWithDescription as any}
       {...props}
     />

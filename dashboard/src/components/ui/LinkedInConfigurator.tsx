@@ -3,7 +3,6 @@
 import React, { useState, useEffect } from "react";
 import { Settings2, Save, X, Plus, Trash2, MapPin, Briefcase, DollarSign, Bot, Sliders, Layers } from "lucide-react";
 import toast from "react-hot-toast";
-import Select, { StylesConfig } from "react-select";
 import DarkSelect, { LLM_MODEL_OPTIONS } from "./DarkSelect";
 import {
   useGetLinkedinConfigQuery,
@@ -33,79 +32,6 @@ const WORK_MODE_OPTIONS: WorkModeOption[] = [
   { value: "2", label: "Remote", badgeColor: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" },
   { value: "3", label: "Hybrid", badgeColor: "bg-purple-500/10 text-purple-400 border-purple-500/20" },
 ];
-
-const customSelectStyles: StylesConfig<WorkModeOption, true> = {
-  control: (base, state) => ({
-    ...base,
-    backgroundColor: "#020617", // slate-950
-    borderColor: state.isFocused ? "#6366f1" : "#1e293b", // indigo-500 or slate-800
-    borderRadius: "1rem", // rounded-2xl
-    padding: "2px 6px",
-    boxShadow: state.isFocused ? "0 0 0 2px rgba(99, 102, 241, 0.2)" : "none",
-    "&:hover": {
-      borderColor: state.isFocused ? "#6366f1" : "#334155",
-    },
-    minHeight: "42px",
-    fontSize: "0.75rem",
-  }),
-  menu: (base) => ({
-    ...base,
-    backgroundColor: "#0f172a", // slate-900
-    border: "1px solid #1e293b",
-    borderRadius: "1rem",
-    overflow: "hidden",
-    zIndex: 50,
-    boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5)",
-  }),
-  option: (base, state) => ({
-    ...base,
-    backgroundColor: state.isSelected
-      ? "#4f46e5"
-      : state.isFocused
-        ? "#1e293b"
-        : "#0f172a",
-    color: state.isSelected ? "#ffffff" : "#cbd5e1",
-    fontSize: "0.75rem",
-    fontWeight: 500,
-    cursor: "pointer",
-    padding: "8px 14px",
-    "&:active": {
-      backgroundColor: "#4338ca",
-    },
-  }),
-  multiValue: (base) => ({
-    ...base,
-    backgroundColor: "rgba(99, 102, 241, 0.15)",
-    border: "1px solid rgba(99, 102, 241, 0.3)",
-    borderRadius: "0.5rem",
-    padding: "1px 4px",
-  }),
-  multiValueLabel: (base) => ({
-    ...base,
-    color: "#e0e7ff",
-    fontSize: "0.7rem",
-    fontWeight: 600,
-  }),
-  multiValueRemove: (base) => ({
-    ...base,
-    color: "#a5b4fc",
-    borderRadius: "0.375rem",
-    "&:hover": {
-      backgroundColor: "rgba(239, 68, 68, 0.2)",
-      color: "#f87171",
-    },
-  }),
-  placeholder: (base) => ({
-    ...base,
-    color: "#64748b",
-    fontSize: "0.75rem",
-  }),
-  input: (base) => ({
-    ...base,
-    color: "#f1f5f9",
-    fontSize: "0.75rem",
-  }),
-};
 
 const createDefaultTarget = (location = "", role = ""): LinkedInSearchTarget => ({
   location,
@@ -547,16 +473,12 @@ export default function LinkedInConfigurator() {
                       <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
                         Work Mode (LinkedIn f_WT Filter)
                       </label>
-                      <Select<WorkModeOption, true>
+                      <DarkSelect
                         isMulti
                         instanceId={`work-mode-select-${idx}`}
                         options={WORK_MODE_OPTIONS}
                         value={selectValue}
-                        onChange={(selected) => {
-                          const selectedValues = (selected || []).map((s) => s.value);
-                          updateTargetField(idx, "workMode", selectedValues);
-                        }}
-                        styles={customSelectStyles}
+                        onChange={(selectedValues: string[]) => updateTargetField(idx, "workMode", selectedValues)}
                         placeholder="Select Work Modes (On-site, Remote, Hybrid)..."
                         closeMenuOnSelect={false}
                       />

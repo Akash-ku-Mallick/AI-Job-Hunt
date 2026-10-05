@@ -29,7 +29,7 @@ import {
   Inbox
 } from "lucide-react";
 import toast from "react-hot-toast";
-import Select, { StylesConfig } from "react-select";
+import DarkSelect from "@/components/ui/DarkSelect";
 import { Pagination } from "@/components/Pagination";
 import { useDeleteJobMutation, useRestoreJobMutation, useGetJobsQuery, useCleanUpJobsMutation } from "@/lib/store/api/jobsApi";
 import { useAppDispatch } from "@/lib/store/hooks";
@@ -50,75 +50,6 @@ const sortOptions: SortOption[] = [
   { value: "date-desc", label: "Date: Newest First (New to Old)", sortBy: "date", sortOrder: "desc" },
   { value: "date-asc", label: "Date: Oldest First (Old to New)", sortBy: "date", sortOrder: "asc" },
 ];
-
-const customSortSelectStyles: StylesConfig<SortOption, false> = {
-  control: (base, state) => ({
-    ...base,
-    backgroundColor: "#020617",
-    borderColor: state.isFocused ? "#6366f1" : "#1e293b",
-    borderRadius: "0.75rem",
-    minHeight: "34px",
-    height: "34px",
-    boxShadow: state.isFocused ? "0 0 0 1px #6366f1" : "none",
-    fontSize: "0.75rem",
-    fontWeight: 600,
-    cursor: "pointer",
-    transition: "all 0.15s ease",
-    "&:hover": {
-      borderColor: state.isFocused ? "#6366f1" : "#334155",
-    },
-  }),
-  valueContainer: (base) => ({
-    ...base,
-    padding: "0 10px",
-  }),
-  singleValue: (base) => ({
-    ...base,
-    color: "#e2e8f0",
-  }),
-  menu: (base) => ({
-    ...base,
-    backgroundColor: "#0f172a",
-    border: "1px solid #1e293b",
-    borderRadius: "0.75rem",
-    boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.6), 0 8px 10px -6px rgba(0, 0, 0, 0.6)",
-    overflow: "hidden",
-    zIndex: 50,
-  }),
-  menuList: (base) => ({
-    ...base,
-    padding: "4px",
-  }),
-  option: (base, state) => ({
-    ...base,
-    backgroundColor: state.isSelected
-      ? "#4f46e5"
-      : state.isFocused
-        ? "#1e293b"
-        : "transparent",
-    color: state.isSelected ? "#ffffff" : "#cbd5e1",
-    fontSize: "0.75rem",
-    fontWeight: state.isSelected ? 600 : 500,
-    borderRadius: "0.5rem",
-    padding: "6px 10px",
-    cursor: "pointer",
-    "&:active": {
-      backgroundColor: "#4338ca",
-    },
-  }),
-  indicatorSeparator: () => ({
-    display: "none",
-  }),
-  dropdownIndicator: (base, state) => ({
-    ...base,
-    color: state.isFocused ? "#818cf8" : "#64748b",
-    padding: "4px 8px",
-    transition: "color 0.15s ease",
-    "&:hover": {
-      color: "#cbd5e1",
-    },
-  }),
-};
 
 export interface Job {
   _id?: string;
@@ -226,7 +157,8 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
   const sortBy: "score" | "date" = sortByParam === "score" ? "score" : "date";
   const sortOrder: "desc" | "asc" = sortOrderParam === "asc" ? "asc" : "desc";
 
-  const handleSortChange = (opt: SortOption | null) => {
+  const handleSortChange = (val: string) => {
+    const opt = sortOptions.find((o) => o.value === val);
     if (!opt) return;
     const params = new URLSearchParams(searchParams.toString());
     params.set("sortBy", opt.sortBy);
@@ -578,13 +510,12 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
           {/* Left: Sorting Select */}
           <div className="w-full lg:w-96">
             {isMounted ? (
-              <Select<SortOption, false>
+              <DarkSelect
                 instanceId="job-sort-select"
                 options={sortOptions}
-                value={sortOptions.find(o => o.sortBy === sortBy && o.sortOrder === sortOrder) || sortOptions[2]}
+                value={(sortOptions.find(o => o.sortBy === sortBy && o.sortOrder === sortOrder) || sortOptions[2]).value}
                 onChange={handleSortChange}
-                styles={customSortSelectStyles}
-                isSearchable={false}
+                compact
                 aria-label="Sort options"
               />
             ) : (
