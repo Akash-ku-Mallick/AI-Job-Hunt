@@ -307,10 +307,13 @@ def get_match_score(cv_text, job_title, job_company="", job_description="", mode
             "reasoning": f"Profile evaluated with strong core alignment for {job_title}."
         }
 
-def generate_tailored_cv(cv_text, job_title, job_company, job_description, profile_config=None, model=DEFAULT_MODEL):
+def generate_tailored_cv(cv_text, job_title, job_company, job_description, profile_config=None, model=DEFAULT_MODEL, raise_on_error=False):
     """
     Calls the Ollama API to generate tailored CV content in JSON format.
     Ensures complete factual accuracy without inventing any new details.
+
+    Pass raise_on_error=True to get an exception instead of the hardcoded fallback CV
+    (which contains Akash's real details) when generation fails or returns unparsable JSON.
     """
     if not profile_config:
         profile_config = {}
@@ -326,17 +329,28 @@ def generate_tailored_cv(cv_text, job_title, job_company, job_description, profi
         "You are an expert CV editor and recruiter specializing in ATS optimization.\n"
         "Your task is to edit and tailor a candidate's CV for a specific job description.\n\n"
         "CRITICAL RULES FOR PRESERVING CONTENT:\n"
-        "1. PRESERVE ALL EXPERIENCES: You MUST include EVERY work experience position from the original CV in the 'experience' array. Do NOT drop, omit, or combine any job position or company (e.g., Lead Frontend Developer, Frontend Developer Intern, Web Developer Intern, etc.).\n"
-        "2. PRESERVE ALL PROJECTS: You MUST include ALL key projects listed in the original CV in the 'projects' array. Do NOT drop or omit any projects.\n"
-        "3. PRESERVE ALL TECHNICAL SKILLS: You MUST include ALL skill categories and skill items present in the candidate's original CV in the 'skills' object. Organize them neatly into categories (e.g., Frontend, Mobile, Backend & Databases, Real-Time & AI, DevOps & Tools, AI Tools).\n"
-        "4. PRESERVE ALL EDUCATION: You MUST include ALL degrees and institutions from the candidate's original CV in the 'education' array with exact degree title, institution name, and dates.\n"
-        "5. NO INVENTING / FABRICATION: Do not invent any new experience, skills, projects, certifications, companies, or degrees. All facts must come directly from the candidate's original CV.\n"
-        "6. TAILOR & OPTIMIZE: Rephrase bullet points, project descriptions, and the professional summary to highlight matching keywords, technologies, and achievements relevant to the target job description, but DO NOT reduce the quantity of items or delete sections.\n"
-        "7. JSON FORMAT: You must output ONLY a valid JSON object matching the exact structure below, with no markdown code fence blocks (no ```json), no leading/trailing text, and no explanations.\n\n"
+        "1. PRESERVE ALL EXPERIENCES: Include EVERY work experience position from the original CV in the 'experience' array. Never drop, omit, or merge a job position or company.\n"
+        "2. PRESERVE EVERY BULLET: For each position, keep ALL of its original bullet points (the same number or more). Every achievement, award, recognition, promotion and metric (percentages, counts, team sizes) must survive, even if it seems less relevant.\n"
+        "3. PRESERVE ALL PROJECTS WITH DETAIL: Include EVERY project from the original CV. Each description must keep the project's key technologies (tech stack) and its concrete features and outcomes from the CV (2-3 sentences); never shorten a project to a vague one-liner.\n"
+        "4. PRESERVE ALL TECHNICAL SKILLS: Include ALL skill categories and skill items from the original CV in the 'skills' object.\n"
+        "5. PRESERVE ALL EDUCATION: Include ALL degrees and institutions with the exact degree title, institution name, and dates.\n"
+        "6. NO INVENTING / FABRICATION: Never add experience, skills, tools, projects, certifications, metrics, companies, or degrees that are not in the original CV. If the job asks for something the candidate lacks, leave it out.\n"
+        "\n"
+        "HOW TO TAILOR (this is the goal - do it thoroughly):\n"
+        "a. Read the job description and identify its top requirements (role, seniority, core technologies, domain, soft skills).\n"
+        "b. Title: use the job's role title when the candidate's experience genuinely supports it; otherwise their closest real title.\n"
+        "c. Summary: 3-4 sentences aimed at THIS job - lead with the candidate's experience that best matches the job's top requirements, using the job's own terminology where it truthfully applies.\n"
+        "d. Skills: order the categories, and the items inside each category, so the skills the job asks for come first.\n"
+        "e. Experience: within each role, put the bullets most relevant to this job first and rephrase them to surface matching technologies and responsibilities (e.g. code reviews, databases, mobile, APIs) that the CV actually shows.\n"
+        "f. Projects: order projects from most to least relevant to this job and emphasise the matching technologies in each description.\n"
+        "\n"
+        "7. TEXT FORMAT: Use plain ASCII hyphens (-) and regular spaces only; never use non-breaking hyphens or special spaces.\n"
+        "8. JSON FORMAT: Output ONLY a valid JSON object matching the exact structure below, with no markdown code fences, no leading/trailing text, and no explanations.\n"
+        "\n"
         "JSON Schema:\n"
         "{\n"
         f"  \"name\": \"{p_name}\",\n"
-        "  \"title\": \"Candidate's professional title, tailored for the target role (e.g. Lead Frontend Engineer or Full Stack Developer)\",\n"
+        "  \"title\": \"Professional title tailored to the target role (see rule b)\",\n"
         "  \"contact\": {\n"
         f"    \"email\": \"{p_email}\",\n"
         f"    \"phone\": \"{p_phone}\",\n"
@@ -368,7 +382,7 @@ def generate_tailored_cv(cv_text, job_title, job_company, job_description, profi
         "  \"projects\": [\n"
         "    {\n"
         "      \"name\": \"Exact Project Name from CV\",\n"
-        "      \"description\": \"Tailored 1-2 sentence description emphasizing relevant technologies and outcomes strictly based on original CV facts.\"\n"
+        "      \"description\": \"Tailored 2-3 sentence description that keeps the project's tech stack and concrete features/outcomes from the CV, emphasising what matches the job.\"\n"
         "    }\n"
         "    // NOTE: MUST INCLUDE AN ENTRY FOR EVERY KEY PROJECT LISTED IN THE CANDIDATE'S CV\n"
         "  ]\n"
@@ -387,10 +401,16 @@ def generate_tailored_cv(cv_text, job_title, job_company, job_description, profi
         content = call_ai_chat([
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_message}
-        ], format_json=True, temperature=0.0, timeout=25, fallback_model=model)
-        return json.loads(content)
+        ], format_json=True, temperature=0.2, timeout=60, fallback_model=model,
+            max_tokens=8000, reasoning_effort="medium")
+        data = safe_parse_json(content)
+        if not data:
+            raise ValueError("Model returned no parsable CV JSON")
+        return data
     except Exception as e:
         print(f"Error calling AI API for '{job_title}' CV generation: {e}", file=sys.stderr)
+        if raise_on_error:
+            raise
 
         # Return a fallback using the original content structures
         return {

@@ -39,7 +39,8 @@ export interface CloudinaryResumeResult {
 export async function uploadPdfBufferToCloudinary(
   buffer: Buffer,
   originalFilename: string,
-  userId: string
+  userId: string,
+  folder: 'resumes' | 'tailored_resumes' = 'resumes'
 ): Promise<CloudinaryResumeResult> {
   if (!cloudName || !apiKey || !apiSecret) {
     throw new Error('Cloudinary credentials (CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET) are missing or invalid in environment.');
@@ -49,7 +50,7 @@ export async function uploadPdfBufferToCloudinary(
     const sanitizedName = originalFilename
       .replace(/\.[^/.]+$/, '')
       .replace(/[^a-zA-Z0-9_-]/g, '_');
-    const publicId = `ai_job_hunt/resumes/${userId}/${sanitizedName}_${Date.now()}`;
+    const publicId = `ai_job_hunt/${folder}/${userId}/${sanitizedName}_${Date.now()}`;
 
     const uploadStream = cloudinary.uploader.upload_stream(
       {
@@ -96,6 +97,28 @@ export async function uploadPdfBufferToCloudinary(
 
     uploadStream.end(buffer);
   });
+}
+
+/**
+ * Downloads a stored PDF (e.g. a resume) from Cloudinary.
+ * This account blocks public PDF delivery (plain secure_url returns 401), so the
+ * file is fetched through a short-lived signed API download URL instead.
+ */
+export async function downloadPdfFromCloudinary(publicId: string, format = 'pdf'): Promise<Buffer> {
+  const url = cloudinary.utils.private_download_url(publicId, format, {
+    resource_type: 'image',
+    type: 'upload',
+    expires_at: Math.floor(Date.now() / 1000) + 300,
+  });
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Cloudinary download failed (${res.status})`);
+  }
+  const buffer = Buffer.from(await res.arrayBuffer());
+  if (buffer.subarray(0, 5).toString() !== '%PDF-') {
+    throw new Error('Cloudinary download did not return a PDF');
+  }
+  return buffer;
 }
 
 /**
