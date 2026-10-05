@@ -23,6 +23,8 @@ export interface SendEmailRequest {
   folderName?: string;
   referenceUrl?: string;
   forceSend?: boolean;
+  resumeMode?: 'current' | 'tailored' | 'none';
+  tailoredResumePublicId?: string;
 }
 
 export const emailConfigApi = baseApi.injectEndpoints({
@@ -45,7 +47,7 @@ export const emailConfigApi = baseApi.injectEndpoints({
     }),
 
     sendOutreachEmail: builder.mutation<
-      { success: boolean; messageId?: string; attachmentCount?: number },
+      { success: boolean; messageId?: string; attachmentCount?: number; attachmentName?: string; alreadySent?: boolean },
       SendEmailRequest
     >({
       query: (body) => ({
@@ -53,7 +55,7 @@ export const emailConfigApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: ['Jobs', 'HRContacts', 'Activities'],
+      invalidatesTags: ['Jobs', 'HRContacts', 'Activities', 'JdHistory'],
     }),
   }),
 });
