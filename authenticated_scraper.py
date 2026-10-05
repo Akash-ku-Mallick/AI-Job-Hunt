@@ -8,6 +8,8 @@ import re
 import shutil
 import sys
 
+from scraper_engine.base import ScraperAuthError, detect_linkedin_logout, has_linkedin_job_cards,     mark_auth_required, clear_auth_required
+
 try:
     from mongo_client import get_db, normalize_company_name
 except ImportError:
@@ -189,6 +191,19 @@ def format_f_wt(work_modes) -> str:
         return "2"
     return "%2C".join(codes)
 
+def check_logged_out(session_id, html_content):
+    """Raises ScraperAuthError when the loaded search page is a LinkedIn login wall with no job cards."""
+    if not html_content:
+        return
+    message = detect_linkedin_logout(html_content)
+    if message is None and not has_linkedin_job_cards(html_content):
+        url_res = run_browser_cmd(["--session", session_id, "eval", "window.location.href"], timeout=30)
+        if url_res.returncode == 0:
+            message = detect_linkedin_logout(html_content, (url_res.stdout or "").strip())
+    if message:
+        raise ScraperAuthError("linkedin", message)
+
+
 def main():
     # Force unbuffered output for real-time logs
     sys.stdout.reconfigure(line_buffering=True)
@@ -293,6 +308,7 @@ def main():
             print("\n[Step 3] Extracting page HTML...")
             res = run_browser_cmd(["--session", session_id, "get", "html"])
             html_content = res.stdout
+            check_logged_out(session_id, html_content)
             
             if not html_content or len(html_content) < 1000:
                 print("Failed to extract meaningful HTML on this page.")
@@ -445,4 +461,10 @@ def main():
         print("No jobs were extracted. Consider adjusting your search parameters.")
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+        clear_auth_required("linkedin")
+    except ScraperAuthError as auth_err:
+        print(f"[AUTH_REQUIRED] {auth_err.provider}: {auth_err.message}", flush=True)
+        mark_auth_required(auth_err.provider, auth_err.message)
+        sys.exit(3)

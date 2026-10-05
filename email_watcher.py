@@ -32,7 +32,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # Add parent or current folder db import path
-from mongo_client import get_db, normalize_company_name
+from mongo_client import get_db, normalize_company_name, get_primary_user_id
 
 # Default Ollama / local LLM settings
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/api/chat")
@@ -807,7 +807,10 @@ def process_message(msg):
     if new_status:
         activity_title = f"{new_status}: {company_name}"
         
+    # Every activity belongs to a user: the matched job's owner, else the primary user
+    activity_user_id = (matched_job or {}).get("userId") or get_primary_user_id(db)
     db["activity_logs"].insert_one({
+        "userId": activity_user_id,
         "type": "EMAIL_RECEIVED",
         "title": activity_title,
         "description": f"Subject: {msg['subject']}. Summary: {classification.get('summary')}",

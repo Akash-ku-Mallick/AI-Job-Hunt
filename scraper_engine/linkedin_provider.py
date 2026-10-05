@@ -7,7 +7,7 @@ import random
 import shutil
 from bs4 import BeautifulSoup
 from datetime import datetime
-from .base import BaseScraperProvider
+from .base import BaseScraperProvider, ScraperAuthError, detect_linkedin_logout, has_linkedin_job_cards
 from .dates import to_iso_date
 from .utils import run_cmd, collapse_repeated_phrase, target_settings, BROWSER_CMD_TIMEOUT
 
@@ -141,6 +141,21 @@ class LinkedInProvider(BaseScraperProvider):
         print(f"  -> [LinkedIn] Could not verify the detail pane for job {job_id}; keeping the card summary only.")
         return ""
 
+    def _current_url(self, session_id):
+        res = self._run_browser_cmd(["--session", session_id, "eval", "window.location.href"], timeout=30)
+        return (res.stdout or "").strip() if res.returncode == 0 else ""
+
+    def _check_logged_out(self, session_id, html_content):
+        """Raises ScraperAuthError when the loaded search page is a login wall with no job cards."""
+        if not html_content:
+            return
+        message = detect_linkedin_logout(html_content)
+        if message is None and not has_linkedin_job_cards(html_content):
+            # No cards and no wall text in the HTML: the final URL shows a login redirect
+            message = detect_linkedin_logout(html_content, self._current_url(session_id))
+        if message:
+            raise ScraperAuthError("linkedin", message)
+
     def _get_or_create_browser(self):
         res = self._run_browser_cmd(["browser", "list"])
         if res.stdout:
@@ -238,6 +253,7 @@ class LinkedInProvider(BaseScraperProvider):
                     
                 res = self._run_browser_cmd(["--session", session_id, "get", "html"])
                 html_content = res.stdout or ""
+                self._check_logged_out(session_id, html_content)
                 if len(html_content) < 1000:
                     break
                     
@@ -324,6 +340,9 @@ class LinkedInProvider(BaseScraperProvider):
                           timeout=BROWSER_CMD_TIMEOUT, label="LinkedIn Provider")
             if not res.stdout:
                 return []
+            message = detect_linkedin_logout(res.stdout)
+            if message:
+                raise ScraperAuthError("linkedin", message)
             soup = BeautifulSoup(res.stdout, 'html.parser')
             cards = soup.find_all('div', class_=re.compile(r'base-card|job-search-card'))
             results = []
@@ -350,5 +369,7 @@ class LinkedInProvider(BaseScraperProvider):
                         "Source": "linkedin",
                     })
             return results
+        except ScraperAuthError:
+            raise
         except Exception:
             return []

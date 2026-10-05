@@ -2,6 +2,7 @@ import { requireAuth } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
+import { readAuthRequired } from '@/app/lib/automation';
 
 const projectRoot = path.join(process.cwd(), '..');
 const logFile = path.join(projectRoot, '.pipeline.log');
@@ -39,7 +40,10 @@ export async function GET(request: Request) {
       logs = fs.readFileSync(logFile, 'utf8');
     }
 
-    return NextResponse.json({ status, logs, exitCode, sources });
+    // Providers that are logged out (e.g. LinkedIn authwall) - from .pipeline_status.json / .pipeline_auth.json
+    const { authRequired, authMessage } = readAuthRequired();
+
+    return NextResponse.json({ status, logs, exitCode, sources, authRequired, authMessage });
   } catch (error) {
     console.error("Error reading pipeline status:", error);
     return NextResponse.json({ error: "Failed to read pipeline status" }, { status: 500 });

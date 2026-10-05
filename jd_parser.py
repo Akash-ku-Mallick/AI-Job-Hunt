@@ -971,6 +971,7 @@ def main():
                         "job_title": "Recruiting / Hiring Team",
                         "status": "HR_SCANNED",
                         "tags": ["EXTRACTED_FROM_JD", "AUTO_ADDED"],
+                        "emailLabel": "untested",  # printed in the post, not checked: never verified
                         "updated_at": datetime.utcnow()
                     }
                     hr_coll.insert_one(new_contact)

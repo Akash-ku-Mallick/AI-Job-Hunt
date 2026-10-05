@@ -2,6 +2,7 @@ import { requireAuth } from '@/app/lib/auth';
 import { NextRequest } from 'next/server';
 import fs from 'fs';
 import path from 'path';
+import { readAuthRequired } from '@/app/lib/automation';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,7 +36,8 @@ function getPipelineData() {
     logs = fs.readFileSync(logFile, 'utf8');
   }
 
-  return { status, logs, exitCode };
+  const { authRequired, authMessage } = readAuthRequired();
+  return { status, logs, exitCode, authRequired, authMessage };
 }
 
 export async function GET(req: NextRequest) {
@@ -51,13 +53,16 @@ export async function GET(req: NextRequest) {
 
       let lastLogs = initialData.logs;
       let lastStatus = initialData.status;
+      let lastAuth = JSON.stringify(initialData.authRequired);
 
       const interval = setInterval(() => {
         try {
           const current = getPipelineData();
-          if (current.logs !== lastLogs || current.status !== lastStatus) {
+          const currentAuth = JSON.stringify(current.authRequired);
+          if (current.logs !== lastLogs || current.status !== lastStatus || currentAuth !== lastAuth) {
             lastLogs = current.logs;
             lastStatus = current.status;
+            lastAuth = currentAuth;
             controller.enqueue(encoder.encode(`data: ${JSON.stringify(current)}\n\n`));
           }
         } catch {

@@ -95,6 +95,9 @@ export const baseApi = createApi({
     'JdHistory',
     'Offers',
     'ReferralHistory',
+    'AutomationStatus',
+    'AutomationSettings',
+    'AutomationQueue',
     'TailoredResume'
   ],
   endpoints: () => ({}),

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import RecruiterFinder from "@/components/ui/RecruiterFinder";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import {
   Briefcase,
@@ -846,6 +847,7 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
                     </div>
                   )}
                 </div>
+                {viewMode === "active" && refUrl && <RecruiterFinder jobRef={refUrl} />}
               </div>
             );
           })}

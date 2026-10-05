@@ -9,6 +9,9 @@ export interface PipelineStatusResponse {
   activeStep?: string;
   sources?: string[];
   exitCode?: number | null;
+  /** Providers that need a manual re-login on the scraping PC (e.g. ["linkedin"]). */
+  authRequired?: string[];
+  authMessage?: string | null;
 }
 
 export const pipelineApi = baseApi.injectEndpoints({
@@ -36,6 +39,10 @@ export const pipelineApi = baseApi.injectEndpoints({
                 if (data.status) draft.status = data.status;
                 if (data.logs !== undefined) draft.logs = data.logs;
                 if (data.sources) draft.sources = data.sources;
+                if (Array.isArray(data.authRequired)) {
+                  draft.authRequired = data.authRequired;
+                  draft.authMessage = data.authMessage ?? null;
+                }
               });
             } catch (err) {
               console.error('Error parsing SSE pipeline event:', err);

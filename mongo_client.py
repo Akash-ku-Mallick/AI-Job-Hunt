@@ -610,7 +610,7 @@ def log_activity(activity_type, title, description, metadata=None, color="emeral
     derived_tags = tags or meta.get("tags") or []
     if not derived_tags:
         if activity_type == "EMAIL_SENT":
-            derived_tags = ["OUTREACH_SENT", "SMTP_VERIFIED"]
+            derived_tags = ["OUTREACH_SENT"]
         elif activity_type == "HR_ENRICHED":
             derived_tags = ["HR_SCANNED", "CANARY_CHECKED", "CATCH_ALL_TESTED"]
         elif activity_type == "JOB_SCRAPED":
@@ -669,7 +669,7 @@ def record_email_sent_for_contact(email, job_title, company, subject, message_id
                     "lastEmailSentTimestamp": now_str
                 },
                 "$addToSet": {
-                    "tags": {"$each": ["OUTREACH_SENT", "SMTP_VERIFIED"]}
+                    "tags": {"$each": ["OUTREACH_SENT"]}
                 },
                 "$push": {
                     "sentEmailsHistory": sent_entry
@@ -699,7 +699,7 @@ def record_email_sent_for_contact(email, job_title, company, subject, message_id
                 "jobTitle": job_title,
                 "subject": subject,
                 "messageId": message_id,
-                "tags": ["OUTREACH_SENT", "SMTP_VERIFIED", company.upper()]
+                "tags": ["OUTREACH_SENT", company.upper()]
             },
             color="emerald"
         )
