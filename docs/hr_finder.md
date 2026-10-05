@@ -18,6 +18,10 @@ Notes on the passes as built:
 - The pass-1 read is one `hr_contacts` aggregate (`$or` on company / post emails / profile links, plus
   `$unionWith` for the `company_domains` row and, first time per user, the user's own addresses). Company
   contacts are cached in the process for 10 minutes, so a repeat call for the same company does no read.
+- `hr_contacts` is one pool shared by every user (the dashboard keeps per-user state in `hr_user_interactions`;
+  `jd_parser.py` stores contacts without a `userId`). The finder never filters it by `userId`; only the user's own
+  addresses and `hr_finder_tasks` are per user. Before a contact is inserted the pool is searched for its address
+  (case-insensitive); an address already stored is reused, never copied.
 - A job given as a ReferenceURL string costs one extra `jobs` read; it is counted in `timingsMs.total`,
   not in `pass1`.
 - A person named in the post plus a known company pattern gives a `likely` address in pass 1 with no AI
@@ -102,7 +106,9 @@ An email printed in a job post starts as `untested` and becomes `verified` only 
 SMTP check (`hr_finder/verify.py`): a random canary address is probed first. Accepted -> catch-all ->
 `unverifiable`. Refused with a block message -> `unverifiable` with evidence "mail server refuses checks from
 this network" (Outlook / Microsoft 365, Mimecast and Proofpoint are named; no candidate address is probed, and
-that provider is not probed again in the process). No answer -> `unverifiable`. The canary is not counted in
+that provider is not probed again in the process). No answer -> `unverifiable`. The MX lookup is done with
+dnspython (4 s): no MX (NXDOMAIN, no MX answer, null MX) -> `invalid`; a DNS timeout, no working nameserver or any
+other DNS error -> `unverifiable` ("MX lookup failed"), and that failure is not cached. The canary is not counted in
 the candidate budget (`probes`). An `unverifiable` address that follows a pattern seen on **two or more** real
 addresses at the domain is reported as `likely`, with that evidence.
 
@@ -111,8 +117,13 @@ not true and a check is recorded (`verifiedAt` / `smtpStatus`). A missing status
 tag mean nothing. `catch_all` -> `unverifiable`. `undeliverable` -> `invalid` only when the server rejected
 the address itself (no MX, user unknown); a reply that blocks our IP (`5.7.1`, block lists, socket errors)
 -> `unverifiable`. The verification fields describe `verifiedEmail` (or `proEmail`); any other address on
-the contact is `untested`. An address is not checked again while it is `verified` or was checked in the
-last 30 days. Old `proEmail` values with a legacy status were permutation guesses, so they do not count as
+the contact is `untested`, or `invalid` when it is in `rejectedEmails`. An address is not checked again while it
+is `verified` or was checked in the last 30 days.
+
+After a check, `proEmail` is the best address the server did not reject: the checked address replaces a
+`proEmail` that is empty or was rejected (now or earlier); a pattern guess stored as `proEmail` is cleared when every
+candidate is rejected; a job-post or hand-entered `proEmail` that was not rejected is kept. Every rejected address
+goes to `rejectedEmails`, so it is never offered again (not even as `likely`). Old `proEmail` values with a legacy status were permutation guesses, so they do not count as
 evidence of the company's email pattern unless the server accepted them.
 
 ## API
@@ -203,8 +214,9 @@ logging goes to stderr. `find` returns at once and leaves pass 3 to the detached
 
 - `hr_contacts` (existing): new fields `emailLabel`, `emailEvidence` (list), `contactSource`
   (`job_post | web_search | apollo | csv | manual`), `verifiedAt`, `companyDomain`, `verifiedEmail` (the address the
-  verification fields describe), `rejectedEmails` (pattern addresses the server rejected). Existing fields are kept.
-  Index on `normalized_company` and on `companyDomain`. A nameless post address is stored as `HR Recruiter`
+  verification fields describe), `rejectedEmails` (addresses the server rejected). Existing fields are kept.
+  Indexes on `normalized_company`, `companyDomain`, `proEmail`, `linkedinEmail`, `emails.email` and `linkedinUrl`
+  (the pool is read without a `userId` prefix). A nameless post address is stored as `HR Recruiter`
   with an empty `job_title`.
 - `company_domains`: `{normalized_company, domain, domainSource, mxOk, isCatchAll,
   patterns: [{pattern, count, verifiedCount}], apolloOrgId, employees, updatedAt}`. Patterns use tokens such as

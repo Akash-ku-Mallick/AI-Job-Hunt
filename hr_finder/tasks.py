@@ -154,6 +154,37 @@ def _verification_fields(best):
             "updated_at": C.utcnow()}
 
 
+def _save_check(db, doc, fields, evidence, rejected=(), guesses=()):
+    """
+    Write a check of fields["verifiedEmail"] onto a stored contact (doc is updated in place). -> contact id.
+    proEmail becomes the checked address only when the contact has no address, has no proEmail and the address was
+    built from a pattern (`guesses` = the built candidates), or its proEmail was rejected (now or earlier); a job-post /
+    hand-entered proEmail the server did not reject is kept. When the check rejected a pattern guess stored as
+    proEmail, proEmail is cleared. Every rejected address goes to rejectedEmails, including one the verification
+    fields described until now, so moving those fields to another address never revives it.
+    """
+    fields = {k: v for k, v in fields.items() if k != "proEmail"}
+    email, label = fields["verifiedEmail"], fields["emailLabel"]
+    primary = (doc.get("proEmail") or "").strip().lower()
+    previous = (doc.get("verifiedEmail") or doc.get("proEmail") or "").strip().lower()
+    bad = [e for e in list(rejected) + [email] if e and (e != email or label == "invalid")]
+    bad += [e for e in (primary, previous) if e and e != email and C.label_for(doc, e) == "invalid"]
+    bad = list(dict.fromkeys(bad))
+    if label == "invalid" and previous and previous != email and previous not in bad:
+        fields = {"updated_at": fields["updated_at"]}  # a rejection never overwrites the verdict on a usable address
+    elif label != "invalid" and (not C.primary_email(doc) or (guesses and not primary) or primary in bad):
+        fields["proEmail"] = email
+    if label == "invalid" and primary in guesses:
+        fields["proEmail"] = ""
+    update = {"$set": fields, "$addToSet": {"emailEvidence": {"$each": list(evidence)}}}
+    if bad:
+        update["$addToSet"]["rejectedEmails"] = {"$each": bad}
+    db[store.CONTACTS].update_one({"_id": doc["_id"]}, update)
+    doc.update(fields)
+    doc["rejectedEmails"] = list(dict.fromkeys(list(doc.get("rejectedEmails") or []) + bad))
+    return doc["_id"]
+
+
 def _evidence_line(best):
     line = f"SMTP check {best['verifiedAt'][:10]}: {best['label']} ({best['smtpStatus'][:80]})"
     return f"{line}; {best['evidence']}" if best.get("evidence") else line
@@ -233,35 +264,35 @@ def _run_verify(db, task):
                    if e != email and e not in rejected]
         emails = emails[:MAX_CANDIDATES]
     best, attempts = verify.verify_candidates(emails)
+    rejected_now = [a["email"] for a in attempts if a["label"] == "invalid"]
     line = _evidence_line(best)
     evidence = list(p.get("evidence") or []) + [line]
     if built:
         _apply_pattern_support(best, C.merge_patterns((cd_doc or {}).get("patterns"), C.learn_patterns(contacts, domain)),
                                first, last, evidence)
+    guesses = emails if built else []
 
     if best["label"] == "invalid" and built:
-        # every pattern address was rejected: remember them, keep the contact without an address
+        # every pattern address was rejected: remember them; a rejected guess stored as proEmail is cleared, so the
+        # contact is kept without an address and is never offered as `likely` again
         if doc is not None:
-            db[store.CONTACTS].update_one({"_id": doc["_id"]}, {
-                "$addToSet": {"rejectedEmails": {"$each": emails}, "emailEvidence": line},
-                "$set": {"updated_at": C.utcnow()}})
+            _save_check(db, doc, _verification_fields(best), [line], rejected=emails, guesses=guesses)
         res.update(found=False, emailLabel="invalid", reason="every address built from the pattern was rejected by the mail server",
                    evidence=evidence, contact=R.contact_view(doc, None) if doc is not None else R.person_view(p, None))
     else:
         fields = _verification_fields(best)
+        if not is_free_mail(C.email_domain(best["email"])):
+            fields["companyDomain"] = C.email_domain(best["email"])
+        if doc is None and best["label"] != "invalid":
+            doc = store.find_by_email(db, best["email"])  # the shared pool may hold it already: record the check there
         if doc is not None:
-            if not C.primary_email(doc) or (built and not (doc.get("proEmail") or "").strip()):
-                fields["proEmail"] = best["email"]
-            if not is_free_mail(C.email_domain(best["email"])):
-                fields["companyDomain"] = C.email_domain(best["email"])
-            db[store.CONTACTS].update_one({"_id": doc["_id"]}, {"$set": fields, "$addToSet": {"emailEvidence": line}})
-            doc.update(fields)
+            _save_check(db, doc, fields, [line], rejected=rejected_now, guesses=guesses)
         elif best["label"] != "invalid":
             doc = store.new_contact_doc(uid, task.get("company"), norm, first, last, best["email"], best["label"],
                                         p.get("contactSource") or "job_post", evidence, title=p.get("title") or "",
                                         linkedin_url=p.get("linkedinUrl") or "")
             doc.update({k: v for k, v in fields.items() if k != "updated_at"})
-            store.insert_contact(db, doc)
+            store.insert_contact(db, doc, dedupe=False)
         res.update(found=best["label"] != "invalid", emailLabel=best["label"], evidence=evidence,
                    contact=R.contact_view(doc, best["email"]) if doc is not None else R.person_view(p, best["email"]),
                    reason=_label_reason(best))
@@ -296,13 +327,16 @@ def _store_person(db, task, person, contacts, fields, evidence, source, domain):
     if cid is not None:
         db[store.CONTACTS].update_one({"_id": cid}, {"$set": fields, "$addToSet": {"emailEvidence": {"$each": evidence}}})
         return cid
+    hit = store.find_by_email(db, fields["proEmail"])
+    if hit is not None:  # the shared pool already holds the address (another user's / an unowned contact)
+        return _save_check(db, hit, fields, evidence)
     doc = store.new_contact_doc(task.get("userId"), task.get("company"), task.get("normalizedCompany"),
                                 person.get("firstName"), person.get("lastName"), fields["proEmail"], fields["emailLabel"],
                                 source, evidence, title=person.get("title") or "",
                                 linkedin_url=person.get("linkedinUrl") or "", location=person.get("location") or "",
                                 domain=domain, website=domain)
     doc.update({k: v for k, v in fields.items() if k != "updated_at"})
-    return store.insert_contact(db, doc)
+    return store.insert_contact(db, doc, dedupe=False)
 
 
 def run_search_now(db, job, user_id=None, person=None, reason=None, persist=False, allow_paid=False):

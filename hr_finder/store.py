@@ -1,4 +1,9 @@
-"""MongoDB access for the HR finder: the single pass-1 read, module caches, lazy indexes, contact writes."""
+"""
+MongoDB access for the HR finder: the single pass-1 read, module caches, lazy indexes, contact writes.
+hr_contacts is one pool shared by every user (contacts may also have no userId, e.g. from jd_parser); reads never
+filter it by user. What is per user: the user's own addresses (dropped from the post) and hr_finder_tasks.
+"""
+import re
 import threading
 import time
 
@@ -64,10 +69,11 @@ def invalidate_company(uid, norm):
 
 
 def cache_add_contact(uid, norm, doc):
+    """The pool is shared: a new contact belongs in every user's cached view of the company."""
     with _lock:
-        hit = _company_cache.get((str(uid), norm))
-        if hit:
-            hit[1].append(doc)
+        for key, hit in _company_cache.items():
+            if key[1] == norm:
+                hit[1].append(doc)
 
 
 def cached_own_emails(uid):
@@ -81,7 +87,8 @@ def cached_own_emails(uid):
 def fetch(db, uid, norm, emails=(), urls=(), domain=None, need_user=False):
     """
     ONE round trip: contacts of the company plus any contact holding one of the post's emails / profile
-    links, the company_domains row, and (first time per user) the user's own addresses.
+    links (whole shared pool, any or no userId), the company_domains row, and (first time per user) the
+    user's own addresses.
     -> (company_contacts, other_matches, company_domains_doc, own_emails or None)
     """
     ors = []
@@ -98,8 +105,6 @@ def fetch(db, uid, norm, emails=(), urls=(), domain=None, need_user=False):
     if not ors and not (need_user and uid):
         return [], [], None, None
     match = {"$or": ors} if ors else {"_id": None}
-    if uid is not None and ors:
-        match = {"userId": uid, "$or": ors}
     pipeline = [{"$match": match}, {"$limit": MAX_COMPANY_CONTACTS}, {"$project": PROJECTION}]
     if norm:
         pipeline.append({"$unionWith": {"coll": DOMAINS, "pipeline": [
@@ -139,6 +144,11 @@ def ensure_indexes(db, wait=False):
         for coll, keys, kw in (
             (CONTACTS, [("normalized_company", 1)], {}),
             (CONTACTS, [("companyDomain", 1)], {}),
+            # the pass-1 $or and the insert dedupe match the whole pool on these (no userId prefix to lean on)
+            (CONTACTS, [("proEmail", 1)], {}),
+            (CONTACTS, [("linkedinEmail", 1)], {}),
+            (CONTACTS, [("emails.email", 1)], {}),
+            (CONTACTS, [("linkedinUrl", 1)], {}),
             (DOMAINS, [("normalized_company", 1)], {"unique": True}),
             (TASKS, [("userId", 1), ("createdAt", -1)], {}),
             (TASKS, [("dedupeKey", 1), ("createdAt", -1)], {}),
@@ -177,7 +187,25 @@ def new_contact_doc(uid, company_name, norm, first, last, email, label, source, 
     return doc
 
 
-def insert_contact(db, doc):
+def find_by_email(db, email):
+    """The pool contact (any user's, or nobody's) that already holds this address, any letter case. None if none."""
+    e = (email or "").strip().lower()
+    if "@" not in e:
+        return None
+    rx = {"$regex": f"^{re.escape(e)}$", "$options": "i"}
+    return db[CONTACTS].find_one({"$or": [{"proEmail": rx}, {"linkedinEmail": rx}, {"emails.email": rx}]}, PROJECTION)
+
+
+def insert_contact(db, doc, dedupe=True):
+    """
+    Insert unless the shared pool already holds the address (case-insensitive): then nothing is written, `doc`
+    becomes the stored contact and its _id is returned. dedupe=False: the caller has just searched the pool.
+    """
+    existing = find_by_email(db, doc.get("proEmail")) if dedupe else None
+    if existing is not None:
+        doc.clear()
+        doc.update(existing)
+        return existing["_id"]
     res = db[CONTACTS].insert_one(doc)
     doc["_id"] = res.inserted_id
     cache_add_contact(doc.get("userId"), doc.get("normalized_company"), doc)
@@ -185,13 +213,13 @@ def insert_contact(db, doc):
 
 
 def company_snapshot(db, uid, norm):
-    """Background-only read of a company's contacts and domain row (two round trips are fine there)."""
+    """
+    Background-only read of a company's contacts (shared pool: every user's and unowned ones; `uid` is not a
+    filter) and domain row (two round trips are fine there).
+    """
     if not norm:
         return [], None
-    flt = {"normalized_company": norm}
-    if uid is not None:
-        flt["userId"] = uid
-    docs = list(db[CONTACTS].find(flt, PROJECTION).limit(MAX_COMPANY_CONTACTS))
+    docs = list(db[CONTACTS].find({"normalized_company": norm}, PROJECTION).limit(MAX_COMPANY_CONTACTS))
     return docs, db[DOMAINS].find_one({"normalized_company": norm})
 
 

@@ -30,6 +30,7 @@ USER = ObjectId()
 LAUNCHED = []
 APOLLO_CALLS = []
 REAL_CALL_GROQ = llm._call_groq
+REAL_MX = verify._mx
 
 
 def fresh_db():
@@ -608,7 +609,7 @@ def test_indexes_created_once():
     store.ensure_indexes(db, wait=True)
     store.ensure_indexes(db, wait=True)
     made = [c for c in db.calls if c[1] == "create_index"]
-    assert len(made) == 6 and ("company_domains", "create_index") in made
+    assert len(made) == 10 and ("company_domains", "create_index") in made
     assert db["company_domains"].unique == [["normalized_company"]]
 
 
@@ -1399,6 +1400,142 @@ def test_verify_block_detection_and_pattern_support():
     stored = db["hr_contacts"].find_one({"_id": rec["_id"]})
     assert stored["emailLabel"] == "likely" and stored["proEmail"] == "kavya.menon@acmelabs.com" and C.label_for(stored) == "likely"
     assert not C.needs_verify(stored, "kavya.menon@acmelabs.com")                              # checked: not re-queued for 30 days
+
+
+# --- regressions --------------------------------------------------------------------------------------
+
+def _named_post_db():
+    db = fresh_db()
+    db["company_domains"].insert_one({"normalized_company": "acme labs", "domain": "acmelabs.com", "mxOk": True,
+                                      "domainSource": "contact", "patterns": [{"pattern": "{first}.{last}", "count": 3, "verifiedCount": 1}]})
+    return db
+
+
+NAMED_POST = "Recruiter: Priya Sharma\nApply soon."
+
+
+def test_verify_task_replaces_a_rejected_guess_with_the_verified_address():
+    # (a) pass 1 stores the pattern guess for a person named in the post; the server rejects it but accepts another
+    db = _named_post_db()
+    res = find_recruiter(job(NAMED_POST), db=db, allow_ai=False)
+    assert res["pass"] == "job_post" and res["emailLabel"] == "likely" and res["contact"]["email"] == "priya.sharma@acmelabs.com"
+    probes = []
+    verify._probe = lambda e, mx: (probes.append(e), (250, "OK") if e == "priya@acmelabs.com" else (550, "5.1.1 user unknown"))[1]
+    done = run_task(res["background"]["taskId"], db=db)["result"]
+    assert done["emailLabel"] == "verified" and done["contact"]["email"] == "priya@acmelabs.com"
+    stored = db["hr_contacts"].docs[0]
+    assert stored["proEmail"] == "priya@acmelabs.com" and stored["verifiedEmail"] == "priya@acmelabs.com"
+    assert stored["rejectedEmails"] == ["priya.sharma@acmelabs.com"] and C.doc_emails(stored) == ["priya@acmelabs.com"]
+    assert C.label_for(stored) == "verified" and C.label_for(stored, "priya.sharma@acmelabs.com") == "invalid"
+    store.clear_caches()
+    tasks.clear_recent()
+    again = find_recruiter(job(NAMED_POST + "!"), db=db, allow_ai=False)   # next pass 1: the good address, no re-check
+    assert again["pass"] == "database" and again["emailLabel"] == "verified" and again["contact"]["email"] == "priya@acmelabs.com"
+    assert again["background"]["state"] == "none" and probes == ["priya.sharma@acmelabs.com", "priya@acmelabs.com"]
+
+    # (c) a stored contact whose old proEmail was rejected: the verified address replaces it; the old one stays invalid
+    db = _named_post_db()
+    old = contact(db, "Priya", "Sharma", "Talent Acquisition", email="p.sharma@acmelabs.com", emailLabel="invalid",
+                  verifiedEmail="p.sharma@acmelabs.com", verifiedAt="2026-09-01T10:00:00")
+    res = find_recruiter(job(NAMED_POST), db=db, allow_ai=False)
+    assert res["contact"]["email"] == "priya.sharma@acmelabs.com" and res["contact"]["contactId"] == str(old["_id"])
+    verify._probe = lambda e, mx: (250, "OK")
+    assert run_task(res["background"]["taskId"], db=db)["result"]["emailLabel"] == "verified"
+    stored = db["hr_contacts"].find_one({"_id": old["_id"]})
+    assert stored["proEmail"] == "priya.sharma@acmelabs.com" and C.label_for(stored) == "verified"
+    assert C.doc_emails(stored) == ["priya.sharma@acmelabs.com"] and stored["rejectedEmails"] == ["p.sharma@acmelabs.com"]
+    assert C.label_for(stored, "p.sharma@acmelabs.com") == "invalid"
+
+
+def test_verify_task_all_rejected_never_offers_the_guess_again():
+    # (b) every candidate is rejected: the stored guess is dropped, so pass 1 does not return it as `likely` again
+    db = _named_post_db()
+    res = find_recruiter(job(NAMED_POST), db=db, allow_ai=False)
+    probes = []
+    verify._probe = lambda e, mx: (probes.append(e), (550, "5.1.1 user unknown"))[1]
+    done = run_task(res["background"]["taskId"], db=db)["result"]
+    assert not done["found"] and done["emailLabel"] == "invalid" and len(probes) == 4
+    stored = db["hr_contacts"].docs[0]
+    assert stored["proEmail"] == "" and stored["rejectedEmails"] == probes and stored["emailLabel"] == "invalid"
+    assert C.doc_emails(stored) == [] and C.label_for(stored) is None and C.rank_contacts([stored]) == []
+    store.clear_caches()
+    tasks.clear_recent()
+    again = find_recruiter(job(NAMED_POST + "!"), db=db, allow_ai=False)
+    assert again["contact"]["email"] is None and again["emailLabel"] is None and again["contact"]["name"] == "Priya Sharma"
+    assert again["background"]["what"] == ["search"] and len(probes) == 4
+
+
+def test_shared_pool_is_matched_regardless_of_user_and_deduped_on_email():
+    other = ObjectId()
+    db = fresh_db()
+    # stored by jd_parser (no userId) and verified earlier: used as is, not copied
+    db["hr_contacts"].insert_one({"firstName": "HR", "lastName": "Recruiter", "company_name": "Acme Labs",
+                                  "normalized_company": "acme labs", "proEmail": "careers@acmelabs.com", **VERIFIED})
+    db.calls.clear()
+    res = find_recruiter(job("cv to careers@acmelabs.com"), db=db)
+    assert res["emailLabel"] == "verified" and res["contact"]["contactId"] == str(db["hr_contacts"].docs[0]["_id"])
+    assert len(db["hr_contacts"].docs) == 1 and db.writes() == [] and res["background"]["state"] == "none"
+    # another user's contact is in the pool too: pass 1 and the background snapshot see it
+    mine = contact(db, "Dev", "Singh", "Software Engineer", email="dev.singh@acmelabs.com")
+    theirs = contact(db, "Meera", "Joshi", "Talent Acquisition", email="meera.joshi@acmelabs.com", userId=other, **VERIFIED)
+    store.clear_caches()
+    res = find_recruiter(job("We are hiring."), db=db)
+    assert res["pass"] == "database" and res["contact"]["contactId"] == str(theirs["_id"])
+    snap, _ = store.company_snapshot(db, USER, "acme labs")
+    assert {d["_id"] for d in snap} == {d["_id"] for d in db["hr_contacts"].docs} and mine["_id"] in {d["_id"] for d in snap}
+
+    # same address in another letter case under another company name: reused, never inserted twice
+    db = fresh_db()
+    db["hr_contacts"].insert_one({"firstName": "HR", "lastName": "Recruiter", "company_name": "ACME Labs India",
+                                  "normalized_company": "acme labs india", "proEmail": "Talent@AcmeLabs.com", "userId": other})
+    stored = db["hr_contacts"].docs[0]
+    db.calls.clear()
+    res = find_recruiter(job("Mail talent@acmelabs.com"), db=db)
+    assert res["contact"]["contactId"] == str(stored["_id"]) and len(db["hr_contacts"].docs) == 1
+    assert ("hr_contacts", "insert_one") not in db.writes()
+    doc = store.new_contact_doc(USER, "Acme Labs", "acme labs", None, "", "TALENT@acmelabs.com", "untested", "job_post", [])
+    assert store.insert_contact(db, doc) == stored["_id"] and doc["_id"] == stored["_id"] and len(db["hr_contacts"].docs) == 1
+
+
+class _MX:
+    def __init__(self, preference, exchange):
+        self.preference, self.exchange = preference, exchange
+
+
+def test_mx_lookup_timeout_is_unverifiable_not_invalid():
+    import dns.exception
+    import dns.resolver
+    fresh_db()
+    verify._mx = REAL_MX
+    verify._probe = lambda e, mx: (250, "OK")
+    answers = {}
+
+    def resolve(self, qname, rdtype="A", *a, **k):   # offline stand-in for the DNS query
+        got = answers[str(qname).rstrip(".")]
+        if isinstance(got, Exception):
+            raise got
+        return got
+    real = dns.resolver.Resolver.resolve
+    dns.resolver.Resolver.resolve = resolve
+    try:
+        answers["slow-dns.example"] = dns.exception.Timeout()
+        best, _ = verify.verify_candidates(["a@slow-dns.example"])
+        assert best["label"] == "unverifiable" and best["evidence"] == "MX lookup failed", best
+        assert not verify.has_mx("slow-dns.example")
+        answers["slow-dns.example"] = [_MX(20, "mx2.slow-dns.example."), _MX(10, "mx1.slow-dns.example.")]
+        best, _ = verify.verify_candidates(["a@slow-dns.example"])        # the timeout was not remembered
+        assert best["label"] == "verified" and best["mxHost"] == "mx1.slow-dns.example"
+        answers["broken-ns.example"] = dns.resolver.NoNameservers()
+        assert verify.verify_candidates(["a@broken-ns.example"])[0]["label"] == "unverifiable"
+        answers["gone.example"] = dns.resolver.NXDOMAIN()
+        answers["no-mx.example"] = dns.resolver.NoAnswer()
+        for d in ("gone.example", "no-mx.example"):
+            best, _ = verify.verify_candidates([f"a@{d}"])
+            assert best["label"] == "invalid" and best["smtpStatus"].startswith("No MX") and C.label_for(
+                {"proEmail": f"a@{d}", "verificationStatus": best["verificationStatus"], "smtpStatus": best["smtpStatus"]}) == "invalid"
+            assert not verify.has_mx(d)
+    finally:
+        dns.resolver.Resolver.resolve = real
 
 
 def _run_all():

@@ -113,14 +113,18 @@ export default function RecruiterFinder({ jobRef }: { jobRef: string }) {
   const [find, { data, error, isLoading, reset }] = useFindRecruiterMutation();
   const [open, setOpen] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
+  const [settledTaskId, setSettledTaskId] = useState<string | null>(null);
 
   const taskId =
     data?.background && ["queued", "running"].includes(data.background.state) ? data.background.taskId : null;
-  const { data: task } = useGetFinderTaskQuery(taskId ?? "", {
+  // currentData: only this task's answer, never the previous run's.
+  const { currentData: task } = useGetFinderTaskQuery(taskId ?? "", {
     skip: !taskId || timedOut,
-    pollingInterval: POLL_MS,
+    // A finished task never changes: stop polling. The query stays subscribed, so its result stays on screen.
+    pollingInterval: taskId && taskId === settledTaskId ? 0 : POLL_MS,
   });
   const taskSettled = task?.state === "done" || task?.state === "failed";
+  if (taskId && taskSettled && settledTaskId !== taskId) setSettledTaskId(taskId);
 
   // Stop polling after 60 s.
   useEffect(() => {

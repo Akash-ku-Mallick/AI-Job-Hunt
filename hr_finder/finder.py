@@ -137,6 +137,8 @@ def _find(res, job, user_id, allow_ai, allow_background, persist, db, mode, allo
     done = False
     if post["email"]:
         existing = _by_email(all_docs, post["email"])
+        if existing is None and persist:  # before inserting: the pool may hold it in another letter case / company name
+            existing = store.find_by_email(db, post["email"])
         label = C.label_for(existing, post["email"]) if existing else "untested"
         mailbox = is_generic_mailbox(post["email"]) and not post["name"]
         better = _better_person(company_docs, city, label) if mailbox and label != "invalid" else None
@@ -154,7 +156,7 @@ def _find(res, job, user_id, allow_ai, allow_background, persist, db, mode, allo
                 store.insert_contact(db, store.new_contact_doc(
                     uid, company, norm, None, "", post["email"], "untested", "job_post", list(post["evidence"]),
                     phone=post["phone"] or "", location=str(job.get("Location") or ""),
-                    domain=domain if domain and C.email_domain(post["email"]) == domain else None))
+                    domain=domain if domain and C.email_domain(post["email"]) == domain else None), dedupe=False)
             if plabel != "verified" and C.needs_verify(doc, email):
                 res["background"] = _background(job_ctx, ["verify"], verify_payload(email, doc))
             done = True
@@ -176,7 +178,7 @@ def _find(res, job, user_id, allow_ai, allow_background, persist, db, mode, allo
                                         location=str(job.get("Location") or ""),
                                         domain=domain if domain and C.email_domain(post["email"]) == domain else None)
             if persist:
-                store.insert_contact(db, doc)
+                store.insert_contact(db, doc, dedupe=False)  # the pool was searched for the address above
             res.update(found=True, emailLabel="untested", contact=R.contact_view(doc, post["email"]),
                        reason=("shared hiring mailbox printed in the job post; not checked with the mail server yet"
                                if mailbox else

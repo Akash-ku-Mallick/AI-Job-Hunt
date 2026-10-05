@@ -111,7 +111,9 @@ def label_for(doc, email=None):
     if not email:
         return None
     if email != _verified_address(doc):
-        return "untested"
+        # the verification fields talk about another address; a rejection recorded earlier still counts
+        rejected = {_s(e).lower() for e in doc.get("rejectedEmails") or []}
+        return "invalid" if email in rejected else "untested"
     checked = bool(doc.get("verifiedAt") or _s(doc.get("smtpStatus")))
     catch_all = doc.get("isCatchAll") is True
     stored = doc.get("emailLabel")

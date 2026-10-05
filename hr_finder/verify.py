@@ -2,10 +2,14 @@
 import random
 import re
 import string
+import time
 
 from . import contacts as C
 
 PROBE_TIMEOUT = 6.0
+MX_TIMEOUT = 2.0        # per nameserver
+MX_LIFETIME = 4.0       # whole MX lookup
+MX_CACHE_TTL = 3600.0
 STATUS_FOR_LABEL = {"verified": "deliverable", "invalid": "undeliverable"}
 BLOCKED_EVIDENCE = "mail server refuses checks from this network"
 # Hosted mail filters that reject RCPT probes from residential / unknown IPs.
@@ -15,15 +19,40 @@ PROVIDERS = (("Outlook / Microsoft 365", re.compile(r"outlook\.com|protection\.o
              ("Barracuda", re.compile(r"barracuda", re.I)))
 
 _blocked_providers = {}  # provider -> the reply that blocked us (process memory: no second probe to that provider)
+_mx_cache = {}           # domain -> (monotonic ts, [hosts]); definite DNS answers only
 
 
 def reset_state():
     _blocked_providers.clear()
+    _mx_cache.clear()
 
 
 def _mx(domain):
-    import email_verifier
-    return email_verifier.get_mx_records(domain)
+    """
+    MX hosts of the domain, best first. [] only when DNS says there is no MX (NXDOMAIN, no MX answer, null MX).
+    A timeout, no working nameserver or any other DNS error raises (-> unverifiable) and is not cached.
+    (email_verifier.get_mx_records turns those errors into [] -> invalid, cached for the whole process.)
+    """
+    d = (domain or "").strip().lower().rstrip(".")
+    if not d:
+        return []
+    hit = _mx_cache.get(d)
+    if hit and time.monotonic() - hit[0] < MX_CACHE_TTL:
+        return list(hit[1])
+    try:
+        import dns.resolver
+    except ImportError:  # dnspython is a dependency; keep the old lookup if it is missing anyway
+        import email_verifier
+        return email_verifier.get_mx_records(d)
+    resolver = dns.resolver.Resolver()
+    resolver.timeout, resolver.lifetime = MX_TIMEOUT, MX_LIFETIME
+    try:
+        answers = resolver.resolve(d, "MX")
+        hosts = [h for h in (str(r.exchange).rstrip(".") for r in sorted(answers, key=lambda r: r.preference)) if h]
+    except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+        hosts = []
+    _mx_cache[d] = (time.monotonic(), hosts)
+    return list(hosts)
 
 
 def _probe(email, mx_host):
@@ -77,6 +106,7 @@ def verify_candidates(emails):
       catch-all            -> unverifiable, "250 Catch-All Server"
       provider/IP block    -> unverifiable, evidence "mail server refuses checks from this network"
       canary unanswered    -> unverifiable, evidence "mail server did not answer"
+      DNS gave no answer   -> unverifiable, evidence "MX lookup failed" (no MX at all -> invalid)
     """
     emails = [e for e in emails if e and "@" in e]
     if not emails:
@@ -129,11 +159,12 @@ def verify_candidates(emails):
         if kind == "invalid":
             attempts.append(_result(e, "invalid", smtp, mx))
             continue
-        # blocked / greylisted / no answer: further probes would get the same reply
+        # blocked / greylisted / no answer: further probes would get the same reply. The best address is this one
+        # (not judged), never an earlier candidate the server already rejected.
         attempts.append(_result(e, "unverifiable", smtp, mx))
         if kind == "blocked":
-            return _blocked(emails[0], smtp, mx, len(attempts)), attempts
-        return _result(emails[0], "unverifiable", smtp, mx, evidence="mail server did not answer the check",
+            return _blocked(e, smtp, mx, len(attempts)), attempts
+        return _result(e, "unverifiable", smtp, mx, evidence="mail server did not answer the check",
                        probes=len(attempts)), attempts
     return _result(emails[0], "invalid", attempts[0]["smtpStatus"] if attempts else "rejected", mx,
                    probes=len(attempts)), attempts
