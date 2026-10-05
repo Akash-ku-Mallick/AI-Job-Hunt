@@ -3,11 +3,9 @@ import os
 import json
 import sys
 import time
-import hashlib
 import argparse
 import subprocess
 from scraper_engine.utils import JD_PARSER_TIMEOUT
-import urllib.parse
 from datetime import datetime
 import requests
 from bson import ObjectId
@@ -16,27 +14,13 @@ from pypdf import PdfReader
 from scraper_engine import registry, tier1_heuristic_prefilter, tier2_parallel_llm_filter
 from mongo_client import (upsert_scraped_job, update_job_status, record_sent_email, get_db,
                           get_user_search_config, get_primary_user_id, DEFAULT_SEARCH_CONFIG)
+from cloudinary_utils import cloudinary_signed_download_url
 
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
 def extract_pdf_text_from_bytes(data: bytes) -> str:
     reader = PdfReader(io.BytesIO(data))
     return "".join((page.extract_text() or "") + "\n" for page in reader.pages)
-
-def cloudinary_signed_download_url(public_id: str, fmt: str = "pdf") -> str:
-    """
-    Signed Cloudinary API download URL. Cloudinary blocks public delivery of PDFs by
-    default (the plain resume URL returns 401), but the signed download API does not.
-    """
-    cloud = os.getenv("CLOUDINARY_CLOUD_NAME")
-    key = os.getenv("CLOUDINARY_API_KEY")
-    secret = os.getenv("CLOUDINARY_API_SECRET")
-    if not (cloud and key and secret and public_id):
-        return ""
-    params = {"public_id": public_id, "format": fmt, "type": "upload", "timestamp": int(time.time())}
-    to_sign = "&".join(f"{k}={params[k]}" for k in sorted(params)) + secret
-    params.update(api_key=key, signature=hashlib.sha1(to_sign.encode("utf-8")).hexdigest())
-    return f"https://api.cloudinary.com/v1_1/{cloud}/image/download?{urllib.parse.urlencode(params)}"
 
 def get_user_resume_context(user_doc: dict, db) -> str:
     """
