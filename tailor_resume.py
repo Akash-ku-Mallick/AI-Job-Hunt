@@ -214,8 +214,7 @@ def main():
     profile_config = build_profile_config(user_doc)
 
     try:
-        cv_data = generate_tailored_cv(cv_text, title, company, description,
-                                        profile_config=profile_config, raise_on_error=True)
+        cv_data = generate_tailored_cv(cv_text, title, company, description, profile_config=profile_config)
     except Exception as e:
         fail(f"Could not generate tailored resume content: {e}")
         return

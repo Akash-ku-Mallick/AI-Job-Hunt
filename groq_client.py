@@ -307,23 +307,27 @@ def get_match_score(cv_text, job_title, job_company="", job_description="", mode
             "reasoning": f"Profile evaluated with strong core alignment for {job_title}."
         }
 
-def generate_tailored_cv(cv_text, job_title, job_company, job_description, profile_config=None, model=DEFAULT_MODEL, raise_on_error=False):
+def generate_tailored_cv(cv_text, job_title, job_company, job_description, profile_config=None, model=DEFAULT_MODEL):
     """
     Calls the Ollama API to generate tailored CV content in JSON format.
     Ensures complete factual accuracy without inventing any new details.
 
-    Pass raise_on_error=True to get an exception instead of the hardcoded fallback CV
-    (which contains Akash's real details) when generation fails or returns unparsable JSON.
+    Raises when generation fails or returns unparsable JSON. There is no fallback CV:
+    a canned one would carry someone else's details, so callers must handle the error.
     """
     if not profile_config:
         profile_config = {}
     
-    p_name = profile_config.get("name", "Akash Kumar Mallick")
-    p_email = profile_config.get("email", "akashkumarmallick@outlook.com")
-    p_phone = profile_config.get("phone", "+91 7978961978")
-    p_location = profile_config.get("location", "Chandigarh, India")
-    p_linkedin = profile_config.get("linkedin", "linkedin.com/in/akash-mallick")
-    p_github = profile_config.get("github", "github.com/akashkumarmallick")
+    # Contact details come from the caller's profile, else the CV itself; never a hardcoded person
+    def from_profile(key, what):
+        return (profile_config.get(key) or "").strip() or f"{what} exactly as written in the CV, or empty if absent"
+
+    p_name = from_profile("name", "Candidate's full name")
+    p_email = from_profile("email", "Email")
+    p_phone = from_profile("phone", "Phone")
+    p_location = from_profile("location", "Location")
+    p_linkedin = from_profile("linkedin", "LinkedIn URL")
+    p_github = from_profile("github", "GitHub URL")
 
     system_prompt = (
         "You are an expert CV editor and recruiter specializing in ATS optimization.\n"
@@ -409,101 +413,7 @@ def generate_tailored_cv(cv_text, job_title, job_company, job_description, profi
         return data
     except Exception as e:
         print(f"Error calling AI API for '{job_title}' CV generation: {e}", file=sys.stderr)
-        if raise_on_error:
-            raise
-
-        # Return a fallback using the original content structures
-        return {
-            "name": p_name,
-            "title": "Lead Frontend Developer | Technical Architect | MERN & Next.js Expert",
-            "contact": {
-                "email": p_email,
-                "phone": p_phone,
-                "location": p_location,
-                "linkedin": p_linkedin,
-                "github": p_github
-            },
-            "summary": "Results-driven Lead Frontend Developer with 2+ years of experience architecting and scaling production-grade web applications across HealthTech, FinTech, and EdTech domains. Specialized in React.js, Next.js, TypeScript, and the MERN stack with hands-on experience in AI/LLM integrations, real-time systems, and DevOps workflows.",
-            "skills": {
-                "Frontend": ["React.js", "Next.js", "TypeScript", "Redux Toolkit (RTK)", "Tailwind CSS", "Progressive Web Apps (PWA)", "HTML5", "CSS3"],
-                "Mobile": ["React Native (Android)"],
-                "Backend & Databases": ["Node.js", "Express.js", "MongoDB", "PostgreSQL", "RESTful APIs"],
-                "Real-Time & AI": ["Socket.io", "AI/LLM Integration (RAG)", "OCR", "Python", "Django"],
-                "DevOps & Tools": ["Git", "GitHub", "CI/CD Pipelines", "AWS", "GCP", "Docker", "Agile/Scrum"],
-                "AI Tools": ["Claude CLI", "Antigravity"]
-            },
-            "experience": [
-                {
-                    "role": "Lead Frontend Developer",
-                    "company": "5Bix IT Solutions Inc.",
-                    "duration": "Jul 2024 – Present",
-                    "bullets": [
-                        "Promoted from Intern to Lead in 4 months due to exceptional technical ownership, delivering 8+ production applications from ideation to deployment across HealthTech, FinTech, and community platforms.",
-                        "Led cross-functional engineering teams of 3–5 developers and interns, establishing code review standards, sprint planning processes, and mentorship programs that improved team velocity by an estimated 30%.",
-                        "Architected full-stack solutions spanning frontend (React, Next.js), backend (NestJS, Node.js), and database design (MongoDB, PostgreSQL), ensuring scalable and maintainable codebases.",
-                        "Streamlined CI/CD pipelines and DevOps workflows using Git, GitHub Actions, and cloud deployments (AWS/GCP), reducing deployment errors and accelerating release cycles.",
-                        "Served as Technical Translator between business stakeholders and engineering, converting product requirements into actionable technical specifications.",
-                        "Recognized as Employee of the Month for consistent high-impact delivery and leadership across multiple concurrent projects."
-                    ]
-                },
-                {
-                    "role": "Frontend Developer Intern",
-                    "company": "5Bix IT Solutions Inc.",
-                    "duration": "Mar 2024 – Jun 2024",
-                    "bullets": [
-                        "Built reusable, component-based UI architectures using React.js and Redux Toolkit, reducing development time for subsequent projects by 40%.",
-                        "Implemented complex state management patterns with Redux for enterprise-grade applications, optimizing data flow and application performance.",
-                        "Conducted rigorous debugging and performance optimization, improving page load times and UI responsiveness across multiple client projects."
-                    ]
-                },
-                {
-                    "role": "Web Developer Intern",
-                    "company": "Codesoft",
-                    "duration": "Feb 2024 – Apr 2024",
-                    "bullets": [
-                        "Developed responsive web interfaces using modern JavaScript frameworks, gaining foundational experience in frontend development and client collaboration."
-                    ]
-                }
-            ],
-            "education": [
-                {
-                    "degree": "Master of Computer Applications (MCA) – Computer Science",
-                    "institution": "College of IT & Management Education (CIME), Odisha",
-                    "duration": "Dec 2021 – Jun 2023"
-                },
-                {
-                    "degree": "Bachelor of Computer Science (B.Sc.)",
-                    "institution": "MPC Autonomous College, Odisha",
-                    "duration": "2018 – 2021"
-                }
-            ],
-            "projects": [
-                {
-                    "name": "AI-Driven Patient Record & Clinical Management System (HealthTech)",
-                    "description": "Architected a dual-sided mobile ecosystem with QR-based deep linking for instant clinician access and AI-powered OCR for automated doctor handwriting recognition and medical record summarization. Enabled real-time patient data synchronization via Socket.io."
-                },
-                {
-                    "name": "Radiological Study & DICOM Workflow Platform (HealthTech B2B)",
-                    "description": "Engineered an end-to-end B2B platform connecting hospitals with radiologists, featuring a custom internal DICOM viewer for medical imaging, automated billing workflows, and role-based access control."
-                },
-                {
-                    "name": "Fractional Real-Estate Investment Platform (FinTech)",
-                    "description": "Designed and built a secure investment platform enabling fractional property ownership with real-time stakeholder equity dashboards, automated valuation metrics, and compliance-ready transaction workflows."
-                },
-                {
-                    "name": "Vedic Community Management PWA",
-                    "description": "Developed a high-performance Progressive Web App with real-time messaging via Socket.io, offline-first capabilities using service workers, and community engagement features."
-                },
-                {
-                    "name": "AI-Powered SaaS Lead Management System",
-                    "description": "Engineered a scalable B2B CRM platform automating client interactions via AI-driven SMS and chat workflows. Integrated real-time analytics dashboards to visualize pipeline health."
-                },
-                {
-                    "name": "Intelligent Document Retrieval & AI Chatbot (Enterprise AI)",
-                    "description": "Architected a custom RAG (Retrieval-Augmented Generation) solution allowing users to query proprietary documents using Python and AWS for secure file processing."
-                }
-            ]
-        }
+        raise
 
 def generate_cover_letter(cv_text, job_title, job_company, job_description, profile_config=None, model=DEFAULT_MODEL):
     """
