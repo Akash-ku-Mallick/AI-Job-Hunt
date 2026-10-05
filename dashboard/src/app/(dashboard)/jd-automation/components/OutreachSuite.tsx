@@ -1,18 +1,21 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { 
-  Building2, 
-  Mail, 
-  Phone, 
-  ExternalLink, 
-  Send, 
-  Loader2, 
-  PhoneCall, 
-  Copy, 
-  MessageSquare, 
-  Sparkles, 
-  CheckCircle2 
+import {
+  Building2,
+  Mail,
+  Phone,
+  ExternalLink,
+  Send,
+  Loader2,
+  PhoneCall,
+  Copy,
+  MessageSquare,
+  Sparkles,
+  CheckCircle2,
+  FileText,
+  RefreshCw,
+  AlertCircle
 } from "lucide-react";
 
 const LinkedinIcon = ({ className = "w-4 h-4" }: { className?: string }) => (
@@ -28,6 +31,11 @@ import JdLinkedinOutreachTab from "./JdLinkedinOutreachTab";
 
 import { useSendOutreachEmailMutation } from "@/lib/store/api/emailConfigApi";
 import { useSendPhoneOutreachMutation } from "@/lib/store/api/outreachApi";
+import {
+  useGenerateTailoredResumeMutation,
+  useGetTailoredResumeQuery,
+  TailoredResume,
+} from "@/lib/store/api/jdAutomationApi";
 
 interface OutreachSuiteProps {
   result: ParseResponse;
@@ -69,6 +77,47 @@ export default function OutreachSuite({
   const [refinePrompt, setRefinePrompt] = useState("");
   const [refining, setRefining] = useState(false);
   const [refineStatus, setRefineStatus] = useState("");
+
+  // Tailored resume state
+  const jobReferenceUrl = result?.job?.ReferenceURL || "";
+  const [resumeMode, setResumeMode] = useState<"current" | "tailored" | "none">("current");
+  const [tailoredResume, setTailoredResume] = useState<TailoredResume | null>(null);
+  const [tailoredResumeError, setTailoredResumeError] = useState("");
+
+  const [generateTailoredResume, { isLoading: isGeneratingTailoredResume }] =
+    useGenerateTailoredResumeMutation();
+
+  // currentData (not data): never show another job's cached result while this job's loads
+  const { currentData: tailoredResumeData } = useGetTailoredResumeQuery(
+    { referenceUrl: jobReferenceUrl },
+    { skip: !jobReferenceUrl }
+  );
+
+  // Follow-up detection: a job with at least one prior email outreach entry is a follow-up
+  const emailHistory = (result.job?.outreach_history || []).filter((e) => e.channel === "email");
+  const isFollowUp = emailHistory.length > 0;
+  const lastEmailEntry = isFollowUp ? emailHistory[emailHistory.length - 1] : null;
+
+  // A tailored resume belongs to one job: never carry it over when the job changes
+  useEffect(() => {
+    setTailoredResume(null);
+    setTailoredResumeError("");
+  }, [jobReferenceUrl]);
+
+  useEffect(() => {
+    if (tailoredResumeData?.tailoredResume) {
+      setTailoredResume(tailoredResumeData.tailoredResume);
+    }
+  }, [tailoredResumeData]);
+
+  // Pre-select the resume option to match the last one used, for follow-ups
+  useEffect(() => {
+    if (lastEmailEntry?.resume?.mode) {
+      setResumeMode(lastEmailEntry.resume.mode);
+    }
+    // Only re-run when the job (and thus its history) changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobReferenceUrl]);
 
   // Sync state whenever result updates from background enrichment stream
   useEffect(() => {
@@ -117,6 +166,11 @@ export default function OutreachSuite({
       return;
     }
 
+    if (resumeMode === "tailored" && !tailoredResume) {
+      toast.error("Generate the tailored resume first");
+      return;
+    }
+
     setSendingEmail(true);
     try {
       const companyClean = result?.job?.Company || (selectedContact ? selectedContact.company_name : null) || "Company";
@@ -132,19 +186,65 @@ export default function OutreachSuite({
         jobTitle: titleClean,
         company: companyClean,
         folderName,
-        referenceUrl: result?.job?.ReferenceURL || ""
+        referenceUrl: result?.job?.ReferenceURL || "",
+        resumeMode,
+        ...(isFollowUp ? { forceSend: true } : {}),
+        ...(resumeMode === "tailored" && tailoredResume
+          ? { tailoredResumePublicId: tailoredResume.publicId }
+          : {})
       }).unwrap();
 
       if (res.success) {
-        toast.success(`Outreach email successfully sent to ${emailTo.trim()}!`);
+        toast.success(
+          res.attachmentName
+            ? `Outreach email sent to ${emailTo.trim()} with ${res.attachmentName} attached!`
+            : `Outreach email successfully sent to ${emailTo.trim()}!`
+        );
         if (onJobStatusUpdate) onJobStatusUpdate("Outreach Sent");
       } else {
         toast.error("Failed to send outreach email.");
       }
     } catch (err: any) {
-      toast.error("Error sending email: " + (err?.data?.error || err.message));
+      if (err?.data?.alreadySent) {
+        toast.error(
+          `You've already emailed ${emailTo.trim()} for this job. Load it from History and send as a follow-up to email again.`
+        );
+      } else {
+        toast.error("Error sending email: " + (err?.data?.error || err.message));
+      }
     } finally {
       setSendingEmail(false);
+    }
+  };
+
+  const handleGenerateTailoredResume = async (force = false) => {
+    setTailoredResumeError("");
+    try {
+      const companyClean = result?.job?.Company || (selectedContact ? selectedContact.company_name : null) || "Company";
+      const titleClean = result?.job?.Title || (selectedContact ? selectedContact.job_title : null) || "Role";
+
+      const res = await generateTailoredResume({
+        jobTitle: titleClean,
+        company: companyClean,
+        jobDescription: result?.job?.Description || "",
+        referenceUrl: jobReferenceUrl,
+        ...(force ? { force: true } : {})
+      }).unwrap();
+
+      if (res.success && res.tailoredResume) {
+        setTailoredResume(res.tailoredResume);
+        toast.success(
+          res.tailoredResume.reused
+            ? "Reused a matching tailored resume for this JD!"
+            : "Tailored resume generated!"
+        );
+      } else {
+        throw new Error("Tailored resume generation did not return a result.");
+      }
+    } catch (err: any) {
+      const message = err?.data?.error || err.message || "Failed to generate tailored resume.";
+      setTailoredResumeError(message);
+      toast.error(message);
     }
   };
 
@@ -617,6 +717,194 @@ export default function OutreachSuite({
                 )}
               </div>
 
+              {/* Resume attachment selector */}
+              <div className="bg-slate-900/50 border border-slate-800/80 rounded-xl p-4 space-y-3">
+                <div className="flex items-center gap-2 text-[11px] font-bold text-amber-500 uppercase tracking-wide">
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Resume Attachment</span>
+                </div>
+
+                {isFollowUp && (
+                  <div className="text-[11px] text-slate-300 bg-slate-950/60 border border-slate-800/80 rounded-lg px-3 py-2">
+                    <span className="font-bold text-slate-400 uppercase tracking-wide text-[10px] mr-1.5">Last used resume:</span>
+                    {lastEmailEntry?.resume ? (
+                      lastEmailEntry.resume.mode === "tailored" ? (
+                        <span>Tailored — {lastEmailEntry.resume.filename || "tailored resume"}{lastEmailEntry.sentAt ? `, sent ${new Date(lastEmailEntry.sentAt).toLocaleDateString()}` : ""}</span>
+                      ) : lastEmailEntry.resume.mode === "none" ? (
+                        <span>No attachment{lastEmailEntry.sentAt ? `, sent ${new Date(lastEmailEntry.sentAt).toLocaleDateString()}` : ""}</span>
+                      ) : (
+                        <span>Original resume{lastEmailEntry.sentAt ? `, sent ${new Date(lastEmailEntry.sentAt).toLocaleDateString()}` : ""}</span>
+                      )
+                    ) : (
+                      <span>Not recorded</span>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setResumeMode("current")}
+                    className={`text-left p-3 rounded-xl border transition-all ${
+                      resumeMode === "current"
+                        ? "bg-amber-600/10 border-amber-500"
+                        : "bg-slate-950/60 border-slate-800/80 hover:border-slate-700"
+                    }`}
+                  >
+                    <div className="text-xs font-bold text-white">Current resume</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">
+                      Your uploaded resume is attached
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setResumeMode("tailored")}
+                    className={`text-left p-3 rounded-xl border transition-all ${
+                      resumeMode === "tailored"
+                        ? "bg-amber-600/10 border-amber-500"
+                        : "bg-slate-950/60 border-slate-800/80 hover:border-slate-700"
+                    }`}
+                  >
+                    <div className="text-xs font-bold text-white">Tailored for this job</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">
+                      AI rewrites your resume for this JD; stored in Cloudinary
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setResumeMode("none")}
+                    className={`text-left p-3 rounded-xl border transition-all ${
+                      resumeMode === "none"
+                        ? "bg-amber-600/10 border-amber-500"
+                        : "bg-slate-950/60 border-slate-800/80 hover:border-slate-700"
+                    }`}
+                  >
+                    <div className="text-xs font-bold text-white">No attachment</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">
+                      Send this email without a resume file
+                    </div>
+                  </button>
+                </div>
+
+                {resumeMode === "tailored" && (
+                  <div className="pt-1">
+                    {!tailoredResume ? (
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => handleGenerateTailoredResume(false)}
+                          disabled={isGeneratingTailoredResume}
+                          className="bg-amber-500 hover:bg-amber-600 disabled:bg-slate-800 disabled:text-slate-650 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 transition-all active:scale-95 disabled:pointer-events-none"
+                        >
+                          {isGeneratingTailoredResume ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Sparkles size={12} />
+                          )}
+                          Generate tailored resume
+                        </button>
+                        {isGeneratingTailoredResume && (
+                          <div className="flex items-center gap-2 text-[11px] text-slate-400 bg-slate-950/50 p-2 rounded-lg border border-slate-800/40">
+                            <Loader2 className="w-3 h-3 text-amber-500 animate-spin" />
+                            <span>Generating your tailored resume (AI rewrite + PDF render + upload can take up to ~40s)...</span>
+                          </div>
+                        )}
+                        {tailoredResumeError && (
+                          <div className="flex items-center gap-2 text-[11px] text-red-400 bg-red-950/20 p-2 rounded-lg border border-red-900/40">
+                            <AlertCircle className="w-3 h-3" />
+                            <span>{tailoredResumeError}</span>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-3 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+                          <a
+                            href={tailoredResume.previewUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Open page 1 preview"
+                            className="shrink-0"
+                          >
+                            <img
+                              src={tailoredResume.previewUrl}
+                              alt="Tailored resume page 1 preview"
+                              className="w-12 h-16 object-cover rounded-lg border border-slate-800 bg-slate-900"
+                            />
+                          </a>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-bold text-white truncate">{tailoredResume.filename}</div>
+                            <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                              Generated {new Date(tailoredResume.createdAt).toLocaleString()}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleGenerateTailoredResume(true)}
+                            disabled={isGeneratingTailoredResume}
+                            className="shrink-0 bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95 disabled:opacity-50 disabled:pointer-events-none"
+                          >
+                            {isGeneratingTailoredResume ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <RefreshCw size={12} className="text-amber-400" />
+                            )}
+                            Regenerate
+                          </button>
+                        </div>
+
+                        {tailoredResume.reused && (
+                          <div className="bg-amber-950/20 border border-amber-900/40 rounded-xl p-3 space-y-2">
+                            <div className="text-[11px] text-amber-300 flex items-center gap-1.5">
+                              <Sparkles size={11} />
+                              <span>
+                                Reused from {tailoredResume.reusedFrom?.jobTitle || "a similar role"} at {tailoredResume.reusedFrom?.company || "another company"}
+                                {typeof tailoredResume.similarity === "number"
+                                  ? ` — ${Math.round(tailoredResume.similarity * 100)}% JD match`
+                                  : ""}
+                              </span>
+                            </div>
+                            {tailoredResume.jdKeys && tailoredResume.jdKeys.length > 0 && (
+                              <div className="space-y-1">
+                                <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wide">Matched on</span>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {tailoredResume.jdKeys.slice(0, 8).map((key, i) => (
+                                    <span key={i} className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">
+                                      {key}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleGenerateTailoredResume(true)}
+                              disabled={isGeneratingTailoredResume}
+                              className="bg-slate-900 hover:bg-slate-800 border border-slate-800 text-amber-300 px-3 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition-all active:scale-95 disabled:opacity-50 disabled:pointer-events-none"
+                            >
+                              {isGeneratingTailoredResume ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Sparkles size={11} />
+                              )}
+                              Generate a fresh one
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {tailoredResumeError && tailoredResume && (
+                      <div className="flex items-center gap-2 mt-2 text-[11px] text-red-400 bg-red-950/20 p-2 rounded-lg border border-red-900/40">
+                        <AlertCircle className="w-3 h-3" />
+                        <span>{tailoredResumeError}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <div className="flex justify-end">
                 <button
                   type="button"
@@ -625,7 +913,7 @@ export default function OutreachSuite({
                   className="bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-slate-950 font-bold px-6 py-2.5 rounded-xl flex items-center gap-2 transition-all active:scale-95 disabled:opacity-50 disabled:pointer-events-none shadow-lg shadow-emerald-500/10 text-xs"
                 >
                   {sendingEmail ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send size={14} />}
-                  Shoot Outreach Email
+                  {isFollowUp ? "Send Follow-up Email" : "Shoot Outreach Email"}
                 </button>
               </div>
             </div>

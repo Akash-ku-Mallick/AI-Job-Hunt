@@ -100,6 +100,12 @@ export interface CompanyResearch {
 }
 
 
+export interface OutreachHistoryResumeInfo {
+  mode: "current" | "tailored" | "none";
+  filename?: string;
+  tailoredResumePublicId?: string;
+}
+
 export interface OutreachHistoryEntry {
   jobTitle?: string;
   company?: string;
@@ -112,6 +118,7 @@ export interface OutreachHistoryEntry {
   cc?: string;
   bcc?: string;
   channel?: "email" | "whatsapp" | "linkedin" | "sms" | "call";
+  resume?: OutreachHistoryResumeInfo;
 }
 
 export interface ParseResponse {
