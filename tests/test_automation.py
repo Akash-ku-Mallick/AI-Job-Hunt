@@ -30,6 +30,13 @@ CHAT = "12345"
 
 FINDER_CALLS = []
 FINDER_TABLE = {}
+_REAL_FIND_RECRUITER = contacts._find_recruiter
+
+
+def teardown_module(module=None):
+    """Undoes fresh_db's finder stub so it does not leak into other test modules (pytest calls this after the
+    module; so does the plain runner). The fake database / SMTP stubs stay: they only keep code off real services."""
+    contacts._find_recruiter = _REAL_FIND_RECRUITER
 
 
 def finder_result(email=None, label=None, name=None, title="Talent Acquisition", reason="stub", task=None, state="none"):
@@ -91,8 +98,42 @@ def test_auto_send_decision_matrix():
     assert st.auto_send_decision({**good, "score": 85}, SETTINGS, NOON, 4, False)[0]  # boundary: >= and < cap
     off = st.normalize({"autoSend": {"enabled": False}})
     assert st.auto_send_decision(good, off, NOON, 0, False) == (False, "Auto-send is turned off")
-    lax = st.normalize({"autoSend": {"requireVerified": False}})
-    assert st.auto_send_decision({**good, "emailVerified": False}, lax, NOON, 0, False)[0]
+    # Only `verified` is ever auto-sent: turning requireVerified off does not change that
+    lax = st.normalize({"enabled": True, "autoSend": {"requireVerified": False}})
+    for unverified in ({**good, "emailVerified": False}, {**good, "emailVerified": False, "emailLabel": "likely"},
+                       {**good, "emailLabel": "likely"}):
+        ok, reason = st.auto_send_decision(unverified, lax, NOON, 0, False)
+        assert not ok and "not verified" in reason, (unverified, reason)
+    assert st.auto_send_decision({**good, "emailLabel": "verified"}, lax, NOON, 0, False) == (True, "")
+
+
+def test_paused_or_disabled_automation_never_auto_sends():
+    good = {"contactEmail": "hr@acme.io", "emailVerified": True, "emailLabel": "verified", "score": 90}
+    paused = dict(SETTINGS, paused=True)
+    assert st.auto_send_decision(good, paused, NOON, 0, False) == (False, st.PAUSED_REASON)
+    assert st.auto_send_decision(good, paused, NOON, 0, False, manual_run=True) == (False, st.PAUSED_REASON)
+    off = dict(SETTINGS, enabled=False)
+    ok, reason = st.auto_send_decision(good, off, NOON, 0, False)
+    assert not ok and "turned off" in reason
+    # A run the user started goes ahead while automation is off (as the worker's manual runs do)
+    assert st.auto_send_decision(good, off, NOON, 0, False, manual_run=True) == (True, "")
+    # Item-specific reasons come first, so the card still says why this job would not be auto-sent anyway
+    assert "below" in st.auto_send_decision({**good, "score": 50}, paused, NOON, 0, False)[1]
+    # The send itself re-reads `paused`: a pause during a long run stops the remaining auto-sends
+    db = fresh_db()
+    sent = []
+    _patch_smtp(sent)
+    item = q.upsert_item(USER, "https://jobs/pz", {"title": "Dev", "company": "Acme", "contactEmail": "hr@acme.io",
+                                                   "emailVerified": True, "emailLabel": "verified", "score": 90,
+                                                   "status": "pending_approval", "draft": {"subject": "S", "body": "B"}},
+                         db)
+    st.save_settings(USER, {"enabled": True, "paused": True}, db)
+    assert outreach.send_queue_item(item, db, auto=True) == (False, st.PAUSED_REASON) and sent == []
+    assert q.get_item(item["_id"], db)["status"] == "pending_approval"
+    # A send the user approved is not an auto-send: pausing does not block it
+    ok, msg = outreach.send_queue_item(q.set_status(item["_id"], "approved", db), db, auto=False)
+    assert ok, msg
+    assert len(sent) == 1
 
 
 def test_active_hours_across_midnight():
@@ -184,19 +225,16 @@ def test_process_job_auto_sends_or_queues():
     db = fresh_db()
     sent = []
     _patch_smtp(sent)
-    s = st.normalize({"activeHours": {"start": "00:00", "end": "00:00"}})
-    verifier = lambda email: {"status": "deliverable", "deliverable": True}  # noqa: E731
+    s = st.normalize({"enabled": True, "activeHours": {"start": "00:00", "end": "00:00"}})
+    # The recruiter (and its label) comes from the stubbed finder (FINDER_TABLE): Alpha and Beta verified, Gamma none
     jobs = [
         {"ReferenceURL": "https://jobs/a", "Title": "Dev", "Company": "Alpha", "Score": 92},
         {"ReferenceURL": "https://jobs/b", "Title": "Dev", "Company": "Beta", "Score": 70},
         {"ReferenceURL": "https://jobs/c", "Title": "Dev", "Company": "Gamma", "Score": 95},
     ]
-    parse = {"https://jobs/a": {"extractedEmail": "hr@alpha.io"}, "https://jobs/b": {"extractedEmail": "hr@beta.io"},
-             "https://jobs/c": {}}
     for j in jobs:
         db["jobs"].insert_one(dict(j, userId=USER, Status="Filtered"))
-    results = [runner.process_job(j, USER, s, db, jd_runner=lambda job: parse[job["ReferenceURL"]],
-                                  verifier=verifier) for j in jobs]
+    results = [runner.process_job(j, USER, s, db, jd_runner=lambda job: {}) for j in jobs]
     assert results == ["auto_sent", "queued", "queued"], results
     a = q.find_item(USER, "https://jobs/a", db)
     assert a["status"] == "sent" and a["reason"].startswith("auto-sent: score 92 >= 85")
@@ -454,6 +492,35 @@ Raw Scraped: 25 | Qualified: 3 | Newly Inserted: 3
 """
 
 
+def test_once_run_starts_finder_tasks_in_a_detached_process():
+    import automation_worker
+    db = fresh_db()
+    sent = []
+    _patch_smtp(sent)
+    seen = []
+    original = runner.run_for_user
+    runner.run_for_user = lambda uid, **kw: seen.append(kw) or {"status": "ok"}
+    try:
+        automation_worker.Worker(only_user=USER).run_once()
+    finally:
+        runner.run_for_user = original
+    # --once exits when its run ends: thread tasks would die with it (items stuck on "Searching for a recruiter…")
+    assert seen and seen[0]["finder_background"] == "process", seen
+    # run_for_user hands the mode on to hr_finder
+    st.save_settings(USER, {"enabled": True, "activeHours": {"start": "00:00", "end": "00:00"}}, db)
+
+    def scraper(user_id, sources, max_jobs):
+        db["jobs"].insert_one({"userId": USER, "ReferenceURL": "https://jobs/o1", "Title": "Dev", "Company": "Alpha",
+                               "Score": 60, "Status": "Filtered", "created_at": datetime.utcnow() + timedelta(seconds=5)})
+        return 0, ""
+
+    with _RunEnv():
+        runner.run_for_user(USER, trigger="manual", db=db, dry_run=False, scraper=scraper, jd_runner=lambda j: {},
+                            finder_background="process")
+    assert [c["background"] for c in FINDER_CALLS] == ["process"], FINDER_CALLS
+    assert sent == []
+
+
 def test_scrape_progress_detail():
     partial = SCRAPE_OUTPUT.split("Extracted 7")[0]
     assert runner.scrape_progress(partial) == ("LinkedIn 18 scraped; now: Naukri", 18)
@@ -638,6 +705,7 @@ def _run_all():
             import traceback
             traceback.print_exc()
             print(f"FAIL {name}: {e!r}")
+    teardown_module()
     print(f"\n{len(tests) - failures}/{len(tests)} passed")
     return failures
 

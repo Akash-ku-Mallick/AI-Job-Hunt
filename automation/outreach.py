@@ -157,11 +157,16 @@ def recipient_recently_emailed(user_id, email, db=None, days=st.DEDUPE_DAYS, exc
 
 
 def check_send_allowed(item, db=None, auto=False):
-    """(allowed, reason). Daily cap always; company 30-day dedupe for auto-send; for a send the user
-    approved, only the same recipient within 30 days blocks (the card already warned about the company)."""
+    """(allowed, reason). Daily cap always; for auto-send also: not paused (read now, so a pause during a long
+    run counts), a verified address and the company 30-day dedupe; for a send the user approved, only the same
+    recipient within 30 days blocks (the card already warned about the company)."""
     db = db if db is not None else get_db()
     user_id = item["userId"]
     s = st.load_settings(user_id, db)
+    if auto and s.get("paused"):
+        return False, st.PAUSED_REASON
+    if auto and not st.email_is_verified(item):
+        return False, "Recruiter email is not verified (only verified addresses are auto-sent)"
     sent = st.sent_today_count(user_id, db)
     if sent >= s["dailyEmailCap"]:
         return False, f"Daily email cap reached ({sent}/{s['dailyEmailCap']})"
@@ -237,7 +242,8 @@ def send_queue_item(item, db=None, auto=False, dry_run=None):
         return True, "dry-run: not sent"
 
     claimed = q.claim_for_sending(item["_id"], db, from_statuses=("approved", "pending_approval", "failed")
-                                  if not auto else ("pending_approval", "approved"))
+                                  if not auto else ("pending_approval", "approved"),
+                                  contact_email=item["contactEmail"])  # never to an address changed meanwhile
     if not claimed:
         return False, "Item was already claimed or is not sendable"
 

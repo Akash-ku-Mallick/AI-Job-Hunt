@@ -89,8 +89,10 @@ def can_transition(current, new):
     return new in TRANSITIONS.get(current, set())
 
 
-def set_status(item_id, status, db=None, **fields):
-    """Moves an item to `status` if the transition is allowed. Returns the updated item or None."""
+def set_status(item_id, status, db=None, expect=None, **fields):
+    """Moves an item to `status` if the transition is allowed. Returns the updated item or None.
+    expect: {field: value} the item must still have (compare-and-set on what the caller read, e.g. its status
+    and contactEmail), so a change someone made in the meantime is never overwritten."""
     if status not in STATUSES:
         raise ValueError(f"Unknown queue status: {status}")
     db = db if db is not None else get_db()
@@ -100,17 +102,24 @@ def set_status(item_id, status, db=None, **fields):
     update.update(status=status, updatedAt=datetime.utcnow())
     if "company" in update:
         update["normalizedCompany"] = company_key(update["company"])
-    res = db[QUEUE].update_one({"_id": oid, "status": {"$in": allowed_from}}, {"$set": update})
+    flt = {"_id": oid, "status": {"$in": allowed_from}}
+    if expect:
+        flt = {"$and": [flt, dict(expect)]}
+    res = db[QUEUE].update_one(flt, {"$set": update})
     if not getattr(res, "matched_count", 0):
         return None
     return db[QUEUE].find_one({"_id": oid})
 
 
-def claim_for_sending(item_id, db=None, from_statuses=("approved", "pending_approval", "failed")):
-    """Atomically moves an item to `sending` so two senders never send the same item."""
+def claim_for_sending(item_id, db=None, from_statuses=("approved", "pending_approval", "failed"), contact_email=None):
+    """Atomically moves an item to `sending` so two senders never send the same item. With contact_email, only
+    while the item still has that address (it was not changed after the sender read it)."""
     db = db if db is not None else get_db()
+    flt = {"_id": item_oid(item_id), "status": {"$in": list(from_statuses)}}
+    if contact_email is not None:
+        flt["contactEmail"] = contact_email
     return db[QUEUE].find_one_and_update(
-        {"_id": item_oid(item_id), "status": {"$in": list(from_statuses)}},
+        flt,
         {"$set": {"status": "sending", "updatedAt": datetime.utcnow()}},
         return_document=True,
     )

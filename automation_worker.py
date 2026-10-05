@@ -330,8 +330,11 @@ class Worker:
             if not s.get("enabled"):
                 log.info("User %s does not have automation enabled; running anyway because --user-id was given.", uid)
             try:
+                # This process exits when the run ends: hr_finder's background tasks run in their own detached
+                # process so they still finish (the worker's resolve step picks their results up later).
                 result = runner.run_for_user(uid, trigger="manual", db=self.db, dry_run=self.dry_run,
-                                             notifier=self.notifier, run_id=self.run_id, sources=self.sources)
+                                             notifier=self.notifier, run_id=self.run_id, sources=self.sources,
+                                             finder_background="process")
             except Exception as e:
                 log.exception("Run for %s crashed", uid)
                 if self.run_id:

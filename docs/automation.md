@@ -7,8 +7,12 @@ outreach email automatically or asks the user on Telegram.
 ## Rules
 
 - **Auto-send**: score >= `autoSend.minScore` (default 85) AND a verified recruiter email
-  (`emailVerified: true`) AND inside active hours AND under the daily cap AND no email sent to
-  that company in the last 30 days → sent without asking.
+  (`emailVerified: true`, label `verified`) AND automation not `paused` AND automation `enabled` AND inside
+  active hours AND under the daily cap AND no email sent to that company in the last 30 days → sent without
+  asking. `enabled` gates auto-send the way it gates runs: a run the user started (`/run`, dashboard, MCP,
+  `--once --user-id`) goes ahead while automation is off and may auto-send; unattended auto-sends (scheduled
+  runs, background recruiter results) need `enabled`. `paused` blocks every auto-send, manual runs included,
+  and is read again right before each send. `autoSend.requireVerified` no longer relaxes the verified rule.
 - **Everything else is manual**: the job is queued and the user decides on Telegram or the
   dashboard (send / skip / supply an email).
 - The Python worker is the only process that sends email. The dashboard and MCP only change
@@ -46,6 +50,7 @@ The dashboard writes the settings; the worker writes `lastRun*` / `nextRunAt`.
 | `score` | number |
 | `status` | `pending_email`, `pending_approval`, `approved`, `sending`, `sent`, `skipped`, `failed` |
 | `contactEmail`, `contactName` | string / null |
+| `finderEmail` | string / null: the address the recruiter lookup set; a `contactEmail` that differs from it was typed by the user |
 | `emailVerified` | bool (true only when `emailLabel == "verified"`) |
 | `emailLabel` | optional: `verified`, `likely`, `untested`, `unverifiable` (see docs/hr_finder.md) |
 | `contactReason` | optional: one line from hr_finder (why this person / email) |
@@ -186,25 +191,34 @@ filter by the signed-in user's `userId`.
   up to `maxJobsPerRun`). Each goes through `jd_parser.py` (180 s timeout), then contact lookup.
   After queuing, the job's `Status` becomes `Pending Outreach` or `Enriched (No Email)`, as the
   old auto-apply did; a sent job becomes `Auto-Applied` (auto-send) or `Outreach Sent` (approved).
-- **Contact choice**: `hr_finder.find_recruiter(job, user_id, background="thread")` (see docs/hr_finder.md),
-  `persist=False` on a dry run. An email the JD parser extracted is handed over as part of the job text.
+- **Contact choice**: `hr_finder.find_recruiter(job, user_id, background=...)` (see docs/hr_finder.md),
+  `persist=False` on a dry run. `background="thread"` inside the long-running worker; a `--once` run uses
+  `"process"` (detached `python -m hr_finder.cli task`) because the process exits when its run ends and would
+  take thread tasks with it. An email the JD parser extracted is handed over as part of the job text.
   `emailVerified` is true ONLY for label `verified` (the mail server accepted it); an address printed in the post
   is `untested`, a pattern-built one is `likely`, a catch-all domain is `unverifiable`, `invalid` is never used.
-  Only `verified` is auto-sent; any other label is queued with a reason such as
-  "Recruiter email is 'likely' (not verified)". Telegram cards show name/title, the email with its label in
+  Only `verified` is auto-sent (whatever `autoSend.requireVerified` says); any other label is queued with a
+  reason such as "Recruiter email is 'likely' (not verified)". Telegram cards show name/title, the email with its label in
   words (Verified / Likely / Not checked yet / Can't be verified) and the one-line reason.
 - **Background search**: when the finder has no email yet and starts a background task, the job is queued as
   `pending_email` with reason "Searching for a recruiter…" and `finderTaskId`. Every ~20 s the worker reads
-  those tasks (`hr_finder.get_task`); when one finishes with an email it fills `contactEmail`, `contactName`,
-  `emailLabel`, moves the item to `pending_approval` and sends the updated card, or auto-sends when the label is
-  `verified` and all auto-send rules pass. Items whose email the user changed meanwhile are left alone; a
-  failed search leaves the item `pending_email` ("No recruiter email found").
+  those tasks (`hr_finder.get_task`, oldest items first); when one finishes with an email it fills
+  `contactEmail`, `finderEmail`, `contactName`, `emailLabel`, moves the item to `pending_approval` and sends the
+  updated card, or auto-sends when the label is `verified` and all auto-send rules pass. A verify task may replace
+  the finder's address with a better candidate (e.g. a rejected pattern guess -> the accepted one); when the mail
+  server rejected the finder's address (`invalid`) it is removed and the item goes back to `pending_email`
+  ("The mail server rejected ..."). An address the user typed (`contactEmail` != `finderEmail`; items without
+  `finderEmail` count as typed) is never replaced or removed. Every write is conditional on the `status` and
+  `contactEmail` the worker read, so an approval or new email the user saves meanwhile wins and nothing is
+  auto-sent. A failed search leaves the item `pending_email` ("No recruiter email found"); a task still
+  `queued`/`running` 30 minutes after its last update is given up ("Recruiter search did not finish").
 - **Draft**: the user's `emailConfig.template` (`{firstName}`, `{title}`, `{company}`,
   `{jobRoleSentence}`); without one, jd_parser's LLM draft for the primary user, else a plain default.
   The user's uploaded resume is attached as a PDF.
 - **Send checks** (inside `send_queue_item`, for every send): the daily cap (queue items sent today)
-  and no email to the same recipient in 30 days. The 30-day company rule is also enforced for
-  auto-send; for a send the user approved, the card already showed that reason, so it is allowed.
+  and no email to the same recipient in 30 days. The 30-day company rule, `paused` and the verified address
+  are also enforced for auto-send; for a send the user approved, the card already showed that reason, so it is
+  allowed. The item is claimed (`sending`) only while it still has the address the sender read.
   When the cap is reached an `approved` item stays `approved` and is sent the next day.
 - An item stuck in `sending` for more than 10 minutes (worker killed mid-send) is marked `failed`
   at startup.

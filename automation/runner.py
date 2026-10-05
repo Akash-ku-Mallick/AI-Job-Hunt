@@ -30,6 +30,7 @@ SOURCE_COUNT_RE = re.compile(r"Extracted (\d+) raw jobs from (.+?)\.")
 RUNS = st.RUNS
 ACTIVE_STATUSES = ("queued", "running")
 ACTIVE_STALE = timedelta(minutes=10)  # a queued/running run not updated for this long is not shown as live
+FINDER_TASK_TIMEOUT = timedelta(minutes=30)  # an hr_finder task still queued/running after this is given up on
 AUTO_OUTCOMES = ("auto_sent", "would_auto_send")
 WAITING_OUTCOMES = ("queued_pending_approval", "queued_pending_email", "would_queue")
 
@@ -211,11 +212,13 @@ def candidate_jobs(user_id, since, limit, db=None):
 
 
 def process_job_item(job, user_id, settings, db=None, dry_run=False, notifier=None, jd_runner=run_jd_parser,
-                     verifier=contacts.verify_email):
+                     verifier=contacts.verify_email, manual_run=False, finder_background="thread"):
     """Runs one job through JD automation and contact lookup, then auto-sends or queues it. Returns the
     entry for automation_runs.items: {jobRef, title, company, score, outcome, reason, contactEmail,
     emailVerified, queueId} with outcome auto_sent | queued_pending_approval | queued_pending_email |
-    would_auto_send | would_queue (dry-run) | skipped | error."""
+    would_auto_send | would_queue (dry-run) | skipped | error.
+    manual_run: a run the user started (auto-send then does not need automation enabled, see auto_send_decision).
+    finder_background: hr_finder's background mode, "thread" (long-running worker) or "process" (one-off run)."""
     db = db if db is not None else get_db()
     notifier = notifier or NullNotifier()
     import mongo_client
@@ -224,7 +227,7 @@ def process_job_item(job, user_id, settings, db=None, dry_run=False, notifier=No
 
     parse_data = {} if dry_run else (jd_runner(job) or {})
     contact = contacts.find_contact(company, parse_data, job, db, verifier=None if dry_run else verifier,
-                                    user_id=st.to_oid(user_id), dry_run=dry_run, background="thread")
+                                    user_id=st.to_oid(user_id), dry_run=dry_run, background=finder_background)
     user_doc = outreach.get_user(user_id, db)
     primary = outreach.is_primary_user(user_id, db)
     draft = outreach.build_draft(user_doc, outreach.load_user_email_config(user_doc, primary), title, company,
@@ -238,6 +241,7 @@ def process_job_item(job, user_id, settings, db=None, dry_run=False, notifier=No
         "title": title, "company": company, "location": job.get("Location") or "",
         "score": score,
         "contactEmail": (contact or {}).get("email"), "contactName": (contact or {}).get("name"),
+        "finderEmail": (contact or {}).get("email"),  # what the lookup set; a different contactEmail is the user's
         "emailVerified": bool((contact or {}).get("verified")),
         "contactSource": (contact or {}).get("source"),
         "emailLabel": (contact or {}).get("emailLabel"), "contactReason": (contact or {}).get("reason"),
@@ -248,7 +252,8 @@ def process_job_item(job, user_id, settings, db=None, dry_run=False, notifier=No
     }
     sent_today = st.sent_today_count(user_id, db)
     recent = st.company_recently_contacted(user_id, company, db)
-    auto, reason = st.auto_send_decision(item, settings, sent_today=sent_today, recently_contacted=recent)
+    auto, reason = st.auto_send_decision(item, settings, sent_today=sent_today, recently_contacted=recent,
+                                         manual_run=manual_run)
     item["status"] = "pending_email" if not item["contactEmail"] else "pending_approval"
     if auto:
         min_score = float(((settings or {}).get("autoSend") or {}).get("minScore", 85))
@@ -292,7 +297,7 @@ def process_job_item(job, user_id, settings, db=None, dry_run=False, notifier=No
         if saved.get("status") == "failed":
             notifier.new_item(saved)
             return entry("error", f"Send failed: {saved.get('error') or message}", saved)
-        q.set_status(saved["_id"], "pending_approval", db, reason=message)
+        q.set_status(saved["_id"], "pending_approval", db, expect={"status": "pending_approval"}, reason=message)
         saved = q.get_item(saved["_id"], db) or saved
         notifier.new_item(saved)
         return entry("queued_pending_approval", message, saved)
@@ -311,11 +316,13 @@ def process_job(job, user_id, settings, db=None, dry_run=False, notifier=None, j
 
 
 def run_for_user(user_id, trigger="schedule", db=None, dry_run=None, notifier=None, scraper=run_scraper,
-                 jd_runner=run_jd_parser, run_id=None, sources=None, source=None):
+                 jd_runner=run_jd_parser, run_id=None, sources=None, source=None, finder_background="thread"):
     """One full run. Returns the run summary dict (with "status" and "runId").
 
     run_id: an automation_runs document created up front (create_run_doc) to use instead of a new one.
     sources: one-run override of settings.sources. source: who asked ("mcp", "dashboard", "telegram").
+    finder_background: "process" for a process that exits after the run (--once), so hr_finder's background
+    tasks outlive it; "thread" inside the long-running worker.
     The run document is updated as the run goes: phase, phaseDetail, summary, items, updatedAt.
     In dry-run nothing is scraped, sent or queued and only the run document is written (dryRun: true)."""
     db = db if db is not None else get_db()
@@ -440,7 +447,8 @@ def run_for_user(user_id, trigger="schedule", db=None, dry_run=None, notifier=No
                 progress("processing", f"job {i}/{total}: {title} @ {company}")
                 try:
                     entry = process_job_item(job, user_id, settings, db, dry_run=dry_run, notifier=notifier,
-                                             jd_runner=jd_runner)
+                                             jd_runner=jd_runner, manual_run=trigger != "schedule",
+                                             finder_background=finder_background)
                 except Exception as e:
                     log.exception("Job %s failed", job.get("ReferenceURL"))
                     try:
@@ -481,39 +489,67 @@ def run_for_user(user_id, trigger="schedule", db=None, dry_run=None, notifier=No
         _run_mutex.release()
 
 
-def resolve_finder_tasks(db=None, notifier_for=None, only_user=None, get_task=None, limit=20):
+def resolve_finder_tasks(db=None, notifier_for=None, only_user=None, get_task=None, limit=20, now=None):
     """Worker step: for open queue items waiting on an hr_finder background task (finderTaskId set), read the
-    task. When it is done with an email: fill in email/name/label, move pending_email -> pending_approval and
-    send the card again, or auto-send when the label is verified and every auto-send rule passes. An item
-    whose email the user changed meanwhile is left alone. Returns the number of items updated."""
+    task (oldest items first). When it is done with an email: fill in email/name/label, move pending_email ->
+    pending_approval and send the card again, or auto-send when the label is verified and every auto-send rule
+    passes. When the mail server rejected the address the finder had given, that address is removed (back to
+    pending_email). A task still queued/running after FINDER_TASK_TIMEOUT counts as finished without a result.
+    An address the user set (contactEmail differs from finderEmail, the one the finder set) is left alone, and
+    every write is conditional on the status and contactEmail read here, so a change the user makes meanwhile
+    (new email, approval) wins and nothing is auto-sent. Returns the number of items updated."""
     db = db if db is not None else get_db()
     if get_task is None:
         from hr_finder import get_task
+    now = now or datetime.utcnow()
     flt = {"finderTaskId": {"$nin": [None, ""]}, "finderTaskDone": {"$ne": True},
            "status": {"$in": ["pending_email", "pending_approval"]}}
     if only_user is not None:
         flt["userId"] = only_user
     updated = 0
-    for item in list(db[st.QUEUE].find(flt).limit(limit)):
+    for item in list(db[st.QUEUE].find(flt).sort([("createdAt", 1), ("_id", 1)]).limit(limit)):
         task = get_task(item["finderTaskId"]) or {}
         state = task.get("state")
-        if state in ("queued", "running"):
-            continue
+        stuck = state in ("queued", "running")
+        if stuck:
+            seen = task.get("updatedAt") if isinstance(task.get("updatedAt"), datetime) else item.get("createdAt")
+            if not isinstance(seen, datetime) or now - seen < FINDER_TASK_TIMEOUT:
+                continue
         notifier = notifier_for(item["userId"]) if notifier_for else None
         cur = (item.get("contactEmail") or "").lower()
-        mapped = contacts.map_finder_result(task.get("result")) if state == "done" else {}
+        # An address the finder did not set was typed by the user (dashboard / MCP); items queued before
+        # finderEmail existed count as typed too, as before.
+        user_set = bool(cur) and cur != (item.get("finderEmail") or "").lower()
+        read = {"status": item["status"], "contactEmail": item.get("contactEmail")}
+        result = (task.get("result") or {}) if state == "done" else {}
+        mapped = contacts.map_finder_result(result) if result else {}
         new = mapped.get("email")
         fields = {"finderTaskDone": True}
-        if not new or (cur and cur != new):
-            if not cur:
-                fields["reason"] = "No recruiter email found"
-            db[st.QUEUE].update_one({"_id": item["_id"]}, {"$set": dict(fields, updatedAt=datetime.utcnow())})
+        if user_set or not new:
+            rejected = (result.get("contact") or {}).get("email") or ""
+            if cur and not user_set and result.get("emailLabel") == "invalid" and rejected.lower() in ("", cur):
+                # the mail server rejected the finder's address: never offer it (approving it would bounce)
+                fields.update(contactEmail=None, finderEmail=None, emailVerified=False, emailLabel=None,
+                              contactReason=result.get("reason"),
+                              reason=f"The mail server rejected {cur}; no recruiter email found")
+                saved = q.set_status(item["_id"], "pending_email", db, expect=read, **fields)
+                if not saved:
+                    continue  # the item changed since it was read: looked at again on the next pass
+            else:
+                if not cur:
+                    fields["reason"] = "Recruiter search did not finish" if stuck else "No recruiter email found"
+                res = db[st.QUEUE].update_one(dict(read, _id=item["_id"]),
+                                              {"$set": dict(fields, updatedAt=datetime.utcnow())})
+                if not getattr(res, "matched_count", 0):
+                    continue  # the item changed since it was read: looked at again on the next pass
+                saved = None if cur else q.get_item(item["_id"], db)
             updated += 1
-            if not cur and notifier:
-                notifier.new_item(q.get_item(item["_id"], db))
+            if saved and notifier:
+                notifier.new_item(saved)
             continue
-        fields.update(contactEmail=new, emailVerified=mapped["verified"], emailLabel=mapped["emailLabel"],
-                      contactReason=mapped["reason"], finderPass=mapped["pass"] or item.get("finderPass"))
+        fields.update(contactEmail=new, finderEmail=new, emailVerified=mapped["verified"],
+                      emailLabel=mapped["emailLabel"], contactReason=mapped["reason"],
+                      finderPass=mapped["pass"] or item.get("finderPass"))
         if mapped.get("name") and not item.get("contactName"):
             fields["contactName"] = mapped["name"]
             fields["contactTitle"] = mapped.get("title")
@@ -528,12 +564,12 @@ def resolve_finder_tasks(db=None, notifier_for=None, only_user=None, get_task=No
             fields["reason"] = why
         elif not send:
             fields["reason"] = f"Recruiter email is '{mapped['emailLabel']}' (not verified)"
-        elif not cur or item.get("reason", "").startswith("Searching"):
+        else:
             fields["reason"] = f"auto-sent: score {float(item.get('score') or 0):g}, verified email"
-        saved = q.set_status(item["_id"], "pending_approval", db, **fields)
-        updated += 1
+        saved = q.set_status(item["_id"], "pending_approval", db, expect=read, **fields)
         if not saved:
-            continue
+            continue  # the user changed or approved the item since it was read: their change wins, nothing is sent
+        updated += 1
         if send:
             ok, message = outreach.send_queue_item(saved, db, auto=True)
             saved = q.get_item(saved["_id"], db) or saved
@@ -542,8 +578,9 @@ def resolve_finder_tasks(db=None, notifier_for=None, only_user=None, get_task=No
                     notifier.auto_sent(saved)
                 continue
             if saved.get("status") != "failed":
-                q.set_status(saved["_id"], "pending_approval", db, reason=message)
+                q.set_status(saved["_id"], "pending_approval", db, expect={"status": "pending_approval"},
+                             reason=message)
                 saved = q.get_item(saved["_id"], db) or saved
-        if notifier and (not cur or item.get("emailLabel") != mapped["emailLabel"]):
+        if notifier and (not cur or cur != new or item.get("emailLabel") != mapped["emailLabel"]):
             notifier.new_item(saved)
     return updated

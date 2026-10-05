@@ -77,7 +77,6 @@ function SettingsFields({ initial }: { initial: AutomationSettings }) {
   const [dailyEmailCap, setDailyEmailCap] = useState(initial.dailyEmailCap);
   const [autoSendEnabled, setAutoSendEnabled] = useState(initial.autoSend.enabled);
   const [minScore, setMinScore] = useState(initial.autoSend.minScore);
-  const [requireVerified, setRequireVerified] = useState(initial.autoSend.requireVerified);
 
   const toggleSource = (id: AutomationSource) =>
     setSources((prev) => (prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]));
@@ -107,7 +106,8 @@ function SettingsFields({ initial }: { initial: AutomationSettings }) {
         activeHours: { start, end },
         maxJobsPerRun,
         dailyEmailCap,
-        autoSend: { enabled: autoSendEnabled, minScore, requireVerified },
+        // Only verified addresses are ever auto-sent, so this is no longer a choice
+        autoSend: { enabled: autoSendEnabled, minScore, requireVerified: true },
       }).unwrap();
       toast.success("Automation settings saved");
     } catch (err) {
@@ -223,9 +223,8 @@ function SettingsFields({ initial }: { initial: AutomationSettings }) {
           <div>
             <p className="text-sm font-semibold text-slate-100">Auto-send outreach</p>
             <p className="text-xs text-slate-400">
-              Jobs scoring ≥ {Number.isFinite(minScore) ? minScore : "X"}
-              {requireVerified ? " with a verified recruiter email" : " with a recruiter email"} are emailed
-              automatically; everything else waits for you on Telegram or here.
+              Jobs scoring ≥ {Number.isFinite(minScore) ? minScore : "X"} with a verified recruiter email are
+              emailed automatically; everything else waits for you on Telegram or here.
             </p>
           </div>
           <Toggle checked={autoSendEnabled} onChange={setAutoSendEnabled} label="Enable auto-send" />
@@ -242,16 +241,6 @@ function SettingsFields({ initial }: { initial: AutomationSettings }) {
               value={Number.isFinite(minScore) ? minScore : ""}
               onChange={(e) => setMinScore(parseFloat(e.target.value))}
             />
-          </label>
-          <label className="flex items-center gap-2.5 text-sm text-slate-200 sm:pt-6 cursor-pointer">
-            <input
-              type="checkbox"
-              className="accent-indigo-500 w-4 h-4"
-              disabled={!autoSendEnabled}
-              checked={requireVerified}
-              onChange={(e) => setRequireVerified(e.target.checked)}
-            />
-            Require verified email
           </label>
         </div>
       </div>

@@ -215,11 +215,22 @@ def company_recently_contacted(user_id, company, db=None, days=DEDUPE_DAYS, excl
     return bool(db["jobs"].count_documents(job_q))
 
 
-def auto_send_decision(item, settings, now_local=None, sent_today=0, recently_contacted=False):
+PAUSED_REASON = "Automation is paused (no auto-send until you resume)"
+
+
+def email_is_verified(item):
+    """True only for an address the mail server accepted (emailVerified, and no label other than "verified")."""
+    label = item.get("emailLabel")
+    return bool(item.get("emailVerified")) and (not label or label == "verified")
+
+
+def auto_send_decision(item, settings, now_local=None, sent_today=0, recently_contacted=False, manual_run=False):
     """
-    Returns (auto_send, reason). The docs/automation.md rule: auto-send enabled AND score >= minScore
-    AND verified email (when requireVerified) AND inside active hours AND under the daily cap AND no
-    email to the company in the last 30 days. `reason` names the first check that failed.
+    Returns (auto_send, reason). The docs/automation.md rule: auto-send enabled AND score >= minScore AND a
+    verified email (always; requireVerified no longer turns this off) AND automation not paused AND automation
+    enabled (not needed inside a run the user started, manual_run: such runs go ahead while automation is off,
+    like the worker's manual runs) AND inside active hours AND under the daily cap AND no email to the company
+    in the last 30 days. `reason` names the first check that failed.
     """
     auto = (settings or {}).get("autoSend") or {}
     if not item.get("contactEmail"):
@@ -236,9 +247,13 @@ def auto_send_decision(item, settings, now_local=None, sent_today=0, recently_co
         score = 0.0
     if score < min_score:
         return False, f"Score {score:g} is below the auto-send threshold {min_score:g}"
-    if auto.get("requireVerified", True) and not item.get("emailVerified"):
+    if not email_is_verified(item):  # only `verified` is ever auto-sent, whatever requireVerified says
         label = item.get("emailLabel")
         return False, (f"Recruiter email is '{label}' (not verified)" if label else "Recruiter email is not verified")
+    if (settings or {}).get("paused"):
+        return False, PAUSED_REASON
+    if not (settings or {}).get("enabled") and not manual_run:
+        return False, "Automation is turned off (no auto-send)"
     if not in_active_hours(settings, now_local):
         return False, "Outside active hours"
     cap = int((settings or {}).get("dailyEmailCap", DEFAULTS["dailyEmailCap"]))

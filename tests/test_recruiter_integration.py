@@ -9,6 +9,7 @@ in-memory fake MongoDB is used: nothing is sent, scraped or written to the real 
 import json
 import os
 import sys
+from datetime import datetime, timedelta
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -17,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_automation as ta  # noqa: E402
 from test_automation import FINDER_CALLS, FINDER_TABLE, USER, finder_result  # noqa: E402
 
+from automation import outreach  # noqa: E402
 from automation import queue as q  # noqa: E402
 from automation import runner  # noqa: E402
 from automation import settings as st  # noqa: E402
@@ -26,7 +28,8 @@ import mcp_server.server as srv  # noqa: E402
 from mcp_server import recruiter_tools as rt  # noqa: E402
 from fake_mongo import FakeDB  # noqa: E402
 
-ALL_DAY = st.normalize({"activeHours": {"start": "00:00", "end": "00:00"}})
+ALL_DAY = st.normalize({"enabled": True, "activeHours": {"start": "00:00", "end": "00:00"}})
+teardown_module = ta.teardown_module  # pytest: undo the finder stub after this module too
 
 
 class Cards(runner.NullNotifier):
@@ -96,14 +99,14 @@ def test_dry_run_is_read_only_for_the_finder():
 
 # --- background tasks ---------------------------------------------------------------------------------
 
-def _pending(db, company="Bg", score=92):
-    FINDER_TABLE[company] = finder_result(None, None, state="queued", task="t1")
+def _pending(db, company="Bg", score=92, task="t1"):
+    FINDER_TABLE[company] = finder_result(None, None, state="queued", task=task)
     cards = Cards()
     entry = process(db, job(f"https://j/{company}", company, score), cards)
-    assert entry["outcome"] == "queued_pending_email" and entry["finderTaskId"] == "t1"
+    assert entry["outcome"] == "queued_pending_email" and entry["finderTaskId"] == task
     assert entry["reason"] == "Searching for a recruiter…"
     item = q.get_item(entry["queueId"], db)
-    assert item["status"] == "pending_email" and item["finderTaskId"] == "t1"
+    assert item["status"] == "pending_email" and item["finderTaskId"] == task
     assert "Searching for a recruiter" in TelegramBot.card_text(cards.cards[0])
     return item
 
@@ -173,6 +176,163 @@ def test_background_task_never_overrides_a_user_supplied_email():
                                                                       label="verified"))
     got = q.get_item(item["_id"], db)
     assert got["contactEmail"] == "me@mine.io" and got["status"] == "pending_approval"
+
+
+def _settings(db, **extra):
+    st.save_settings(USER, dict({"enabled": True, "activeHours": {"start": "00:00", "end": "00:00"}}, **extra), db)
+
+
+def test_no_auto_send_while_paused_or_turned_off():
+    for extra, why in (({"paused": True}, st.PAUSED_REASON), ({"enabled": False}, "Automation is turned off")):
+        db = ta.fresh_db()
+        sent = []
+        ta._patch_smtp(sent)
+        _settings(db, **extra)
+        item = _pending(db, "Hold")
+        cards = Cards()
+        runner.resolve_finder_tasks(db, lambda uid: cards, get_task=_task("done", email="ravi@hold.io",
+                                                                           label="verified", name="Ravi"))
+        got = q.get_item(item["_id"], db)
+        assert got["status"] == "pending_approval" and got["contactEmail"] == "ravi@hold.io", got
+        assert why in got["reason"] and sent == [] and not cards.auto and len(cards.cards) == 1, got["reason"]
+    # In a run: paused holds even in a run the user started, and a pause made after the run read its settings
+    # (ALL_DAY says not paused) stops the auto-send too
+    db = ta.fresh_db()
+    sent = []
+    ta._patch_smtp(sent)
+    _settings(db, paused=True)
+    db["jobs"].insert_one(dict(job("https://j/p1", "Alpha"), userId=USER, Status="Filtered"))
+    entry = runner.process_job_item(job("https://j/p1", "Alpha"), USER, dict(ALL_DAY, paused=True), db,
+                                    jd_runner=lambda x: {}, manual_run=True)
+    assert entry["outcome"] == "queued_pending_approval" and entry["reason"] == st.PAUSED_REASON, entry
+    entry = process(db, job("https://j/p2", "Beta"), Cards())
+    assert entry["outcome"] == "queued_pending_approval" and entry["reason"] == st.PAUSED_REASON, entry
+    assert q.get_item(entry["queueId"], db)["status"] == "pending_approval" and sent == []
+
+
+def test_background_result_replaces_or_drops_the_finder_address():
+    db = ta.fresh_db()
+    sent = []
+    ta._patch_smtp(sent)
+    _settings(db)
+    # The mail server rejected the address the finder offered: it is removed (approving it would bounce)
+    FINDER_TABLE["Rej"] = finder_result("hr@rej.io", "untested", "Pat", state="queued", task="t-rej")
+    entry = process(db, job("https://j/rej", "Rej"), Cards())
+    assert entry["outcome"] == "queued_pending_approval" and entry["contactEmail"] == "hr@rej.io"
+    cards = Cards()
+    runner.resolve_finder_tasks(db, lambda uid: cards, get_task=_task(
+        "done", email="hr@rej.io", label="invalid", name="Pat", reason="the mail server rejected this address"))
+    got = q.get_item(entry["queueId"], db)
+    assert got["status"] == "pending_email" and got["contactEmail"] is None and got["emailLabel"] is None, got
+    assert "rejected hr@rej.io" in got["reason"] and got["finderTaskDone"] and len(cards.cards) == 1
+    # A pattern-built guess was rejected and another candidate accepted: the item moves to the verified address
+    FINDER_TABLE["Guess"] = finder_result("ravi.k@guess.io", "likely", "Ravi", state="queued", task="t-guess")
+    entry = process(db, job("https://j/guess", "Guess"), Cards())
+    assert entry["contactEmail"] == "ravi.k@guess.io" and entry["emailLabel"] == "likely"
+    runner.resolve_finder_tasks(db, lambda uid: cards, get_task=_task("done", email="ravi@guess.io",
+                                                                       label="verified", name="Ravi"))
+    got = q.get_item(entry["queueId"], db)
+    assert got["status"] == "sent" and got["contactEmail"] == "ravi@guess.io" and got["emailLabel"] == "verified"
+    assert [m["To"] for m in sent] == ["ravi@guess.io"]
+    # An address the user typed over the finder's guess (dashboard set_email) is theirs: never replaced or dropped
+    for company, result in (("TypedA", {"email": "pat@typeda.io", "label": "verified"}),
+                            ("TypedB", {"email": "guess@typedb.io", "label": "invalid"})):
+        FINDER_TABLE[company] = finder_result(f"guess@{company.lower()}.io", "likely", "Pat", state="queued",
+                                              task=f"t-{company}")
+        entry = process(db, job(f"https://j/{company}", company), Cards())
+        q.set_status(entry["queueId"], "pending_approval", db, contactEmail=f"me@{company.lower()}.io",
+                     emailVerified=False)
+        runner.resolve_finder_tasks(db, lambda uid: None, get_task=_task("done", **result))
+        got = q.get_item(entry["queueId"], db)
+        assert got["contactEmail"] == f"me@{company.lower()}.io" and got["status"] == "pending_approval", got
+        assert got["finderTaskDone"]
+    assert len(sent) == 1
+
+
+def test_stuck_background_task_is_given_up_and_does_not_starve_newer_items():
+    db = ta.fresh_db()
+    ta._patch_smtp([])
+    old = datetime.utcnow() - timedelta(hours=2)
+    a, b, c = (_pending(db, company, task=task) for company, task in (("StuckA", "tA"), ("StuckB", "tB"),
+                                                                       ("Fresh", "tC")))
+    for it, created in ((c, datetime.utcnow()), (a, old), (b, old + timedelta(seconds=1))):
+        db["automation_queue"].update_one({"_id": it["_id"]}, {"$set": {"createdAt": created}})
+    tasks = {"tA": {"state": "running", "result": None, "updatedAt": old},   # e.g. its thread died with --once
+             "tB": {"state": "queued", "result": None, "updatedAt": old},
+             "tC": {"state": "done", "result": finder_result("ana@fresh.io", "likely", "Ana")}}
+    cards = Cards()
+    # Oldest first: the two stuck items fill the limit, are given up on and leave the filter...
+    assert runner.resolve_finder_tasks(db, lambda uid: cards, get_task=tasks.get, limit=2) == 2
+    for it in (a, b):
+        got = q.get_item(it["_id"], db)
+        assert got["finderTaskDone"] and got["status"] == "pending_email", got
+        assert got["reason"] == "Recruiter search did not finish"
+    assert not q.get_item(c["_id"], db).get("finderTaskDone") and len(cards.cards) == 2
+    # ...so the newer item is resolved on the next pass
+    assert runner.resolve_finder_tasks(db, lambda uid: cards, get_task=tasks.get, limit=2) == 1
+    assert q.get_item(c["_id"], db)["contactEmail"] == "ana@fresh.io"
+    # A task still inside the timeout is waited for
+    d = _pending(db, "Slow", task="tD")
+    tasks["tD"] = {"state": "running", "result": None, "updatedAt": datetime.utcnow() - timedelta(minutes=5)}
+    assert runner.resolve_finder_tasks(db, lambda uid: cards, get_task=tasks.get) == 0
+    assert q.get_item(d["_id"], db)["reason"] == "Searching for a recruiter…"
+
+
+def test_background_task_never_overrides_a_change_made_meanwhile():
+    db = ta.fresh_db()
+    sent = []
+    ta._patch_smtp(sent)
+    _settings(db)
+    # The worker read the item, then the user approved it with a typed email (dashboard "send" + email)
+    item = _pending(db, "Race")
+
+    def after_user_approved(task_id):
+        db["automation_queue"].update_one({"_id": item["_id"]}, {"$set": {
+            "status": "approved", "contactEmail": "me@race.io", "emailVerified": False}})
+        return _task("done", email="hr@race.io", label="verified", name="Hr")(task_id)
+
+    runner.resolve_finder_tasks(db, lambda uid: None, get_task=after_user_approved)
+    got = q.get_item(item["_id"], db)
+    assert got["status"] == "approved" and got["contactEmail"] == "me@race.io" and sent == [], got
+    # The worker read the finder's guess, then the user typed another address (dashboard set_email)
+    FINDER_TABLE["Race2"] = finder_result("guess@race2.io", "likely", "Pat", state="queued", task="t-race2")
+    entry = process(db, job("https://j/race2", "Race2"), Cards())
+
+    def after_user_typed(task_id):
+        q.set_status(entry["queueId"], "pending_approval", db, contactEmail="me@race2.io", emailVerified=False)
+        return _task("done", email="pat@race2.io", label="verified", name="Pat")(task_id)
+
+    runner.resolve_finder_tasks(db, lambda uid: None, get_task=after_user_typed)
+    got = q.get_item(entry["queueId"], db)
+    assert got["contactEmail"] == "me@race2.io" and got["status"] == "pending_approval" and sent == [], got
+    runner.resolve_finder_tasks(db, lambda uid: None, get_task=_task("done", email="pat@race2.io", label="verified"))
+    got = q.get_item(entry["queueId"], db)
+    assert got["contactEmail"] == "me@race2.io" and got["finderTaskDone"] and sent == []
+    # A sender holding a stale copy never sends to an address changed after it read the item
+    stale = q.set_status(entry["queueId"], "approved", db)
+    db["automation_queue"].update_one({"_id": stale["_id"]}, {"$set": {"contactEmail": "new@race2.io"}})
+    ok, _ = outreach.send_queue_item(stale, db, auto=False)
+    assert not ok and sent == [] and q.get_item(stale["_id"], db)["status"] == "approved"
+
+
+def test_unverified_address_is_never_auto_sent_even_with_require_verified_off():
+    db = ta.fresh_db()
+    sent = []
+    ta._patch_smtp(sent)
+    lax = dict(ALL_DAY, autoSend={"enabled": True, "minScore": 85, "requireVerified": False})
+    _settings(db, autoSend=lax["autoSend"])
+    for company, label in (("LaxL", "likely"), ("LaxU", "untested"), ("LaxC", "unverifiable")):
+        FINDER_TABLE[company] = finder_result(f"hr@{company.lower()}.io", label, "Pat")
+        db["jobs"].insert_one(dict(job(f"https://j/{company}", company), userId=USER, Status="Filtered"))
+        entry = runner.process_job_item(job(f"https://j/{company}", company), USER, lax, db, jd_runner=lambda x: {})
+        assert entry["outcome"] == "queued_pending_approval" and "not verified" in entry["reason"], entry
+    # The send itself refuses an unverified auto-send as well
+    ok, msg = outreach.send_queue_item(q.find_item(USER, "https://j/LaxL", db), db, auto=True)
+    assert not ok and "not verified" in msg
+    # Background results: only `verified` is sent
+    item = _pending(db, "LaxBg")
+    runner.resolve_finder_tasks(db, lambda uid: None, get_task=_task("done", email="a@laxbg.io", label="likely"))
+    assert q.get_item(item["_id"], db)["status"] == "pending_approval" and sent == []
 
 
 # --- MCP tools ----------------------------------------------------------------------------------------
