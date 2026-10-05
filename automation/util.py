@@ -46,6 +46,27 @@ def pid_alive(pid):
         return False
 
 
+def kill_process_tree(proc, grace=5):
+    """Stops a subprocess and everything it started (the scraper's browsers). Windows: taskkill /T /F; elsewhere
+    SIGTERM, then SIGKILL after `grace` seconds."""
+    import subprocess
+    if proc.poll() is not None:
+        return
+    if os.name == "nt":
+        try:
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if proc.poll() is None:
+            proc.kill()
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=grace)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+
 def read_json(path):
     try:
         with open(path, "r", encoding="utf-8") as f:

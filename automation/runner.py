@@ -4,7 +4,9 @@ import logging
 import os
 import re
 import subprocess
+import tempfile
 import threading
+import time
 from datetime import datetime, timedelta
 
 from bson import ObjectId
@@ -14,7 +16,7 @@ from . import contacts
 from . import outreach
 from . import queue as q
 from . import settings as st
-from .util import PidLock, RUN_LOCK_FILE, dashboard_pipeline_running, pid_alive, python_cmd
+from .util import PidLock, RUN_LOCK_FILE, dashboard_pipeline_running, kill_process_tree, pid_alive, python_cmd
 
 log = logging.getLogger("automation")
 
@@ -30,6 +32,9 @@ SOURCE_COUNT_RE = re.compile(r"Extracted (\d+) raw jobs from (.+?)\.")
 RUNS = st.RUNS
 ACTIVE_STATUSES = ("queued", "running")
 ACTIVE_STALE = timedelta(minutes=10)  # a queued/running run not updated for this long is not shown as live
+QUEUED_GRACE = timedelta(seconds=60)  # a queued run gets this long to start before it can count as abandoned
+CANCEL_POLL_SECONDS = 2
+CANCEL_REASON = "paused by user"
 FINDER_TASK_TIMEOUT = timedelta(minutes=30)  # an hr_finder task still queued/running after this is given up on
 AUTO_OUTCOMES = ("auto_sent", "would_auto_send")
 WAITING_OUTCOMES = ("queued_pending_approval", "queued_pending_email", "would_queue")
@@ -94,25 +99,52 @@ def create_run_doc(user_id, db=None, trigger="manual", source=None, sources=None
     return db[RUNS].insert_one(doc).inserted_id
 
 
-def fail_run(run_id, message, db=None, status="error"):
+def fail_run(run_id, message, db=None, status="error", **extra):
     """Closes a run that never started or died (only while it is still queued/running)."""
     db = db if db is not None else get_db()
     now = datetime.utcnow()
     return db[RUNS].update_one(
         {"_id": run_oid(run_id), "status": {"$in": list(ACTIVE_STATUSES)}},
-        {"$set": {"status": status, "phase": "done", "phaseDetail": str(message)[:300], "finishedAt": now,
-                  "updatedAt": now}})
+        {"$set": dict(extra, status=status, phase="done", phaseDetail=str(message)[:300], finishedAt=now,
+                      updatedAt=now)})
 
 
-def fail_stale_runs(db=None, alive=pid_alive):
-    """Marks runs still "running" whose process is gone as "error" (worker startup). Returns the count."""
+def fail_stale_runs(db=None, alive=pid_alive, user_id=None, now=None):
+    """Marks queued/running runs that have no live process as "abandoned" with a reason. Returns the count.
+    running: its pid is gone (worker stopped or restarted, one-off process died).
+    queued: no live pid, older than QUEUED_GRACE and no unexpired command waiting for it (its worker is gone).
+    An abandoned run that never started has neverStarted: true, so the status card skips it."""
     db = db if db is not None else get_db()
+    now = now or datetime.utcnow()
+    flt = {"status": {"$in": list(ACTIVE_STATUSES)}}
+    if user_id is not None:
+        flt["userId"] = st.to_oid(user_id)
+    waiting = {c.get("runId") for c in db[st.COMMANDS].find({"consumedAt": None})
+               if c.get("runId") is not None and not st.command_expired(c, now)}
     n = 0
-    for run in list(db[RUNS].find({"status": "running"}, {"pid": 1})):
-        if not alive(run.get("pid")):
-            fail_run(run["_id"], "Interrupted: the process that ran it is gone", db)
-            n += 1
+    for run in list(db[RUNS].find(flt, {"pid": 1, "status": 1, "updatedAt": 1, "createdAt": 1})):
+        if alive(run.get("pid")):
+            continue
+        if run["status"] == "queued":
+            seen = run.get("updatedAt") or run.get("createdAt")
+            if run["_id"] in waiting or (isinstance(seen, datetime) and now - seen < QUEUED_GRACE):
+                continue
+            res = fail_run(run["_id"], "Abandoned: it never started (the worker went away before picking it up)",
+                           db, status="abandoned", neverStarted=True)
+        else:
+            res = fail_run(run["_id"], "Abandoned: the process that ran it is gone (worker stopped or restarted)",
+                           db, status="abandoned")
+        n += getattr(res, "modified_count", 0) or 0
     return n
+
+
+def request_cancel(user_id, db=None):
+    """Pause during a run: asks the user's queued/running runs to stop. The run checks cancelRequested while
+    scraping (and kills the scraper) and between jobs, then ends as "cancelled". Returns the count."""
+    db = db if db is not None else get_db()
+    res = db[RUNS].update_many({"userId": st.to_oid(user_id), "status": {"$in": list(ACTIVE_STATUSES)}},
+                               {"$set": {"cancelRequested": True}})
+    return getattr(res, "modified_count", 0) or 0
 
 
 def run_is_active(run, now=None):
@@ -123,10 +155,12 @@ def run_is_active(run, now=None):
     return isinstance(seen, datetime) and (now or datetime.utcnow()) - seen < ACTIVE_STALE
 
 
-def active_run(user_id, db=None):
+def active_run(user_id, db=None, exclude_id=None):
     db = db if db is not None else get_db()
-    run = db[RUNS].find_one({"userId": st.to_oid(user_id), "status": {"$in": list(ACTIVE_STATUSES)}},
-                            {"log": 0, "items": 0}, sort=[("startedAt", -1)])
+    flt = {"userId": st.to_oid(user_id), "status": {"$in": list(ACTIVE_STATUSES)}}
+    if exclude_id is not None:
+        flt["_id"] = {"$ne": run_oid(exclude_id)}
+    run = db[RUNS].find_one(flt, {"log": 0, "items": 0}, sort=[("startedAt", -1)])
     return run if run_is_active(run) else None
 
 
@@ -157,34 +191,61 @@ def scrape_progress(text):
     return "; ".join(parts), sum(counts.values())
 
 
-def run_scraper(user_id, sources, max_jobs):
+def run_scraper(user_id, sources, max_jobs, cancel=None):
     """Runs scraper_pipeline.py (no --auto-apply) and returns (returncode, output). The output goes to
-    SCRAPE_LIVE_LOG while the scrape runs, so the run document can show per-source progress."""
-    from scraper_engine.utils import run_cmd
+    SCRAPE_LIVE_LOG while the scrape runs, so the run document can show per-source progress.
+    JOBHUNT_UNATTENDED=1 tells the scrapers nobody is watching (skip a source on CAPTCHA, do not wait).
+    cancel: callable polled every CANCEL_POLL_SECONDS; when it returns True the scraper and its children are killed."""
     cmd = [python_cmd(), "-u", os.path.join(ROOT_DIR, "scraper_pipeline.py"), "--workers", "3",
            "--sources", *sources, "--user-id", str(user_id), "--max-jobs-per-source", str(max_jobs)]
-    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", JOBHUNT_UNATTENDED="1")
     log.info("Starting scrape for %s: %s", user_id, " ".join(sources))
     try:
         os.makedirs(os.path.dirname(SCRAPE_LIVE_LOG), exist_ok=True)
-        live = open(SCRAPE_LIVE_LOG, "w", encoding="utf-8")
+        live_path = SCRAPE_LIVE_LOG
+        live = open(live_path, "w", encoding="utf-8")
     except OSError:
-        live = None
-    if live is None:
-        res = run_cmd(cmd, timeout=SCRAPE_TIMEOUT, label="automation scrape", cwd=ROOT_DIR, env=env)
-        output = (res.stdout or "") + ("\n" + res.stderr if res.stderr else "")
-    else:
-        with live:
-            res = run_cmd(cmd, timeout=SCRAPE_TIMEOUT, label="automation scrape", cwd=ROOT_DIR, env=env,
-                          capture_output=False, stdout=live, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
-        output = _read_text(SCRAPE_LIVE_LOG) + ("\n" + res.stderr if res.stderr else "")
+        fd, live_path = tempfile.mkstemp(suffix=".log")
+        live = os.fdopen(fd, "w", encoding="utf-8")
+    code, note = None, ""
+    with live:
+        try:
+            proc = subprocess.Popen(cmd, cwd=ROOT_DIR, env=env, stdin=subprocess.DEVNULL, stdout=live,
+                                    stderr=subprocess.STDOUT)
+        except Exception as e:  # noqa: BLE001
+            proc, code, note = None, 1, f"[automation scrape] could not start: {e}"
+        deadline = time.monotonic() + SCRAPE_TIMEOUT
+        while proc is not None and code is None:
+            try:
+                code = proc.wait(timeout=CANCEL_POLL_SECONDS)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+            if cancel is not None and cancel():
+                note = f"[automation scrape] stopped: {CANCEL_REASON}"
+            elif time.monotonic() >= deadline:
+                note = f"[automation scrape] timed out after {SCRAPE_TIMEOUT}s"
+            else:
+                continue
+            kill_process_tree(proc)
+            try:
+                code = proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                code = -1
+            code = 124 if "timed out" in note else (code or -1)
+    output = _read_text(live_path) + (("\n" + note) if note else "")
+    if live_path != SCRAPE_LIVE_LOG:
+        try:
+            os.remove(live_path)
+        except OSError:
+            pass
     try:
         os.makedirs(os.path.dirname(SCRAPE_LOG), exist_ok=True)
         with open(SCRAPE_LOG, "a", encoding="utf-8") as f:
             f.write(f"\n===== {datetime.now().isoformat()} user {user_id} =====\n{output}\n")
     except OSError:
         pass
-    return res.returncode, output
+    return code, output
 
 
 def run_jd_parser(job):
@@ -365,6 +426,14 @@ def run_for_user(user_id, trigger="schedule", db=None, dry_run=None, notifier=No
         except Exception as e:  # progress is best effort; the run itself goes on
             log.debug("Run progress update failed: %s", e)
 
+    def cancelled():
+        """The user paused: the dashboard / worker set cancelRequested on this run."""
+        try:
+            doc = db[RUNS].find_one({"_id": run_id}, {"cancelRequested": 1})
+        except Exception:  # noqa: BLE001
+            return False
+        return bool(doc and doc.get("cancelRequested"))
+
     def finish(status, detail=""):
         now = datetime.utcnow()
         if not dry_run:
@@ -393,8 +462,13 @@ def run_for_user(user_id, trigger="schedule", db=None, dry_run=None, notifier=No
         open_run("running")
         status = "ok"
         auth = []
+        was_cancelled = False
         try:
-            if dry_run:
+            if cancelled():
+                was_cancelled = True
+                note(f"Cancelled before starting: {CANCEL_REASON}")
+                since = started
+            elif dry_run:
                 note(f"[dry-run] would scrape {settings['sources']} (max {settings['maxJobsPerRun']} per source)")
                 progress("scraping", f"[dry-run] scrape skipped (would scrape {', '.join(settings['sources'])})")
                 since = settings.get("lastRunAt") or (started - timedelta(days=1))
@@ -415,7 +489,10 @@ def run_for_user(user_id, trigger="schedule", db=None, dry_run=None, notifier=No
                     ticker = threading.Thread(target=tick, name=f"run-progress-{user_id}", daemon=True)
                     ticker.start()
                 try:
-                    code, output = scraper(user_id, settings["sources"], settings["maxJobsPerRun"])
+                    if scraper is run_scraper:
+                        code, output = scraper(user_id, settings["sources"], settings["maxJobsPerRun"], cancel=cancelled)
+                    else:
+                        code, output = scraper(user_id, settings["sources"], settings["maxJobsPerRun"])
                 finally:
                     ticking.set()
                     if ticker:
@@ -426,23 +503,28 @@ def run_for_user(user_id, trigger="schedule", db=None, dry_run=None, notifier=No
                 m = SUMMARY_RE.search(output or "")
                 if m:
                     summary["scraped"], summary["qualified"] = int(m.group(1)), int(m.group(2))
-                if code not in (0,):
+                was_cancelled = cancelled()
+                if code not in (0,) and not was_cancelled:
                     summary["errors"].append(f"Scraper exited with code {code}")
                 note(f"Scrape finished (exit {code}): {summary['scraped']} scraped, {summary['qualified']} qualified"
                      + (f" ({detail})" if detail else ""))
                 since = started
-            for provider, message in auth:
+            for provider, message in ([] if was_cancelled else auth):
                 summary["errors"].append(f"{provider}: login required")
                 note(f"AUTH_REQUIRED {provider}: {message}")
-            if auth:
+            if auth and not was_cancelled:
                 status = "auth_required"
                 notifier.auth_required(user_id, [p for p, _ in auth], auth[0][1])
 
-            jobs = candidate_jobs(user_id, since, settings["maxJobsPerRun"], db)
+            jobs = [] if was_cancelled else candidate_jobs(user_id, since, settings["maxJobsPerRun"], db)
             total = len(jobs)
             note(f"{total} qualified job(s) to process")
             progress("processing", f"{total} qualified job(s) to process")
             for i, job in enumerate(jobs, 1):
+                if cancelled():  # paused by the user: stop after the job that just finished
+                    was_cancelled = True
+                    note(f"Stopped after {i - 1} of {total} job(s): {CANCEL_REASON}")
+                    break
                 title, company = job.get("Title") or "", job.get("Company") or ""
                 progress("processing", f"job {i}/{total}: {title} @ {company}")
                 try:
@@ -471,17 +553,21 @@ def run_for_user(user_id, trigger="schedule", db=None, dry_run=None, notifier=No
                 note(f"{title} @ {company}: {outcome}" + (f" ({entry['reason']})" if entry.get("reason") else ""))
                 items.append(entry)
                 progress(item=entry)
-            if status == "ok" and summary["errors"] and not jobs:
+            if was_cancelled:
+                status = "cancelled"
+            elif status == "ok" and summary["errors"] and not jobs:
                 status = "error"
         except Exception as e:
             log.exception("Run failed for %s", user_id)
             summary["errors"].append(str(e)[:300])
             status = "error"
-        done = (f"{'[dry-run] ' if dry_run else ''}{len(items)} job(s) processed: {summary['autoSent']} "
+        done = (f"{CANCEL_REASON}: " if status == "cancelled" else "") + \
+               (f"{'[dry-run] ' if dry_run else ''}{len(items)} job(s) processed: {summary['autoSent']} "
                 f"{'would auto-send' if dry_run else 'auto-sent'}, {summary['queued']} "
                 f"{'would wait for you' if dry_run else 'waiting for you'}")
         result = finish(status, done)
-        if status == "error" or summary["autoSent"] or summary["queued"] or summary["qualified"]:
+        if status != "cancelled" and (status == "error" or summary["autoSent"] or summary["queued"]
+                                      or summary["qualified"]):
             notifier.run_summary(user_id, status, summary, items=items)
         return result
     finally:

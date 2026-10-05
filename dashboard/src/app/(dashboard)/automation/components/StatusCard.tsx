@@ -1,12 +1,13 @@
 "use client";
 
-import { Activity, Clock, Mail, Pause, Play, Power, RefreshCw, Terminal } from "lucide-react";
+import { Activity, Clock, Mail, Pause, Play, Power, RefreshCw, Server, Terminal } from "lucide-react";
 import toast from "react-hot-toast";
 import {
   AutomationStatusResponse,
   AutomationCommand,
   isRunActive,
   useSendAutomationCommandMutation,
+  useStartAutomationWorkerMutation,
 } from "@/lib/store/api/automationApi";
 import { formatDateTime, formatRelative, getErrorMessage } from "./format";
 
@@ -15,6 +16,9 @@ const RUN_STATUS_STYLES: Record<string, string> = {
   error: "bg-rose-500/10 text-rose-300 border-rose-500/30",
   auth_required: "bg-amber-500/10 text-amber-300 border-amber-500/30",
   skipped: "bg-slate-700/40 text-slate-300 border-slate-600",
+  cancelled: "bg-amber-500/10 text-amber-300 border-amber-500/30",
+  abandoned: "bg-rose-500/10 text-rose-300 border-rose-500/30",
+  failed: "bg-rose-500/10 text-rose-300 border-rose-500/30",
   running: "bg-indigo-500/10 text-indigo-300 border-indigo-500/30",
 };
 
@@ -34,6 +38,7 @@ export default function StatusCard({
   onRefresh: () => void;
 }) {
   const [sendCommand, { isLoading: isSending }] = useSendAutomationCommandMutation();
+  const [startWorker, { isLoading: isStartingWorker }] = useStartAutomationWorkerMutation();
 
   const settings = status?.settings;
   const lastRun = status?.lastRun;
@@ -49,13 +54,34 @@ export default function StatusCard({
   const issue = async (command: AutomationCommand) => {
     try {
       const res = await sendCommand(command).unwrap();
-      if (!status?.workerOnline) {
-        toast(`${res.message}. The worker is offline, so it will run once the worker starts.`, { icon: "⏳" });
+      const offline = !status?.workerOnline;
+      if (command === "run") {
+        if (res.alreadyRunning) toast(res.message, { icon: "⏳" });
+        else if (res.started) toast.success(res.message);
+        else if (!res.queued) toast(res.message, { icon: "⏳" });
+        else toast.success("Run requested. The worker starts it within about 10 seconds.");
+      } else if (command === "pause") {
+        toast.success(
+          runActive
+            ? "Paused. The current run stops after its current step."
+            : offline
+              ? "Paused. Scheduled runs and auto-send stay off, including after the worker starts."
+              : "Paused. Scheduled runs and auto-send are off."
+        );
       } else {
-        toast.success(res.message);
+        toast.success(offline ? "Resumed. Scheduled runs continue once the worker is running." : "Resumed.");
       }
     } catch (err) {
       toast.error(getErrorMessage(err, "Failed to send command"));
+    }
+  };
+
+  const launchWorker = async () => {
+    try {
+      const res = await startWorker().unwrap();
+      toast.success(res.message);
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Could not start the worker"));
     }
   };
 
@@ -157,6 +183,16 @@ export default function StatusCard({
             </code>
             {status.heartbeatAt && <> · last heartbeat {formatRelative(status.heartbeatAt)}</>}
           </p>
+          <button
+            onClick={launchWorker}
+            disabled={isStartingWorker}
+            className="mt-3 flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-800 border border-slate-700 text-slate-100 hover:bg-slate-700 disabled:opacity-50 transition-colors cursor-pointer"
+          >
+            <Server size={14} /> Start worker
+          </button>
+          <p className="mt-1.5 text-[11px] text-slate-500">
+            Run now also works without the worker: it starts a one-off run on this PC.
+          </p>
         </div>
       )}
 
@@ -186,6 +222,9 @@ export default function StatusCard({
               <span>Qualified: <b className="text-slate-100">{summary.qualified ?? 0}</b></span>
               <span>Auto-sent: <b className="text-emerald-300">{summary.autoSent ?? 0}</b></span>
               <span>Queued: <b className="text-amber-300">{summary.queued ?? 0}</b></span>
+              {lastRun?.phaseDetail && ["cancelled", "abandoned", "failed"].includes(lastRunStatus || "") && (
+                <span className="col-span-2 text-amber-300 break-words">{lastRun.phaseDetail}</span>
+              )}
               {summary.errors && summary.errors.length > 0 && (
                 <span className="col-span-2 text-rose-300 truncate" title={summary.errors.join("\n")}>
                   {summary.errors.length} error{summary.errors.length > 1 ? "s" : ""}: {summary.errors[0]}

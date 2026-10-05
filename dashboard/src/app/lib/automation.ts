@@ -1,6 +1,8 @@
 import fs from 'fs';
 import path from 'path';
-import type { Document } from 'mongodb';
+import { spawn } from 'child_process';
+import { ObjectId, type Db, type Document } from 'mongodb';
+import { resolvePythonCmd } from '@/app/lib/python';
 
 // Shared helpers for the automation worker dashboard routes.
 // Field names follow docs/automation.md exactly - the Python worker reads the same documents.
@@ -214,4 +216,181 @@ export function readAuthRequired(): { authRequired: string[]; authMessage: strin
     (status && typeof status.message === 'string' && set.size > 0 && status.message) ||
     null;
   return { authRequired: Array.from(set), authMessage: message };
+}
+
+// --- worker control: process helpers, stale runs, one-off runs ----------------------------------------------
+
+export const ACTIVE_RUN_STATUSES = ['queued', 'running'];
+const QUEUED_GRACE_MS = 60 * 1000;
+export const COMMAND_TTL_MS = 15 * 60 * 1000;
+
+export function isPidAlive(pid: unknown): boolean {
+  const n = Number(pid);
+  if (!Number.isInteger(n) || n <= 0) return false;
+  try {
+    process.kill(n, 0); // signal 0 only tests for existence (does not kill, also on Windows)
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException)?.code === 'EPERM';
+  }
+}
+
+function readText(file: string): string {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+/** Heartbeat age: the worker counts as online when it was updated less than HEARTBEAT_STALE_MS ago. */
+export async function readWorkerState(db: Db): Promise<{ online: boolean; heartbeatAt: Date | null }> {
+  const hb = await db
+    .collection<{ _id: string; updatedAt?: Date }>('automation_heartbeat')
+    .findOne({ _id: 'worker' });
+  const heartbeatAt = hb?.updatedAt ? new Date(hb.updatedAt) : null;
+  return { online: !!heartbeatAt && Date.now() - heartbeatAt.getTime() < HEARTBEAT_STALE_MS, heartbeatAt };
+}
+
+/**
+ * Marks the user's queued/running run documents that have no live process as `abandoned` (same rule as the
+ * worker's startup pass, automation/runner.py fail_stale_runs): a running run whose pid is gone, and a queued
+ * run with no live pid that is older than a minute and has no unexpired command waiting for it.
+ */
+export async function abandonStaleRuns(db: Db, userId: ObjectId): Promise<number> {
+  const runs = db.collection('automation_runs');
+  const active = await runs
+    .find({ userId, status: { $in: ACTIVE_RUN_STATUSES } }, { projection: { pid: 1, status: 1, updatedAt: 1, createdAt: 1 } })
+    .toArray();
+  if (active.length === 0) return 0;
+  const waiting = new Set(
+    (
+      await db
+        .collection('automation_commands')
+        .find({ userId, consumedAt: null, createdAt: { $gte: new Date(Date.now() - COMMAND_TTL_MS) } })
+        .toArray()
+    )
+      .map((c) => (c.runId ? String(c.runId) : ''))
+      .filter(Boolean)
+  );
+  let n = 0;
+  for (const run of active) {
+    if (isPidAlive(run.pid)) continue;
+    const queued = run.status === 'queued';
+    if (queued) {
+      const seen = new Date(run.updatedAt ?? run.createdAt ?? 0).getTime();
+      if (waiting.has(String(run._id)) || Date.now() - seen < QUEUED_GRACE_MS) continue;
+    }
+    const now = new Date();
+    const res = await runs.updateOne(
+      { _id: run._id, status: { $in: ACTIVE_RUN_STATUSES } },
+      {
+        $set: {
+          status: 'abandoned',
+          phase: 'done',
+          phaseDetail: queued
+            ? 'Abandoned: it never started (the worker went away before picking it up)'
+            : 'Abandoned: the process that ran it is gone (worker stopped or restarted)',
+          finishedAt: now,
+          updatedAt: now,
+          ...(queued ? { neverStarted: true } : {}),
+        },
+      }
+    );
+    n += res.modifiedCount;
+  }
+  return n;
+}
+
+/** A run that is going now (call abandonStaleRuns first): running with a live process, or a one-off about to report. */
+export async function findRunInProgress(db: Db, userId: ObjectId) {
+  const runs = await db
+    .collection('automation_runs')
+    .find({ userId, status: { $in: ACTIVE_RUN_STATUSES } }, { projection: { status: 1, pid: 1 } })
+    .toArray();
+  return runs.find((r) => isPidAlive(r.pid)) ?? null;
+}
+
+/** Why a new scrape must not start now (dashboard pipeline, MCP scrape or an automation run), or null. */
+export function busyReason(): string | null {
+  const status = readJson(pipelineStatusFile);
+  if (status && (status.status === 'Running' || status.status === 'Paused') && isPidAlive(status.pid)) {
+    return `A scraper pipeline is ${String(status.status).toLowerCase()} (pid ${status.pid}). Wait for it to finish or stop it first.`;
+  }
+  const mcp = readJson(path.join(projectRoot, '.mcp_scrape.json'));
+  if (mcp && mcp.status === 'running' && isPidAlive(mcp.pid)) {
+    return `A scrape started from MCP (run ${mcp.runId}) is still running.`;
+  }
+  const lockPid = readText(path.join(projectRoot, '.automation_run.lock')).trim();
+  if (lockPid && isPidAlive(lockPid)) return 'The automation worker is in the middle of a run. Try again when it finishes.';
+  return null;
+}
+
+/** Spawns `python <args>` from the repo root, detached from the dashboard and without a console window. */
+export function spawnDetached(args: string[], logFile?: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    let fd: number | 'ignore' = 'ignore';
+    if (logFile) {
+      fs.mkdirSync(path.dirname(logFile), { recursive: true });
+      fd = fs.openSync(logFile, 'a');
+    }
+    const child = spawn(resolvePythonCmd(), ['-u', ...args], {
+      cwd: projectRoot,
+      detached: true,
+      windowsHide: true,
+      stdio: ['ignore', fd, fd],
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+    });
+    if (typeof fd === 'number') fs.closeSync(fd);
+    child.once('error', reject);
+    child.once('spawn', () => {
+      child.unref();
+      resolve(child.pid ?? 0);
+    });
+  });
+}
+
+/**
+ * Starts a one-off run on this PC (what the MCP tool run_automation does when the worker is offline): creates the
+ * automation_runs document, then `automation_worker.py --once --user-id <id> --run-id <run id>` detached.
+ */
+export async function startOneOffRun(db: Db, userId: ObjectId): Promise<{ runId: string; pid: number }> {
+  const runId = new ObjectId();
+  const logFile = path.join(projectRoot, 'logs', `automation_run_${runId.toString()}.log`);
+  const now = new Date();
+  await db.collection('automation_runs').insertOne({
+    _id: runId,
+    userId,
+    startedAt: now,
+    createdAt: now,
+    updatedAt: now,
+    trigger: 'manual',
+    source: 'dashboard',
+    mode: 'one-off',
+    status: 'queued',
+    phase: 'queued',
+    phaseDetail: '',
+    summary: { scraped: 0, qualified: 0, autoSent: 0, queued: 0, skipped: 0, errors: [] },
+    items: [],
+    log: [],
+    dryRun: false,
+    logFile,
+    pid: null,
+  });
+  try {
+    const pid = await spawnDetached(
+      ['automation_worker.py', '--once', '--user-id', userId.toString(), '--run-id', runId.toString()],
+      logFile
+    );
+    // The run records its own pid when it starts; fill it in until then.
+    await db.collection('automation_runs').updateOne({ _id: runId, pid: null }, { $set: { pid } });
+    return { runId: runId.toString(), pid };
+  } catch (err) {
+    const end = new Date();
+    await db.collection('automation_runs').updateOne(
+      { _id: runId },
+      { $set: { status: 'failed', phase: 'done', phaseDetail: `Could not start the run: ${String(err)}`.slice(0, 300), finishedAt: end, updatedAt: end } }
+    );
+    throw err;
+  }
 }

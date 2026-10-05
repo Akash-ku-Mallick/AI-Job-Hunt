@@ -56,7 +56,7 @@ export default function QueuePanel({ counts }: { counts?: Partial<Record<Automat
         {isFetching && !isLoading && <Loader2 size={14} className="ml-auto animate-spin text-slate-500" />}
       </div>
 
-      <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+      <div className="flex flex-wrap gap-1.5">
         {TABS.map((tab) => {
           const active = tab.status === status;
           const count = counts?.[tab.status];

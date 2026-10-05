@@ -158,7 +158,20 @@ class Worker:
     def fail_stale_runs(self):
         n = runner.fail_stale_runs(self.db)
         if n:
-            log.warning("Marked %s interrupted run(s) as error.", n)
+            log.warning("Marked %s run(s) with no live process as abandoned.", n)
+
+    def run_in_progress(self, user_id, exclude_id=None):
+        """True while a run for this user is going: in this worker, or a live one-off process."""
+        user_id = st.to_oid(user_id)
+        if self.active_user == user_id:
+            return True
+        flt = {"userId": user_id, "status": {"$in": list(runner.ACTIVE_STATUSES)}}
+        if exclude_id is not None:
+            flt["_id"] = {"$ne": runner.run_oid(exclude_id)}
+        # a "queued" run document waiting in this worker's own queue is not a run in progress; a one-off
+        # process's run is (it has a pid before it reports "running")
+        return any(runner.run_is_active(r) and (r.get("status") == "running" or r.get("pid"))
+                   for r in self.db[runner.RUNS].find(flt, {"status": 1, "pid": 1, "updatedAt": 1, "startedAt": 1}))
 
     def poll_commands(self):
         self.expire_commands()
@@ -177,8 +190,13 @@ class Worker:
                     run_id = runner.create_run_doc(uid, self.db, trigger="manual", source=cmd.get("source"),
                                                    sources=cmd.get("sources"))
                     extra["runId"] = run_id
-                if self.request_run(uid, "manual", run_id=run_id, sources=cmd.get("sources"),
-                                    source=cmd.get("source")):
+                if self.run_in_progress(uid, exclude_id=run_id):
+                    result = "run already in progress"
+                    if run_id is not None:
+                        runner.fail_run(run_id, "A run is already in progress", self.db, status="skipped",
+                                        neverStarted=True)
+                elif self.request_run(uid, "manual", run_id=run_id, sources=cmd.get("sources"),
+                                      source=cmd.get("source")):
                     result = "run queued"
                 else:
                     result = "run already queued"
@@ -188,6 +206,11 @@ class Worker:
             elif name in ("pause", "resume"):
                 # The dashboard/Telegram may already have set `paused`; setting it again is harmless
                 st.save_settings(uid, {"paused": name == "pause"}, self.db)
+                if name == "pause":
+                    # a run in progress stops after its current step and ends as "cancelled"
+                    n = runner.request_cancel(uid, self.db)
+                    if n:
+                        log.info("Pause: asked %s active run(s) for %s to stop.", n, uid)
             else:
                 result = f"unknown command {name}"
             log.info("Command %s for %s from %s: %s", name, uid, cmd.get("source"), result)

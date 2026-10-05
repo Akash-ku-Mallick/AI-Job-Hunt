@@ -2,7 +2,14 @@ import { requireAuth, unauthorizedResponse } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import { getDb } from '@/app/lib/db';
-import { HEARTBEAT_STALE_MS, QUEUE_STATUSES, readAuthRequired, serializeRunItems, serializeSettings } from '@/app/lib/automation';
+import {
+  HEARTBEAT_STALE_MS,
+  QUEUE_STATUSES,
+  abandonStaleRuns,
+  readAuthRequired,
+  serializeRunItems,
+  serializeSettings,
+} from '@/app/lib/automation';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,12 +40,28 @@ export async function GET(request: Request) {
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
 
+    // Runs left queued/running with no live process (stopped worker, second "Run now") are closed first.
+    await abandonStaleRuns(db, userId).catch((err) => console.error('abandonStaleRuns failed:', err));
+
     const [settingsDoc, heartbeat, lastRunDoc, countsAgg, queueSentToday, todayRuns] = await Promise.all([
       db.collection('automation_settings').findOne({ userId }),
       db
         .collection<{ _id: string; updatedAt?: Date; pid?: number; version?: string }>('automation_heartbeat')
         .findOne({ _id: 'worker' }),
-      db.collection('automation_runs').find({ userId }).sort({ startedAt: -1 }).limit(1).next(),
+      // The latest run that actually ran (not one that stayed queued, was skipped, expired or never started).
+      db
+        .collection('automation_runs')
+        .find({
+          userId,
+          neverStarted: { $ne: true },
+          $or: [
+            { status: { $in: ['running', 'ok', 'error', 'auth_required', 'cancelled', 'abandoned', 'failed'] } },
+            { status: 'queued', pid: { $ne: null } },
+          ],
+        })
+        .sort({ startedAt: -1 })
+        .limit(1)
+        .next(),
       db
         .collection('automation_queue')
         .aggregate<{ _id: string; count: number }>([

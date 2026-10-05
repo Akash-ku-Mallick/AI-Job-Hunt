@@ -34,7 +34,7 @@ outreach email automatically or asks the user on Telegram.
 | `autoSend` | `{enabled: bool, minScore: number, requireVerified: bool}` | `{enabled:true, minScore:85, requireVerified:true}` |
 | `paused` | bool | false |
 | `lastRunAt`, `nextRunAt` | Date | - |
-| `lastRunStatus` | `"ok"`, `"error"`, `"auth_required"`, `"skipped"` | - |
+| `lastRunStatus` | `"ok"`, `"error"`, `"auth_required"`, `"skipped"`, `"cancelled"` | - |
 | `lastRunSummary` | `{scraped, qualified, autoSent, queued, errors: string[]}` | - |
 | `updatedAt` | Date | - |
 
@@ -90,7 +90,8 @@ The worker polls this collection every ~10 s and sets `consumedAt` and `result` 
   (`status: "queued"`); for dashboard/Telegram commands the worker creates it when it consumes the command and
   stores the id on the command. `sources` is an optional one-run override of `settings.sources`.
 - `result`: `"run queued"`, `"run already queued"` (a run for that user was already waiting; this command's run
-  document is closed as `skipped`), `"ok"`, `"expired"` or `"unknown command ..."`.
+  document is closed as `skipped`), `"run already in progress"` (a run is going now, in the worker or as a live
+  one-off process; nothing is queued and the run document is closed as `skipped`, `neverStarted: true`), `"ok"`, `"expired"` or `"unknown command ..."`.
 
 ### `automation_runs`
 
@@ -102,13 +103,15 @@ One document per run, updated while the run goes (so a run can be followed live)
 | `trigger` | `"schedule"`, `"manual"` |
 | `source` | `"mcp"`, `"dashboard"`, `"telegram"` or null (who asked for a manual run) |
 | `mode` | `"worker"`, `"one-off"`, `"dry-run"` (set for runs started by the MCP tool) |
-| `status` | `"queued"`, `"running"`, then `"ok"`, `"error"`, `"auth_required"`, `"skipped"`; also `"expired"` (command never picked up) and `"failed"` (a one-off run that could not be started) |
+| `status` | `"queued"`, `"running"`, then `"ok"`, `"error"`, `"auth_required"`, `"skipped"`; also `"expired"` (command never picked up), `"failed"` (a one-off run that could not be started), `"cancelled"` (the user paused during the run) and `"abandoned"` (see below) |
 | `phase` | `"queued"`, `"scraping"`, `"processing"`, `"done"` |
 | `phaseDetail` | string, e.g. `"LinkedIn 18 scraped; now: Naukri"`, `"job 4/12: Frontend Dev @ Acme"` |
 | `summary` | `{scraped, qualified, autoSent, queued, skipped, errors: string[]}`, running counts |
 | `items` | one entry appended per processed job (below) |
 | `dryRun` | bool; in a dry run `summary.autoSent` / `queued` count what *would* be sent / queued |
 | `sources` | the sources this run used |
+| `cancelRequested` | bool, set by Pause on the user's queued/running runs; the run stops after its current step |
+| `neverStarted` | bool, set on queued runs closed as `abandoned` or `skipped`; the status card ignores them |
 | `pid`, `logFile` | the process running it; the log of a one-off run |
 | `createdAt`, `startedAt`, `updatedAt`, `finishedAt` | Date (`updatedAt` moves with every progress update) |
 | `log` | string[] (written when the run finishes) |
@@ -119,8 +122,19 @@ One document per run, updated while the run goes (so a run can be followed live)
 
 During `scraping` the scraper's output goes to `logs/automation_scrape_live.log`; every ~10 s the runner reads it
 and writes the per-source counts to `phaseDetail` and `summary.scraped`. A run counts as live while its status is
-`queued`/`running` and `updatedAt` is less than 10 minutes old. At startup the worker marks `running` runs whose
-`pid` is gone as `error`.
+`queued`/`running` and `updatedAt` is less than 10 minutes old. **Stale runs**: a `running` run whose `pid` is gone (worker stopped or restarted,
+one-off process died) is marked `abandoned` with a reason in `phaseDetail`; so is a `queued` run with no live pid,
+older than a minute and with no unexpired command waiting for it (`neverStarted: true`). The worker does this at
+startup (`runner.fail_stale_runs`), and `GET /api/automation/status` and `POST /api/automation/run` do it for the
+signed-in user's runs (a pid is checked with `process.kill(pid, 0)`).
+
+**Pause during a run**: Pause (dashboard, Telegram, MCP) sets `paused` and `cancelRequested` on the user's active
+runs (the dashboard writes it directly; the worker's `pause` command handler does too). The run checks it every 2 s
+while scraping - it then kills the scraper's process tree (`taskkill /T /F` on Windows) - and before each job, then
+ends as `cancelled` with `phaseDetail` "paused by user ..." (no run summary message). Works for one-off runs too.
+
+**Unattended scrapes**: the runner starts `scraper_pipeline.py` with `JOBHUNT_UNATTENDED=1`, so scrapers skip a
+source on a CAPTCHA instead of waiting for a person.
 
 ### `automation_heartbeat`
 
@@ -166,8 +180,9 @@ filter by the signed-in user's `userId`.
 | Route | Purpose |
 |---|---|
 | `GET/PUT /api/automation/settings` | Read settings merged with the defaults above / save them. PUT validates (`intervalMinutes >= 30`, sources subset, `HH:MM`, caps 1-50, `minScore` 50-100), never accepts `lastRun*`, `nextRunAt` or `telegramOffset`, and sets `nextRunAt = now` when enabling or changing the interval. |
-| `GET /api/automation/status` | Settings, `workerOnline` (heartbeat < 2 min), `lastRun`, `todaySent`, `queueCounts`, `authRequired`. |
-| `POST /api/automation/run` | Inserts `automation_commands` `{command: "run" \| "pause" \| "resume", source: "dashboard"}`. Pause/resume also set `automation_settings.paused` immediately. |
+| `GET /api/automation/status` | Settings, `workerOnline` (heartbeat < 2 min), `lastRun` (the latest run that actually ran: not `queued`/`skipped`/`expired`/`neverStarted`, so an abandoned duplicate never hides the real run's status and errors), `todaySent`, `queueCounts`, `authRequired`. |
+| `POST /api/automation/run` | `run` while a run is active: nothing is queued (`alreadyRunning: true`, "A run is already in progress"). `run` with the worker online: inserts `automation_commands` `{command: "run", source: "dashboard"}`. `run` with the worker offline: starts a one-off run on this PC (creates the run document, spawns `automation_worker.py --once --user-id <id> --run-id <run id>` detached, log `logs/automation_run_<id>.log`; no command is left behind and unconsumed `run` commands are closed) unless a scrape/run holds the machine (409). `pause`/`resume` insert a command and set `automation_settings.paused` immediately; `pause` also sets `cancelRequested` on active runs. |
+| `POST /api/automation/worker` | Starts the long-running worker detached, without a console window (same as `scripts\start_automation_worker.bat`). 409 while the heartbeat is fresh or `.automation_worker.lock` is held by a live process. The page shows "Start worker" while the worker is offline. |
 | `GET /api/automation/queue?status=&page=&limit=` | Newest first; without `status`, `sent` and `skipped` are excluded. |
 | `PATCH /api/automation/queue/:id` | `{action: "send" \| "skip" \| "set_email" \| "edit_draft", email?, subject?, body?}`. `send` only sets `approved` (from `pending_approval`, or from `pending_email` when `email` is given). `set_email` sets `contactEmail`, `emailVerified: false`, `pending_approval`. |
 

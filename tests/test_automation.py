@@ -474,7 +474,7 @@ def test_command_expiry():
         dead = db["automation_runs"].insert_one({"userId": USER, "status": "running", "pid": 0}).inserted_id
         mine = db["automation_runs"].insert_one({"userId": USER, "status": "running", "pid": os.getpid()}).inserted_id
         worker.fail_stale_runs()
-        assert db["automation_runs"].find_one({"_id": dead})["status"] == "error"
+        assert db["automation_runs"].find_one({"_id": dead})["status"] == "abandoned"
         assert db["automation_runs"].find_one({"_id": mine})["status"] == "running"
     finally:
         if saved_ttl is None:
@@ -691,6 +691,148 @@ def test_telegram_status_and_summary_show_run():
     assert len(lines) == 2 + 10 and lines[-1].startswith("... and 6 more") and "Zeta" not in text
     bot.run_summary(USER, "ok", {"scraped": 1})  # items are optional
     assert http.sent_texts()[-1].count("\n") == 1
+
+
+def test_stale_runs_are_abandoned_with_a_reason():
+    db = fresh_db()
+    runs = db["automation_runs"]
+    old = datetime.utcnow() - timedelta(minutes=30)
+    other = ObjectId()
+    dead = runs.insert_one({"userId": USER, "status": "running", "pid": 0, "updatedAt": old}).inserted_id
+    alive = runs.insert_one({"userId": USER, "status": "running", "pid": os.getpid()}).inserted_id
+    orphan = runs.insert_one({"userId": USER, "status": "queued", "createdAt": old, "updatedAt": old}).inserted_id
+    fresh = runs.insert_one({"userId": USER, "status": "queued", "createdAt": datetime.utcnow()}).inserted_id
+    waiting = runs.insert_one({"userId": USER, "status": "queued", "createdAt": old, "updatedAt": old}).inserted_id
+    db["automation_commands"].insert_one({"userId": USER, "command": "run", "createdAt": datetime.utcnow(),
+                                          "consumedAt": None, "runId": waiting})
+    theirs = runs.insert_one({"userId": other, "status": "running", "pid": 0}).inserted_id
+    assert runner.fail_stale_runs(db, user_id=USER) == 2
+    get = lambda i: runs.find_one({"_id": i})  # noqa: E731
+    assert get(dead)["status"] == "abandoned" and "gone" in get(dead)["phaseDetail"]
+    assert get(dead)["phase"] == "done" and get(dead).get("neverStarted") is None
+    assert get(orphan)["status"] == "abandoned" and get(orphan)["neverStarted"] is True
+    assert "never started" in get(orphan)["phaseDetail"]
+    assert [get(i)["status"] for i in (alive, fresh, waiting, theirs)] == ["running", "queued", "queued", "running"]
+    assert runner.fail_stale_runs(db) == 1 and get(theirs)["status"] == "abandoned"  # no user filter: every user
+
+
+def test_run_now_while_a_run_is_active_does_not_queue_another():
+    import automation_worker
+    db = fresh_db()
+    worker = automation_worker.Worker(dry_run=False)
+    # a run in this worker
+    worker.active_user = USER
+    cmd = db["automation_commands"].insert_one({"userId": USER, "command": "run", "source": "dashboard",
+                                                "createdAt": datetime.utcnow(), "consumedAt": None}).inserted_id
+    worker.poll_commands()
+    done = db["automation_commands"].find_one({"_id": cmd})
+    assert done["result"] == "run already in progress", done
+    assert worker.pending_runs == []
+    assert db["automation_runs"].find_one({"_id": done["runId"]})["status"] == "skipped"
+    # a live one-off run in another process (a run document that keeps reporting progress)
+    worker.active_user = None
+    db["automation_runs"].insert_one({"userId": USER, "status": "running", "updatedAt": datetime.utcnow(),
+                                      "startedAt": datetime.utcnow(), "pid": os.getpid()})
+    mcp_run = runner.create_run_doc(USER, db, trigger="manual", source="mcp")
+    cmd = db["automation_commands"].insert_one({"userId": USER, "command": "run", "source": "mcp", "runId": mcp_run,
+                                                "createdAt": datetime.utcnow(), "consumedAt": None}).inserted_id
+    worker.poll_commands()
+    assert db["automation_commands"].find_one({"_id": cmd})["result"] == "run already in progress"
+    assert db["automation_runs"].find_one({"_id": mcp_run})["status"] == "skipped"
+    assert worker.pending_runs == []
+
+
+def test_pause_cancels_the_run_after_its_step():
+    import automation_worker
+    db = fresh_db()
+    st.save_settings(USER, {"enabled": True, "activeHours": {"start": "00:00", "end": "00:00"}}, db)
+    called = []
+
+    def scraper(user_id, sources, max_jobs):
+        later = datetime.utcnow() + timedelta(seconds=5)
+        for ref, company in (("https://jobs/c1", "Alpha"), ("https://jobs/c2", "Beta")):
+            db["jobs"].insert_one({"userId": USER, "ReferenceURL": ref, "Title": "Dev", "Company": company,
+                                   "Score": 60, "Status": "Filtered", "created_at": later})
+        return 0, SCRAPE_OUTPUT
+
+    def jd_runner(job):
+        called.append(job["ReferenceURL"])
+        # the user pauses while the first job is processed (the worker consumes the pause command)
+        db["automation_commands"].insert_one({"userId": USER, "command": "pause", "source": "dashboard",
+                                              "createdAt": datetime.utcnow(), "consumedAt": None})
+        automation_worker.Worker().poll_commands()
+        return {}
+
+    run_id = runner.create_run_doc(USER, db, trigger="manual", source="dashboard")
+    with _RunEnv():
+        result = runner.run_for_user(USER, trigger="manual", db=db, dry_run=False, scraper=scraper,
+                                     jd_runner=jd_runner, run_id=run_id)
+    run = db["automation_runs"].find_one({"_id": run_id})
+    assert result["status"] == "cancelled" and run["status"] == "cancelled", run
+    assert "paused by user" in run["phaseDetail"] and run["phase"] == "done"
+    assert len(called) == 1 and len(run["items"]) == 1  # the current step finished, the next job never started
+    assert st.load_settings(USER, db)["paused"] is True
+    assert st.load_settings(USER, db)["lastRunStatus"] == "cancelled"
+    # pausing while the scrape runs: no job is processed
+    run2 = runner.create_run_doc(USER, db, trigger="manual", source="dashboard")
+
+    def scraper2(user_id, sources, max_jobs):
+        runner.request_cancel(USER, db)
+        return 0, SCRAPE_OUTPUT
+
+    called.clear()
+    with _RunEnv():
+        assert runner.run_for_user(USER, trigger="manual", db=db, dry_run=False, scraper=scraper2,
+                                   jd_runner=jd_runner, run_id=run2)["status"] == "cancelled"
+    assert called == []
+
+
+class _ScraperEnv:
+    """Points run_scraper at a throwaway scraper_pipeline.py and temp logs."""
+
+    def __init__(self, script):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        with open(os.path.join(self.tmp.name, "scraper_pipeline.py"), "w", encoding="utf-8") as f:
+            f.write(script)
+
+    def __enter__(self):
+        self.saved = (runner.ROOT_DIR, runner.SCRAPE_LOG, runner.SCRAPE_LIVE_LOG, runner.python_cmd,
+                      runner.CANCEL_POLL_SECONDS)
+        runner.ROOT_DIR = self.tmp.name
+        runner.SCRAPE_LOG = os.path.join(self.tmp.name, "scrape.log")
+        runner.SCRAPE_LIVE_LOG = os.path.join(self.tmp.name, "live.log")
+        runner.python_cmd = lambda: sys.executable
+        runner.CANCEL_POLL_SECONDS = 0.2
+        return self
+
+    def __exit__(self, *exc):
+        (runner.ROOT_DIR, runner.SCRAPE_LOG, runner.SCRAPE_LIVE_LOG, runner.python_cmd,
+         runner.CANCEL_POLL_SECONDS) = self.saved
+        self.tmp.cleanup()
+
+
+def test_scraper_is_launched_unattended():
+    os.environ.pop("JOBHUNT_UNATTENDED", None)
+    with _ScraperEnv("import os\nprint('UNATTENDED=' + str(os.environ.get('JOBHUNT_UNATTENDED')))\n"):
+        code, output = runner.run_scraper(USER, ["naukri"], 5)
+    assert code == 0 and "UNATTENDED=1" in output, output
+    assert "JOBHUNT_UNATTENDED" not in os.environ  # only the subprocess gets it
+
+
+def test_pause_kills_the_running_scraper():
+    import threading
+    import time
+    script = "import time\nprint('scraping', flush=True)\ntime.sleep(120)\nprint('NOT REACHED')\n"
+    flag = {"on": False}
+    with _ScraperEnv(script):
+        started = time.monotonic()
+        timer = threading.Timer(1.0, lambda: flag.update(on=True))
+        timer.start()
+        code, output = runner.run_scraper(USER, ["naukri"], 5, cancel=lambda: flag["on"])
+        timer.join()
+    assert time.monotonic() - started < 30, "scraper was not killed"
+    assert code != 0 and "stopped: paused by user" in output and "NOT REACHED" not in output, (code, output)
 
 
 def _run_all():

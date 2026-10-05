@@ -30,7 +30,7 @@ export interface AutomationSettings {
   paused: boolean;
   lastRunAt: string | null;
   nextRunAt: string | null;
-  lastRunStatus: 'ok' | 'error' | 'auth_required' | 'skipped' | null;
+  lastRunStatus: 'ok' | 'error' | 'auth_required' | 'skipped' | 'cancelled' | 'abandoned' | 'failed' | null;
   lastRunSummary: AutomationRunSummary | null;
   updatedAt: string | null;
 }
@@ -164,11 +164,25 @@ export const automationApi = baseApi.injectEndpoints({
     }),
 
     sendAutomationCommand: builder.mutation<
-      { success: boolean; queued: boolean; message: string },
+      {
+        success: boolean;
+        queued: boolean;
+        message: string;
+        /** run: a run was already going, nothing was queued */
+        alreadyRunning?: boolean;
+        /** run while the worker was offline: a one-off run was started on this PC */
+        started?: boolean;
+        runId?: string;
+      },
       AutomationCommand | void
     >({
       query: (command) => ({ url: '/automation/run', method: 'POST', body: { command: command || 'run' } }),
       invalidatesTags: ['AutomationStatus', 'AutomationSettings'],
+    }),
+
+    startAutomationWorker: builder.mutation<{ success: boolean; pid: number; message: string }, void>({
+      query: () => ({ url: '/automation/worker', method: 'POST' }),
+      invalidatesTags: ['AutomationStatus'],
     }),
 
     getAutomationQueue: builder.query<
@@ -201,6 +215,7 @@ export const {
   useGetAutomationSettingsQuery,
   useUpdateAutomationSettingsMutation,
   useSendAutomationCommandMutation,
+  useStartAutomationWorkerMutation,
   useGetAutomationQueueQuery,
   useUpdateAutomationQueueItemMutation,
 } = automationApi;
