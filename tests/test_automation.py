@@ -17,7 +17,7 @@ from bson import ObjectId  # noqa: E402
 
 import mongo_client  # noqa: E402
 from automation import db as adb  # noqa: E402
-from automation import outreach, runner  # noqa: E402
+from automation import contacts, outreach, runner  # noqa: E402
 from automation import queue as q  # noqa: E402
 from automation import settings as st  # noqa: E402
 from automation.telegram_bot import TelegramBot  # noqa: E402
@@ -28,7 +28,30 @@ USER = ObjectId()
 CHAT = "12345"
 
 
+FINDER_CALLS = []
+FINDER_TABLE = {}
+
+
+def finder_result(email=None, label=None, name=None, title="Talent Acquisition", reason="stub", task=None, state="none"):
+    return {"found": bool(email), "pass": "database" if email else None,
+            "contact": {"name": name or "", "title": title, "email": email or "", "phone": "", "linkedinUrl": "",
+                        "contactId": None},
+            "emailLabel": label, "reason": reason, "evidence": ["stub"], "company": {}, "timingsMs": {},
+            "background": {"state": state, "taskId": task, "what": []}}
+
+
+def fake_finder(job, user_id, persist, background):
+    FINDER_CALLS.append({"company": job.get("Company"), "persist": persist, "background": background,
+                         "user_id": user_id})
+    return FINDER_TABLE.get(job.get("Company")) or finder_result()
+
+
 def fresh_db():
+    FINDER_CALLS.clear()
+    FINDER_TABLE.clear()
+    FINDER_TABLE.update({"Alpha": finder_result("hr@alpha.io", "verified", "Asha"),
+                         "Beta": finder_result("hr@beta.io", "verified")})
+    contacts._find_recruiter = fake_finder
     db = FakeDB()
     db["users"].insert_one({"_id": USER, "name": "Test User", "email": "me@example.org",
                             "emailConfig": {"host": "smtp.test", "port": "587", "email": "me@test.dev",
@@ -504,7 +527,8 @@ def test_run_writes_progress_and_items():
     assert [i["company"] for i in run["items"]] == ["Gamma", "Alpha", "Beta", "Delta"]  # best score first
     for i in run["items"]:
         assert set(i) == {"jobRef", "title", "company", "score", "outcome", "reason", "contactEmail",
-                          "emailVerified", "queueId"}, i
+                          "emailVerified", "queueId", "emailLabel", "contactReason", "finderPass",
+                          "finderTaskId"}, i
     alpha = by_company["Alpha"]
     assert alpha["outcome"] == "auto_sent" and alpha["contactEmail"] == "hr@alpha.io" and alpha["emailVerified"]
     assert q.get_item(alpha["queueId"], db)["status"] == "sent" and len(sent) == 1
@@ -535,6 +559,7 @@ def test_dry_run_writes_only_the_run_doc():
     for ref, company, score in (("https://jobs/d1", "Alpha", 93), ("https://jobs/d2", "Beta", 88)):
         db["jobs"].insert_one({"userId": USER, "ReferenceURL": ref, "Title": "Dev", "Company": company, "Score": score,
                                "Status": "Filtered", "created_at": datetime.utcnow()})
+    FINDER_TABLE.pop("Beta")
     before = _snapshot(db)
 
     def forbidden(*a, **k):
@@ -545,6 +570,7 @@ def test_dry_run_writes_only_the_run_doc():
         result = runner.run_for_user(USER, trigger="manual", db=db, dry_run=True, scraper=forbidden,
                                      jd_runner=forbidden)
     assert _snapshot(db) == before and sent == []
+    assert FINDER_CALLS and all(c["persist"] is False for c in FINDER_CALLS), FINDER_CALLS  # dry run: read-only
     run = db["automation_runs"].find_one({"_id": ObjectId(result["runId"])})
     assert run["dryRun"] is True and run["status"] == "ok" and run["phase"] == "done"
     outcomes = {i["company"]: i for i in run["items"]}

@@ -223,7 +223,8 @@ def process_job_item(job, user_id, settings, db=None, dry_run=False, notifier=No
     title, company = job.get("Title") or "", job.get("Company") or ""
 
     parse_data = {} if dry_run else (jd_runner(job) or {})
-    contact = contacts.find_contact(company, parse_data, job, db, verifier=None if dry_run else verifier)
+    contact = contacts.find_contact(company, parse_data, job, db, verifier=None if dry_run else verifier,
+                                    user_id=st.to_oid(user_id), dry_run=dry_run, background="thread")
     user_doc = outreach.get_user(user_id, db)
     primary = outreach.is_primary_user(user_id, db)
     draft = outreach.build_draft(user_doc, outreach.load_user_email_config(user_doc, primary), title, company,
@@ -239,6 +240,9 @@ def process_job_item(job, user_id, settings, db=None, dry_run=False, notifier=No
         "contactEmail": (contact or {}).get("email"), "contactName": (contact or {}).get("name"),
         "emailVerified": bool((contact or {}).get("verified")),
         "contactSource": (contact or {}).get("source"),
+        "emailLabel": (contact or {}).get("emailLabel"), "contactReason": (contact or {}).get("reason"),
+        "contactTitle": (contact or {}).get("title"),
+        "finderPass": (contact or {}).get("pass"), "finderTaskId": (contact or {}).get("taskId"),
         "draft": {"subject": draft["subject"], "body": draft["body"]},
         "resumeUrl": outreach.resume_url(user_doc),
     }
@@ -249,6 +253,8 @@ def process_job_item(job, user_id, settings, db=None, dry_run=False, notifier=No
     if auto:
         min_score = float(((settings or {}).get("autoSend") or {}).get("minScore", 85))
         item["reason"] = f"auto-sent: score {score:g} >= {min_score:g}, verified email"
+    elif not item["contactEmail"] and (contact or {}).get("taskState") in ("queued", "running"):
+        item["reason"] = "Searching for a recruiter…"
     else:
         item["reason"] = reason
 
@@ -258,6 +264,10 @@ def process_job_item(job, user_id, settings, db=None, dry_run=False, notifier=No
                 "reason": item["reason"] if why is None else why,
                 "contactEmail": saved.get("contactEmail", item["contactEmail"]),
                 "emailVerified": bool(saved.get("emailVerified", item["emailVerified"])),
+                "emailLabel": saved.get("emailLabel", item["emailLabel"]),
+                "contactReason": saved.get("contactReason", item["contactReason"]),
+                "finderPass": saved.get("finderPass", item["finderPass"]),
+                "finderTaskId": saved.get("finderTaskId", item["finderTaskId"]),
                 "queueId": str(saved["_id"]) if saved.get("_id") is not None else None}
 
     if dry_run:
@@ -439,7 +449,8 @@ def run_for_user(user_id, trigger="schedule", db=None, dry_run=None, notifier=No
                         score = 0.0
                     entry = {"jobRef": job.get("ReferenceURL"), "title": title, "company": company, "score": score,
                              "outcome": "error", "reason": str(e)[:300], "contactEmail": None,
-                             "emailVerified": False, "queueId": None}
+                             "emailVerified": False, "queueId": None, "emailLabel": None,
+                             "contactReason": None, "finderPass": None, "finderTaskId": None}
                 outcome = entry["outcome"]
                 if outcome in AUTO_OUTCOMES:
                     summary["autoSent"] += 1
@@ -468,3 +479,71 @@ def run_for_user(user_id, trigger="schedule", db=None, dry_run=None, notifier=No
     finally:
         lock.release()
         _run_mutex.release()
+
+
+def resolve_finder_tasks(db=None, notifier_for=None, only_user=None, get_task=None, limit=20):
+    """Worker step: for open queue items waiting on an hr_finder background task (finderTaskId set), read the
+    task. When it is done with an email: fill in email/name/label, move pending_email -> pending_approval and
+    send the card again, or auto-send when the label is verified and every auto-send rule passes. An item
+    whose email the user changed meanwhile is left alone. Returns the number of items updated."""
+    db = db if db is not None else get_db()
+    if get_task is None:
+        from hr_finder import get_task
+    flt = {"finderTaskId": {"$nin": [None, ""]}, "finderTaskDone": {"$ne": True},
+           "status": {"$in": ["pending_email", "pending_approval"]}}
+    if only_user is not None:
+        flt["userId"] = only_user
+    updated = 0
+    for item in list(db[st.QUEUE].find(flt).limit(limit)):
+        task = get_task(item["finderTaskId"]) or {}
+        state = task.get("state")
+        if state in ("queued", "running"):
+            continue
+        notifier = notifier_for(item["userId"]) if notifier_for else None
+        cur = (item.get("contactEmail") or "").lower()
+        mapped = contacts.map_finder_result(task.get("result")) if state == "done" else {}
+        new = mapped.get("email")
+        fields = {"finderTaskDone": True}
+        if not new or (cur and cur != new):
+            if not cur:
+                fields["reason"] = "No recruiter email found"
+            db[st.QUEUE].update_one({"_id": item["_id"]}, {"$set": dict(fields, updatedAt=datetime.utcnow())})
+            updated += 1
+            if not cur and notifier:
+                notifier.new_item(q.get_item(item["_id"], db))
+            continue
+        fields.update(contactEmail=new, emailVerified=mapped["verified"], emailLabel=mapped["emailLabel"],
+                      contactReason=mapped["reason"], finderPass=mapped["pass"] or item.get("finderPass"))
+        if mapped.get("name") and not item.get("contactName"):
+            fields["contactName"] = mapped["name"]
+            fields["contactTitle"] = mapped.get("title")
+        merged = dict(item, **fields)
+        auto, why = st.auto_send_decision(
+            merged, st.load_settings(item["userId"], db),
+            sent_today=st.sent_today_count(item["userId"], db),
+            recently_contacted=st.company_recently_contacted(item["userId"], item.get("company"), db,
+                                                             exclude_item_id=item["_id"]))
+        send = bool(auto and mapped["verified"])
+        if not auto:
+            fields["reason"] = why
+        elif not send:
+            fields["reason"] = f"Recruiter email is '{mapped['emailLabel']}' (not verified)"
+        elif not cur or item.get("reason", "").startswith("Searching"):
+            fields["reason"] = f"auto-sent: score {float(item.get('score') or 0):g}, verified email"
+        saved = q.set_status(item["_id"], "pending_approval", db, **fields)
+        updated += 1
+        if not saved:
+            continue
+        if send:
+            ok, message = outreach.send_queue_item(saved, db, auto=True)
+            saved = q.get_item(saved["_id"], db) or saved
+            if ok:
+                if notifier:
+                    notifier.auto_sent(saved)
+                continue
+            if saved.get("status") != "failed":
+                q.set_status(saved["_id"], "pending_approval", db, reason=message)
+                saved = q.get_item(saved["_id"], db) or saved
+        if notifier and (not cur or item.get("emailLabel") != mapped["emailLabel"]):
+            notifier.new_item(saved)
+    return updated

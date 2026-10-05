@@ -31,6 +31,10 @@ HELP_TEXT = (
 )
 
 
+LABEL_WORDS = {"verified": "Verified", "likely": "Likely", "untested": "Not checked yet",
+               "unverifiable": "Can't be verified", "invalid": "Invalid"}
+
+
 def esc(value):
     return html.escape(str(value if value is not None else ""), quote=False)
 
@@ -123,12 +127,22 @@ class TelegramBot:
                  + (f" - {esc(item.get('location'))}" if item.get("location") else ""),
                  f"Score: <b>{esc(round(float(item.get('score') or 0)))}</b>"]
         if item.get("contactEmail"):
-            flag = "verified" if item.get("emailVerified") else "not verified"
-            name = f"{esc(item.get('contactName'))} " if item.get("contactName") else ""
-            lines.append(f"To: {name}&lt;{esc(item['contactEmail'])}&gt; ({flag})")
+            name = esc(item.get("contactName")) if item.get("contactName") else ""
+            if name and item.get("contactTitle"):
+                name += f", {esc(item['contactTitle'])}"
+            if name:
+                lines.append(f"Recruiter: {name}")
+            label = item.get("emailLabel") or ("verified" if item.get("emailVerified") else None)
+            lines.append(f"Email: &lt;{esc(item['contactEmail'])}&gt; ({LABEL_WORDS.get(label, 'Not checked yet')})")
+        elif item.get("status") == "pending_email" and item.get("finderTaskId") and not item.get("finderTaskDone"):
+            lines.append("Searching for a recruiter… I will update this card when the search finishes. "
+                         "You can also reply to this message with an email.")
         else:
             lines.append("No recruiter email found. Reply to this message with one.")
-        if item.get("reason"):
+        why = item.get("contactReason") or item.get("reason")
+        if why:
+            lines.append(f"<i>{esc(why)}</i>")
+        if item.get("contactReason") and item.get("reason") and item["reason"] != item["contactReason"]:
             lines.append(f"<i>{esc(item['reason'])}</i>")
         draft = item.get("draft") or {}
         if draft.get("subject"):
@@ -284,7 +298,7 @@ class TelegramBot:
         if item.get("status") in ("sent", "skipped", "sending"):
             self.send(f"This job is already {esc(item['status'])}.")
             return
-        updated = q.set_status(item["_id"], "pending_approval", self.db, contactEmail=email, emailVerified=False,
+        updated = q.set_status(item["_id"], "pending_approval", self.db, contactEmail=email, emailVerified=False, emailLabel="untested", contactReason=None, finderTaskDone=True,
                                reason="Email supplied on Telegram (not verified)")
         if updated:
             self.clear_buttons(item.get("telegramMessageId"))

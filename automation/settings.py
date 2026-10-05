@@ -237,7 +237,8 @@ def auto_send_decision(item, settings, now_local=None, sent_today=0, recently_co
     if score < min_score:
         return False, f"Score {score:g} is below the auto-send threshold {min_score:g}"
     if auto.get("requireVerified", True) and not item.get("emailVerified"):
-        return False, "Recruiter email is not verified"
+        label = item.get("emailLabel")
+        return False, (f"Recruiter email is '{label}' (not verified)" if label else "Recruiter email is not verified")
     if not in_active_hours(settings, now_local):
         return False, "Outside active hours"
     cap = int((settings or {}).get("dailyEmailCap", DEFAULTS["dailyEmailCap"]))

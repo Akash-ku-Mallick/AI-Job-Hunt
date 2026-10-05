@@ -41,6 +41,7 @@ COMMANDS_EVERY = 10
 APPROVED_EVERY = 15
 SCHEDULE_EVERY = 30
 USERS_EVERY = 60
+FINDER_EVERY = 20
 STALE_SENDING = timedelta(minutes=10)
 
 log = logging.getLogger("automation")
@@ -209,6 +210,12 @@ class Worker:
             else:
                 log.info("Approved item %s not sent: %s", item["_id"], message)
 
+    def resolve_finder_tasks(self):
+        """Queue items waiting on an hr_finder background search/verification: pick up finished tasks."""
+        if self.dry_run:
+            return
+        runner.resolve_finder_tasks(self.db, notifier_for=self.bot, only_user=self.only_user)
+
     def run_due(self, user_id):
         s = st.load_settings(user_id, self.db)
         if not s.get("enabled") or s.get("paused") or not st.in_active_hours(s):
@@ -281,7 +288,7 @@ class Worker:
         self._safe(self.reset_stale_sending)
         self._safe(self.expire_commands)
         self._safe(self.fail_stale_runs)
-        last = {"hb": 0, "cmd": 0, "appr": 0, "sched": 0, "users": 0}
+        last = {"hb": 0, "cmd": 0, "appr": 0, "sched": 0, "users": 0, "finder": 0}
         while not self.stop.is_set():
             now = time.monotonic()
             if now - last["users"] >= USERS_EVERY:
@@ -296,6 +303,9 @@ class Worker:
             if now - last["appr"] >= APPROVED_EVERY:
                 last["appr"] = now
                 self._safe(self.send_approved)
+            if now - last["finder"] >= FINDER_EVERY:
+                last["finder"] = now
+                self._safe(self.resolve_finder_tasks)
             if now - last["sched"] >= SCHEDULE_EVERY:
                 last["sched"] = now
                 self._safe(self.schedule_runs)

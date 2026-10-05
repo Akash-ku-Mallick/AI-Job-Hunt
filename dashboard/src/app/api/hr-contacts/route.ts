@@ -3,6 +3,15 @@ import { ObjectId } from 'mongodb';
 import { getDb } from '@/app/lib/db';
 import { getAuthUser, requireAuth } from '@/app/lib/auth';
 
+
+// Honest email label: hr_finder's own label when stored, else derived from the recorded verification result.
+function deriveEmailLabel(status?: string, isCatchAll?: boolean): string {
+  if (status === 'deliverable' && !isCatchAll) return 'verified';
+  if (status === 'catch_all' || isCatchAll) return 'unverifiable';
+  if (status === 'undeliverable') return 'invalid';
+  return 'untested';
+}
+
 let globalHrStatsCache: { totalProspects: number; enrichedCompanies: number; timestamp: number } | null = null;
 
 
@@ -112,8 +121,9 @@ export async function GET(request: Request) {
             email: c.proEmail,
             type: 'work',
             source: c.emailSource || (c.verificationStatus === 'deliverable' ? 'SMTP_VERIFIED' : 'SYSTEM_PREDICTED'),
-            validationStatus: c.validationStatus || 'deliverable',
-            emailConfidence: c.emailConfidence !== undefined ? c.emailConfidence : 75,
+            validationStatus: c.validationStatus || c.verificationStatus || undefined,
+            emailConfidence: c.emailConfidence !== undefined ? c.emailConfidence : undefined,
+            emailLabel: c.emailLabel || undefined,
             isCatchAll: !!c.isCatchAll,
             isPrimary: true,
             validVotes: c.feedbackMetrics?.validVotes || 0,
@@ -126,8 +136,9 @@ export async function GET(request: Request) {
             email: c.linkedinEmail,
             type: 'linkedin',
             source: 'SYSTEM_PREDICTED',
-            validationStatus: 'deliverable',
-            emailConfidence: 70,
+            validationStatus: undefined,
+            emailConfidence: undefined,
+            emailLabel: 'untested',
             isPrimary: !c.proEmail,
             validVotes: 0,
             bounceReports: 0
@@ -139,6 +150,11 @@ export async function GET(request: Request) {
       const emailSent = inter?.emailSent ? "Yes" : (inter ? "No" : (c.emailSent || "No"));
       const lastEmailSentDate = inter?.lastEmailSentDate || (inter ? "" : (c.lastEmailSentDate || ""));
       const myEmailFeedback = inter?.myEmailFeedback || {};
+
+      emails = emails.map((e: any) => ({
+        ...e,
+        emailLabel: e.emailLabel || deriveEmailLabel(e.validationStatus, e.isCatchAll),
+      }));
 
       return {
         ...c,

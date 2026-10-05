@@ -363,7 +363,8 @@ export default function HRPipelinePage() {
     status?: string,
     confidence?: number,
     isCatchAll?: boolean,
-    bounceReports?: number
+    bounceReports?: number,
+    emailLabel?: string
   ) {
     if (status === 'admin_approved') {
       return {
@@ -397,12 +398,36 @@ export default function HRPipelinePage() {
     }
     if (status === 'deliverable') {
       return {
-        label: `SMTP Verified (${confidence || 90}%)`,
+        label: `SMTP Verified${confidence ? ` (${confidence}%)` : ''}`,
         classes: 'bg-emerald-950/80 text-emerald-300 border-emerald-800'
       };
     }
+    if (emailLabel === 'verified') {
+      return {
+        label: 'Verified',
+        classes: 'bg-emerald-950/80 text-emerald-300 border-emerald-800'
+      };
+    }
+    if (emailLabel === 'likely') {
+      return {
+        label: 'Likely (not verified)',
+        classes: 'bg-sky-950/80 text-sky-300 border-sky-800'
+      };
+    }
+    if (emailLabel === 'unverifiable') {
+      return {
+        label: "Can't be verified",
+        classes: 'bg-amber-950/80 text-amber-300 border-amber-800'
+      };
+    }
+    if (emailLabel === 'invalid') {
+      return {
+        label: 'Invalid',
+        classes: 'bg-red-950/80 text-red-300 border-red-800'
+      };
+    }
     return {
-      label: `Predicted (${confidence || 75}%)`,
+      label: emailLabel === 'untested' ? 'Not checked yet' : `Predicted${confidence ? ` (${confidence}%)` : ''}`,
       classes: 'bg-slate-800 text-slate-300 border-slate-700'
     };
   }
@@ -826,7 +851,7 @@ Email: akashkumarmallick.webdev@gmail.com`;
                       {c.emails && c.emails.length > 0 ? (
                         <div className="flex flex-col gap-1.5">
                           {c.emails.map((em: any, emIdx: number) => {
-                            const badge = getEmailBadgeConfig(em.validationStatus, em.emailConfidence, em.isCatchAll, em.bounceReports);
+                            const badge = getEmailBadgeConfig(em.validationStatus, em.emailConfidence, em.isCatchAll, em.bounceReports, em.emailLabel);
                             const feedbackKey = (em.email || '').toLowerCase().replace(/\./g, '_');
                             const myVote = c.myEmailFeedback?.[feedbackKey];
 
@@ -1107,7 +1132,7 @@ Email: akashkumarmallick.webdev@gmail.com`;
                           {hr.emails && hr.emails.length > 0 ? (
                             <div className="mt-2 space-y-1.5">
                               {hr.emails.map((em: any, emIdx: number) => {
-                                const badge = getEmailBadgeConfig(em.validationStatus, em.emailConfidence, em.isCatchAll, em.bounceReports);
+                                const badge = getEmailBadgeConfig(em.validationStatus, em.emailConfidence, em.isCatchAll, em.bounceReports, em.emailLabel);
                                 const feedbackKey = (em.email || '').toLowerCase().replace(/\./g, '_');
                                 const myVote = hr.myEmailFeedback?.[feedbackKey];
 
@@ -1286,7 +1311,7 @@ Email: akashkumarmallick.webdev@gmail.com`;
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-1.5">
                     {modalContact.emails.map((em: any, emIdx: number) => {
                       const isSelected = modalRecipientEmail.trim().toLowerCase() === (em.email || '').toLowerCase();
-                      const badge = getEmailBadgeConfig(em.validationStatus, em.emailConfidence, em.isCatchAll, em.bounceReports);
+                      const badge = getEmailBadgeConfig(em.validationStatus, em.emailConfidence, em.isCatchAll, em.bounceReports, em.emailLabel);
                       return (
                         <button
                           key={emIdx}

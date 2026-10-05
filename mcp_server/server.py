@@ -4,7 +4,7 @@ This MCP server exposes the complete AI Job Hunt automation capabilities to
 Antigravity v2, Claude Code / Desktop, Cursor, and Codex:
 1. analyze_job: Scrape URL / parse text, evaluate CV match, generate outreach drafts, sync DB
 2. list_jobs: Query saved jobs with filters (status, score, company)
-3. find_hr_contacts: Match recruiters and generate email permutations
+3. find_recruiter / find_hr_contacts / recruiter_search_status: one target recruiter + labelled email (hr_finder)
 4. verify_email: Validate email via DNS MX, SMTP handshake, and catch-all detection
 5. generate_application_docs: Create tailored resume and cover letter PDFs/DOCX
 6. log_outreach: Record outreach already sent elsewhere, update job status, protect against duplicates
@@ -225,66 +225,82 @@ def list_jobs(min_score: int = 0, status: str = "", company_query: str = "", lim
     }, indent=2, ensure_ascii=False)
 
 
-# Contact fields returned by find_hr_contacts (the raw CRM records carry dozens of fields)
-HR_CONTACT_FIELDS = [
-    "firstName", "lastName", "job_title", "company_name", "proEmail", "linkedinUrl",
-    "location", "emailSent", "emailReplied", "lastEmailSentDate",
-]
+def _finder_user(db):
+    return primary_user_id(db) if db is not None else None
 
 
 @server.tool()
-def find_hr_contacts(company_name: str, include_email_permutations: bool = True,
-                     include_phone: bool = False, limit: int = 25) -> str:
-    """Find recruiter and hiring contacts for a target company from the HR database.
+def find_recruiter(job_ref: str = "", company: str = "", title: str = "", text: str = "",
+                   wait_seconds: int = 0) -> str:
+    """Main entry point: find ONE target recruiter and ONE email for a job (hr_finder, docs/hr_finder.md).
+
+    Give job_ref (the job's ReferenceURL from list_jobs) or company (title and text, e.g. the job post, help
+    pick the right person and city). Returns the person (name, title), the email, an `emailLabel`, a one-line
+    `reason`, the `evidence` behind it and timings. Fast passes (job post / stored contacts / one AI call) answer
+    in well under a second; a slower web search or SMTP check may continue in the background
+    (`background.taskId`).
+
+    emailLabel: verified = the mail server accepted the address (not a catch-all) - the ONLY label the
+    automation auto-sends; likely = built from the domain's known email pattern, not checked; untested = found
+    (job post, CSV, manual) but not checked yet; unverifiable = catch-all domain or the server would not answer;
+    invalid = rejected by the mail server (never used). Anything other than verified needs a human to approve.
+
+    Args:
+        job_ref: ReferenceURL of a saved job.
+        company: Company name (used when there is no job_ref, or to override it).
+        title: Job title (optional).
+        text: Job post text (optional; an email or recruiter named in it is picked up).
+        wait_seconds: 0-45. Wait up to this long for a background task and return its result if it finishes.
+    """
+    from mcp_server import recruiter_tools as rt
+    db = get_db() if mongo_client else None
+    res = rt.find_recruiter(job_ref=job_ref, company=company, title=title, text=text, wait_seconds=wait_seconds,
+                            user_id=_finder_user(db))
+    return json.dumps(serialize_val(res), indent=2, ensure_ascii=False, default=str)
+
+
+@server.tool()
+def recruiter_search_status(task_id: str) -> str:
+    """State of a recruiter search started by find_recruiter / find_hr_contacts (background.taskId).
+    Returns {state: queued|running|done|failed|none, what, result (same shape as find_recruiter, when done),
+    error, updatedAt}."""
+    from mcp_server import recruiter_tools as rt
+    return json.dumps(serialize_val(rt.search_status(task_id)), indent=2, ensure_ascii=False, default=str)
+
+
+@server.tool()
+def apollo_status() -> str:
+    """Status of the Apollo.io source used by find_recruiter's background search: whether a key is set
+    (APPOLO_API_KEY / APOLLO_API_KEY; only its last 4 characters are shown), whether Apollo accepts it, plan /
+    credit / rate-limit figures when Apollo reports them, which endpoints work on this plan, today's usage
+    and the daily credit cap (APOLLO_DAILY_CREDIT_CAP). Makes one free request to Apollo."""
+    from mcp_server import recruiter_tools as rt
+    db = get_db() if mongo_client else None
+    return json.dumps(serialize_val(rt.apollo_status(db)), indent=2, ensure_ascii=False, default=str)
+
+
+@server.tool()
+def find_hr_contacts(company_name: str, include_email_permutations: bool = False,
+                     include_phone: bool = False, limit: int = 25, job_title: str = "",
+                     job_text: str = "", job_ref: str = "") -> str:
+    """Find the recruiter for a target company (routed through hr_finder, see find_recruiter) plus up to 5
+    other ranked contacts at that company (name, title, email label) for context.
 
     Args:
         company_name: Name of the company to find recruiters for.
-        include_email_permutations: If True, suggests likely email addresses for contacts without one.
-        include_phone: If True, also returns stored phone numbers.
-        limit: Maximum number of contacts to return (default: 25).
+        include_email_permutations: Deprecated and ignored: guessed addresses are no longer returned. The
+            finder builds an address only from the company's known pattern and labels it "likely".
+        include_phone: If True, keeps the stored phone number in the returned contact.
+        limit: Maximum number of other contacts (capped at 5).
+        job_title: Optional job title (helps choose the person).
+        job_text: Optional job post text.
+        job_ref: Optional ReferenceURL of a saved job.
     """
-    if not company_name:
-        return json.dumps({"success": False, "error": "company_name is required."})
-
-    norm_comp = normalize_company_name(company_name) if mongo_client else company_name.lower()
-    fields = HR_CONTACT_FIELDS + (["phoneNumbers"] if include_phone else [])
-    matched_hrs = []
-
+    from mcp_server import recruiter_tools as rt
     db = get_db() if mongo_client else None
-    if db is not None:
-        try:
-            projection = {f: 1 for f in fields}
-            projection["_id"] = 0
-            cursor = db["hr_contacts"].find({
-                "$or": [
-                    {"company_name": {"$regex": re.escape(company_name), "$options": "i"}},
-                    {"normalized_company": norm_comp},
-                    {"normalized_company": {"$regex": re.escape(norm_comp), "$options": "i"}}
-                ]
-            }, projection).limit(limit)
-            matched_hrs = list(cursor)
-        except Exception as e:
-            return json.dumps({"success": False, "error": f"MongoDB HR lookup error: {e}"})
-
-    # Suggest plausible email addresses for contacts that have no direct email
-    if include_email_permutations and hr_pipeline:
-        domain = guess_company_domain(company_name)
-        if domain:
-            for hr in matched_hrs:
-                fn = hr.get("firstName", "")
-                ln = hr.get("lastName", "")
-                if fn and not hr.get("proEmail"):
-                    hr["suggested_email_permutations"] = generate_email_permutations(fn, ln, domain)
-
-    clean_hrs = [{k: serialize_val(v) for k, v in hr.items() if k != "_id"} for hr in matched_hrs]
-
-    return json.dumps({
-        "success": True,
-        "company": company_name,
-        "normalized_company": norm_comp,
-        "count": len(clean_hrs),
-        "contacts": clean_hrs
-    }, indent=2, ensure_ascii=False)
+    out = rt.find_hr_contacts(company_name, job_title=job_title, job_text=job_text, job_ref=job_ref,
+                              include_phone=include_phone, limit=limit, user_id=_finder_user(db), db=db)
+    return json.dumps(serialize_val(out), indent=2, ensure_ascii=False, default=str)
 
 
 @server.tool()
@@ -302,7 +318,8 @@ def verify_email_contact(email: str) -> str:
         return json.dumps({
             "success": True,
             "email": email_clean,
-            "verification": {"status": "invalid_syntax", "deliverable": False}
+            "verification": {"status": "invalid_syntax", "deliverable": False},
+            "emailLabel": "invalid"
         }, indent=2)
 
     if not email_verifier:
@@ -338,7 +355,11 @@ def verify_email_contact(email: str) -> str:
         record_email_attempt(email_clean, status="verified" if verification["deliverable"] else "failed",
                              reason=verification.get("reason") or verification.get("smtp_message", ""))
 
-    return json.dumps({"success": True, "email": email_clean, "verification": verification}, indent=2)
+    from mcp_server import recruiter_tools as rt
+    return json.dumps({"success": True, "email": email_clean, "verification": verification,
+                       "emailLabel": rt.finder_label(verification),
+                       "note": "status is the SMTP result; emailLabel uses the find_recruiter vocabulary "
+                               "(verified|unverifiable|invalid|untested)."}, indent=2)
 
 
 @server.tool()

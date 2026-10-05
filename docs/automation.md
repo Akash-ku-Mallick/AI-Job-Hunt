@@ -46,7 +46,12 @@ The dashboard writes the settings; the worker writes `lastRun*` / `nextRunAt`.
 | `score` | number |
 | `status` | `pending_email`, `pending_approval`, `approved`, `sending`, `sent`, `skipped`, `failed` |
 | `contactEmail`, `contactName` | string / null |
-| `emailVerified` | bool |
+| `emailVerified` | bool (true only when `emailLabel == "verified"`) |
+| `emailLabel` | optional: `verified`, `likely`, `untested`, `unverifiable` (see docs/hr_finder.md) |
+| `contactReason` | optional: one line from hr_finder (why this person / email) |
+| `contactTitle` | optional: the recruiter's job title |
+| `finderPass` | optional: `job_post`, `database`, `ai` or `background` |
+| `finderTaskId` | optional: hr_finder background task still working on this item; `finderTaskDone: true` once the worker has read it |
 | `draft` | `{subject, body}` |
 | `resumeUrl` | string / null |
 | `reason` | string (why it was not auto-sent) |
@@ -103,7 +108,7 @@ One document per run, updated while the run goes (so a run can be followed live)
 | `createdAt`, `startedAt`, `updatedAt`, `finishedAt` | Date (`updatedAt` moves with every progress update) |
 | `log` | string[] (written when the run finishes) |
 
-`items[]`: `{jobRef, title, company, score, outcome, reason, contactEmail, emailVerified, queueId}` with `outcome`
+`items[]`: `{jobRef, title, company, score, outcome, reason, contactEmail, emailVerified, queueId, emailLabel, contactReason, finderPass, finderTaskId}` with `outcome`
 `"auto_sent"`, `"queued_pending_approval"`, `"queued_pending_email"`, `"would_auto_send"` / `"would_queue"` (dry run),
 `"skipped"` (already sent/skipped earlier) or `"error"`. `queueId` is the `automation_queue` id (null in a dry run).
 
@@ -181,10 +186,19 @@ filter by the signed-in user's `userId`.
   up to `maxJobsPerRun`). Each goes through `jd_parser.py` (180 s timeout), then contact lookup.
   After queuing, the job's `Status` becomes `Pending Outreach` or `Enriched (No Email)`, as the
   old auto-apply did; a sent job becomes `Auto-Applied` (auto-send) or `Outreach Sent` (approved).
-- **Contact choice**: an `hr_contacts` entry with `verificationStatus: "deliverable"`, then an email
-  printed in the JD itself (counted as verified), then other `hr_contacts` emails and the job's
-  `ContactEmail` (checked with the SMTP verifier; verified only when deliverable; known-undeliverable
-  addresses are never used).
+- **Contact choice**: `hr_finder.find_recruiter(job, user_id, background="thread")` (see docs/hr_finder.md),
+  `persist=False` on a dry run. An email the JD parser extracted is handed over as part of the job text.
+  `emailVerified` is true ONLY for label `verified` (the mail server accepted it); an address printed in the post
+  is `untested`, a pattern-built one is `likely`, a catch-all domain is `unverifiable`, `invalid` is never used.
+  Only `verified` is auto-sent; any other label is queued with a reason such as
+  "Recruiter email is 'likely' (not verified)". Telegram cards show name/title, the email with its label in
+  words (Verified / Likely / Not checked yet / Can't be verified) and the one-line reason.
+- **Background search**: when the finder has no email yet and starts a background task, the job is queued as
+  `pending_email` with reason "Searching for a recruiter…" and `finderTaskId`. Every ~20 s the worker reads
+  those tasks (`hr_finder.get_task`); when one finishes with an email it fills `contactEmail`, `contactName`,
+  `emailLabel`, moves the item to `pending_approval` and sends the updated card, or auto-sends when the label is
+  `verified` and all auto-send rules pass. Items whose email the user changed meanwhile are left alone; a
+  failed search leaves the item `pending_email` ("No recruiter email found").
 - **Draft**: the user's `emailConfig.template` (`{firstName}`, `{title}`, `{company}`,
   `{jobRoleSentence}`); without one, jd_parser's LLM draft for the primary user, else a plain default.
   The user's uploaded resume is attached as a PDF.
