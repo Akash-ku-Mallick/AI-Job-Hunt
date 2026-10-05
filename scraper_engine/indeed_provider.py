@@ -10,7 +10,7 @@ from datetime import datetime
 from bs4 import BeautifulSoup
 from .base import BaseScraperProvider
 from .dates import to_iso_date
-from .utils import run_cmd, collapse_repeated_phrase, wait_for_resume, pause_max_seconds, BROWSER_CMD_TIMEOUT
+from .utils import run_cmd, collapse_repeated_phrase, antibot_pause, is_unattended, pause_max_seconds, BROWSER_CMD_TIMEOUT
 
 DEFAULT_INDEED_GRAPHQL_KEY = "4478d7e8947a5d00ef519267aceb40da79a62388a57366b00e5a0c090533c6fd"
 DEFAULT_GRAPHQL_URL = "https://apis.indeed.com/graphql"
@@ -282,11 +282,14 @@ class IndeedProvider(BaseScraperProvider):
             print("[Indeed Provider] Later results page was blocked or empty; stopping pagination.")
             return None
 
+        if is_unattended():
+            antibot_pause("Indeed")  # logs "[Indeed] CAPTCHA/anti-bot page; skipped (unattended run)"
+            return None
         print("    -> [ACTION REQUIRED] Anti-bot/CAPTCHA detected on Indeed.")
         print("    -> To resolve manually, please open a new terminal and run:")
         print(f"    -> {browser_act_path} browser open")
         print("    -> Navigate to Indeed and solve the CAPTCHA, then click 'Resume Pipeline' on the dashboard.")
-        if not wait_for_resume(label="Indeed Provider", create=True):
+        if not antibot_pause("Indeed", label="Indeed Provider"):
             print(f"[Indeed Provider] CAPTCHA not resolved within {pause_max_seconds()}s; skipping Indeed for this run.")
             return None
 

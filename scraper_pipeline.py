@@ -12,7 +12,7 @@ from bson import ObjectId
 from dotenv import load_dotenv
 from pypdf import PdfReader
 from scraper_engine import registry, tier1_heuristic_prefilter, tier2_parallel_llm_filter
-from scraper_engine.base import ScraperAuthError, mark_auth_required, clear_auth_required
+from scraper_engine.base import ScraperAuthError, ScraperError, mark_auth_required, clear_auth_required
 from mongo_client import (upsert_scraped_job, update_job_status, record_sent_email, get_db,
                           get_user_search_config, get_primary_user_id, DEFAULT_SEARCH_CONFIG)
 from cloudinary_utils import cloudinary_signed_download_url
@@ -314,7 +314,11 @@ def main():
             # Logged out: skip this provider, keep running the others, and tell the dashboard/worker
             print(f"[AUTH_REQUIRED] {auth_err.provider}: {auth_err.message}", flush=True)
             mark_auth_required(auth_err.provider, auth_err.message, user_id=user_oid)
+        except ScraperError as scrape_err:
+            # The source could not be scraped at all (no browser session, empty page, unknown layout)
+            print(f"[SCRAPE_ERROR] {src.lower()}: {scrape_err.message}", flush=True)
         except Exception as sc_err:
+            print(f"[SCRAPE_ERROR] {src.lower()}: {type(sc_err).__name__}: {sc_err}", flush=True)
             print(f"Error executing provider '{src}': {sc_err}", file=sys.stderr)
 
     if not all_raw_jobs:

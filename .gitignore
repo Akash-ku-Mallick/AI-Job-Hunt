@@ -54,3 +54,6 @@ logs/
 
 # Local Tavily credit counter (tavily_search.py); changes on every search
 .tavily_usage.json
+
+# Pipeline pause flag (created while a scraper waits on a CAPTCHA)
+.pipeline_pause

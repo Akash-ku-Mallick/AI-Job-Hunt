@@ -38,6 +38,19 @@ class ScraperAuthError(Exception):
         self.message = message
 
 
+class ScraperError(Exception):
+    """
+    Raised by a provider when it could not scrape at all (browser session not created, empty page,
+    unknown page layout, anti-bot page in an unattended run), so the pipeline logs a clear per-source
+    error instead of a silent "0 jobs".
+    """
+
+    def __init__(self, provider: str, message: str):
+        super().__init__(f"{provider}: {message}")
+        self.provider = provider
+        self.message = message
+
+
 # --- LinkedIn logged-out detection -------------------------------------------------------------
 
 import json as _json
@@ -51,7 +64,8 @@ _LOGOUT_HTML_MARKERS = (
     'name="session_key"', "/checkpoint/challenge", "join linkedin", "sign in to linkedin",
 )
 _JOB_CARD_RE = _re.compile(
-    r'data-(?:occludable-)?job-id\s*=|class="[^"]*\b(?:job-card-container|base-search-card|job-search-card)\b',
+    r'data-(?:occludable-)?job-id\s*=|componentkey\s*=\s*"job-card-component-ref-\d+'
+    r'|class="[^"]*\b(?:job-card-container|base-search-card|job-search-card)\b',
     _re.IGNORECASE,
 )
 

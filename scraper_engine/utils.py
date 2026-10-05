@@ -42,6 +42,24 @@ def pause_max_seconds():
         return DEFAULT_PAUSE_MAX_SECONDS
 
 
+def is_unattended():
+    """True when the pipeline runs without a human (automation worker sets JOBHUNT_UNATTENDED=1)."""
+    return (os.environ.get("JOBHUNT_UNATTENDED") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def antibot_pause(source, label=None):
+    """
+    Handles a CAPTCHA/anti-bot page. Unattended runs never wait: logs
+    "[<Source>] CAPTCHA/anti-bot page; skipped (unattended run)" and returns False so the caller skips
+    the source. Attended runs create the pause lock and wait for "Resume Pipeline" (wait_for_resume).
+    Returns True when the run was resumed and the caller should retry.
+    """
+    if is_unattended():
+        print(f"[{source}] CAPTCHA/anti-bot page; skipped (unattended run)", flush=True)
+        return False
+    return wait_for_resume(label=label or f"{source} Provider", create=True)
+
+
 def wait_for_resume(label="Pipeline", create=False):
     """
     Blocks while the pause lock file exists, up to PIPELINE_PAUSE_MAX_SECONDS (default 600).
