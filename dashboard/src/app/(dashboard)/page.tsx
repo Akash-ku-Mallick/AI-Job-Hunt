@@ -8,7 +8,7 @@ import { Sparkles, Briefcase } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
-export default async function Home() {
+export default function Home() {
 
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100 p-4 sm:p-6 lg:p-8 font-sans antialiased">

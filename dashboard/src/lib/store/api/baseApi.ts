@@ -97,7 +97,8 @@ export const baseApi = createApi({
     'ReferralHistory',
     'AutomationStatus',
     'AutomationSettings',
-    'AutomationQueue'
+    'AutomationQueue',
+    'TailoredResume'
   ],
   endpoints: () => ({}),
 });

@@ -15,25 +15,33 @@ interface EmailRequestBody {
   folderName?: string;
   referenceUrl?: string;
   forceSend?: boolean;
+  // 'current' attaches the user's own uploaded resume; 'tailored' attaches a tailored resume they generated
+  resumeMode?: 'current' | 'tailored' | 'none';
+  tailoredResumePublicId?: string;
 }
 
+const safeFilePart = (s: string) => s.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+
 export async function POST(request: Request) {
-  const authCheck = await requireAuth(request);
-  if (authCheck.errorResponse) return authCheck.errorResponse;
+  // Emails go out under the logged-in user's own name, mailbox and resume
+  const { user: authUser, errorResponse } = await requireAuth(request);
+  if (errorResponse) return errorResponse;
 
   try {
     const body = await request.json();
-    const { 
-      jobTitle = "Software / Engineering Role", 
-      company = "Company", 
-      contactEmail, 
+    const {
+      jobTitle = "Software / Engineering Role",
+      company = "Company",
+      contactEmail,
       cc,
       bcc,
-      emailBody, 
-      subject, 
-      folderName = "", 
+      emailBody,
+      subject,
+      folderName = "",
       referenceUrl = "",
-      forceSend = false 
+      forceSend = false,
+      resumeMode = 'current',
+      tailoredResumePublicId = ''
     } = body as EmailRequestBody;
 
     if (!contactEmail || !contactEmail.trim()) {
@@ -44,8 +52,7 @@ export async function POST(request: Request) {
     const jobsFilePath = path.join(process.cwd(), '..', 'frontend_jobs.json');
 
     // Duplicate email check
-    const authUser = await (await import('@/app/lib/auth')).getAuthUser(request);
-    const userIdObj = authUser ? new (await import('mongodb')).ObjectId(authUser.userId) : undefined;
+    const userIdObj = new (await import('mongodb')).ObjectId(authUser!.userId);
 
     if (!forceSend) {
       // 1. Check MongoDB
@@ -96,27 +103,30 @@ export async function POST(request: Request) {
       }
     }
 
-    // Resolve Email Config (User DB config first, then fallback to email_config.json)
-    let config: any = null;
-    if (authUser) {
-      try {
-        const { getDb } = await import('@/app/lib/db');
-        const db = await getDb();
-        if (db) {
-          const userDoc = await db.collection('users').findOne({ _id: userIdObj });
-          if (userDoc && userDoc.emailConfig && userDoc.emailConfig.email) {
-            config = userDoc.emailConfig;
-          }
-        }
-      } catch (e) {}
+    // Resolve the sender: the user's own DB email config. email_config.json is the primary
+    // account's mailbox, so only the primary user may fall back to it.
+    const { getDb } = await import('@/app/lib/db');
+    const db = await getDb();
+    if (!db) {
+      return NextResponse.json({ error: "Database service unavailable." }, { status: 503 });
     }
+    const userDoc = await db.collection('users').findOne({ _id: userIdObj });
+    if (!userDoc) {
+      return NextResponse.json({ error: "User not found." }, { status: 404 });
+    }
+    const primaryUser = await db.collection('users').findOne({}, { projection: { _id: 1 } });
+    const isPrimaryUser = primaryUser?._id?.equals(userIdObj) ?? false;
+    const senderName: string = userDoc.name || authUser!.email;
 
-    if (!config) {
+    let config: any = userDoc.emailConfig?.email ? userDoc.emailConfig : null;
+    if (!config && isPrimaryUser) {
       const configFilePath = path.join(process.cwd(), '..', 'email_config.json');
-      if (!fs.existsSync(configFilePath)) {
-        return NextResponse.json({ error: "Email configuration not found. Please configure it in the dashboard settings." }, { status: 400 });
+      if (fs.existsSync(configFilePath)) {
+        config = JSON.parse(fs.readFileSync(configFilePath, 'utf8'));
       }
-      config = JSON.parse(fs.readFileSync(configFilePath, 'utf8'));
+    }
+    if (!config) {
+      return NextResponse.json({ error: "Email configuration not found. Please configure your email in the dashboard settings." }, { status: 400 });
     }
 
     if (!config.email || !config.password) {
@@ -135,43 +145,70 @@ export async function POST(request: Request) {
     });
 
     const attachments: any[] = [];
-    
-    // Check if tailored CV PDF exists
-    if (folderName) {
-      const tailoredPdfPath = path.join(process.cwd(), '..', 'outputs', folderName, 'tailored_cv.pdf');
-      if (fs.existsSync(tailoredPdfPath)) {
+    const { downloadPdfFromCloudinary } = await import('@/app/lib/cloudinary');
+
+    if (resumeMode === 'none') {
+      // The user chose to send without any resume attached
+    } else if (resumeMode === 'tailored') {
+      // A tailored resume the user generated for this JD (stored in Cloudinary, owned by this user)
+      if (!tailoredResumePublicId) {
+        return NextResponse.json({ error: "No tailored resume selected. Generate one first." }, { status: 400 });
+      }
+      const tailored = await db.collection('tailored_resumes').findOne({ userId: userIdObj, publicId: tailoredResumePublicId });
+      if (!tailored) {
+        return NextResponse.json({ error: "Tailored resume not found. Generate it again." }, { status: 404 });
+      }
+      try {
         attachments.push({
-          filename: `${company.replace(/\s+/g, '_')}_Akash_Mallick_CV.pdf`,
-          path: tailoredPdfPath
+          filename: tailored.filename,
+          content: await downloadPdfFromCloudinary(tailored.publicId, tailored.format || 'pdf')
         });
+      } catch (dlErr: any) {
+        return NextResponse.json({ error: `Could not attach the tailored resume: ${dlErr.message}. Email not sent.` }, { status: 502 });
+      }
+    } else {
+      // Legacy: tailored CV written by the batch pipeline (main.py) for the primary account
+      if (isPrimaryUser && folderName) {
+        const tailoredPdfPath = path.join(process.cwd(), '..', 'outputs', folderName, 'tailored_cv.pdf');
+        if (fs.existsSync(tailoredPdfPath)) {
+          attachments.push({ filename: `${safeFilePart(senderName)}_${safeFilePart(company)}_CV.pdf`, path: tailoredPdfPath });
+        }
+      }
+      // The user's own uploaded resume
+      if (attachments.length === 0 && userDoc.resume?.publicId) {
+        try {
+          attachments.push({
+            filename: `${safeFilePart(senderName)}_Resume.pdf`,
+            content: await downloadPdfFromCloudinary(userDoc.resume.publicId, userDoc.resume.format || 'pdf')
+          });
+        } catch (dlErr: any) {
+          console.warn('Could not download resume from Cloudinary:', dlErr);
+        }
+      }
+      // Primary account only: local master resume
+      if (attachments.length === 0 && isPrimaryUser) {
+        const masterResumePath = path.join(process.cwd(), '..', 'my_resume.pdf');
+        if (fs.existsSync(masterResumePath)) {
+          attachments.push({ filename: `${safeFilePart(senderName)}_Resume.pdf`, path: masterResumePath });
+        }
+      }
+      // 'current' promises the user's resume is attached, so never send without one
+      if (attachments.length === 0) {
+        if (userDoc.resume?.publicId) {
+          return NextResponse.json({ error: "Could not attach your resume right now. Email not sent; please try again." }, { status: 502 });
+        }
+        return NextResponse.json({ error: "You haven't uploaded a resume yet. Upload one on the Profile page first. Email not sent." }, { status: 400 });
       }
     }
 
-    // Fallback to master resume if no tailored CV was attached
-    if (attachments.length === 0) {
-      const masterResumePath = path.join(process.cwd(), '..', 'my_resume.pdf');
-      const altResumePath = path.join(process.cwd(), '..', 'my-cv.pdf');
-      if (fs.existsSync(masterResumePath)) {
-        attachments.push({
-          filename: `Akash_Kumar_Mallick_Resume.pdf`,
-          path: masterResumePath
-        });
-      } else if (fs.existsSync(altResumePath)) {
-        attachments.push({
-          filename: `Akash_Kumar_Mallick_Resume.pdf`,
-          path: altResumePath
-        });
-      }
-    }
-
-    const finalSubject = subject || `Application for ${jobTitle} - Akash Kumar Mallick`;
+    const finalSubject = subject || `Application for ${jobTitle} - ${senderName}`;
 
     const ccClean = cc && cc.trim() ? cc.trim() : undefined;
     const bccClean = bcc && bcc.trim() ? bcc.trim() : undefined;
 
     // Send the email
     const info = await transporter.sendMail({
-      from: `"Akash Kumar Mallick" <${config.email}>`,
+      from: `"${senderName.replace(/"/g, '')}" <${config.email}>`,
       to: contactEmail,
       cc: ccClean,
       bcc: bccClean,
@@ -198,6 +235,12 @@ export async function POST(request: Request) {
           sentAt: sentTimeStr,
           date: dateStr,
           attachmentCount: attachments.length,
+          // Which resume went out, so follow-ups can offer the same one
+          resume: {
+            mode: resumeMode === 'tailored' || resumeMode === 'none' ? resumeMode : 'current',
+            filename: attachments[0]?.filename,
+            ...(resumeMode === 'tailored' ? { tailoredResumePublicId } : {})
+          },
           to: contactEmail,
           cc: ccClean,
           bcc: bccClean,
@@ -373,7 +416,12 @@ export async function POST(request: Request) {
       console.error("Error logging email activity to MongoDB:", dbErr);
     }
 
-    return NextResponse.json({ success: true, messageId: info.messageId, attachmentCount: attachments.length });
+    return NextResponse.json({
+      success: true,
+      messageId: info.messageId,
+      attachmentCount: attachments.length,
+      attachmentName: attachments[0]?.filename
+    });
   } catch (error: unknown) {
     console.error("Email error:", error);
     const errorMessage = error instanceof Error ? error.message : "An unknown error occurred";

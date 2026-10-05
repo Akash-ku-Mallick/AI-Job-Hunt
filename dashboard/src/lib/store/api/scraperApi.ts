@@ -54,8 +54,8 @@ export const scraperApi = baseApi.injectEndpoints({
 
     stopScraper: builder.mutation<{ success: boolean; message: string }, void>({
       query: () => ({
-        url: '/pipeline/stop',
-        method: 'POST',
+        url: '/scraper/start',
+        method: 'DELETE',
       }),
       invalidatesTags: ['Activities'],
     }),

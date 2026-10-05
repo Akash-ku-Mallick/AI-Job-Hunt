@@ -253,6 +253,26 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
                   <Building2 size={14} />
                   {selectedHistoryJob.Company}
                 </div>
+                {(() => {
+                  const lastEmailEntry = (selectedHistoryJob.outreach_history || [])
+                    .filter((e) => e.channel === "email")
+                    .slice(-1)[0];
+                  if (!lastEmailEntry) return null;
+                  const resumeLabel = !lastEmailEntry.resume
+                    ? "Not recorded"
+                    : lastEmailEntry.resume.mode === "tailored"
+                    ? `Tailored — ${lastEmailEntry.resume.filename || "tailored resume"}`
+                    : lastEmailEntry.resume.mode === "none"
+                    ? "No attachment"
+                    : "Original resume";
+                  return (
+                    <div className="text-[11px] text-slate-400 flex items-center gap-1.5 mt-1">
+                      <FileText size={12} className="text-slate-500" />
+                      <span className="font-semibold text-slate-500">Resume last used:</span>
+                      <span className="text-slate-300">{resumeLabel}</span>
+                    </div>
+                  );
+                })()}
               </div>
 
               <button
@@ -353,6 +373,22 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
                       {entry.body && (
                         <div className="bg-slate-900/90 p-3 rounded-lg border border-slate-800/80 font-mono text-[11px] text-slate-300 whitespace-pre-wrap leading-relaxed">
                           {entry.body}
+                        </div>
+                      )}
+
+                      {entry.channel === "email" && (
+                        <div className="flex items-center gap-1.5 text-[10px] text-slate-400 pt-1">
+                          <FileText size={11} className="text-slate-500" />
+                          <span className="font-semibold text-slate-500">Resume attached:</span>
+                          <span className="text-slate-300">
+                            {!entry.resume
+                              ? "Not recorded"
+                              : entry.resume.mode === "tailored"
+                              ? `Tailored — ${entry.resume.filename || "tailored resume"}`
+                              : entry.resume.mode === "none"
+                              ? "No attachment"
+                              : "Original resume"}
+                          </span>
                         </div>
                       )}
                     </div>

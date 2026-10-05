@@ -7,7 +7,8 @@ user uploads a resume and stored on the user record (users.resumeContext).
 
 CLI (used by the dashboard's resume upload route):
     python resume_context.py --pdf path/to/resume.pdf
-Prints one JSON line: {"success": true, "context": "...", "source": "ai" | "raw_text"}
+Prints one JSON line: {"success": true, "context": "...", "source": "ai" | "raw_text", "text": "..."}
+("text" is the full extracted resume text, capped at MAX_TEXT_CHARS, for storing as users.resumeText)
 """
 import io
 import re
@@ -18,6 +19,8 @@ from pypdf import PdfReader
 
 # Kept under the scorer's CV budget (groq_client.get_match_score uses the first 3500 chars)
 MAX_CONTEXT_CHARS = 3500
+# Cap for the raw resume text stored on users.resumeText
+MAX_TEXT_CHARS = 20000
 
 SYSTEM_PROMPT = (
     "You turn resumes into a compact candidate profile used by an AI to match the candidate to job postings. "
@@ -79,7 +82,8 @@ def main():
             print(json.dumps({"success": False, "error": "No text could be extracted from the PDF."}))
             return
         result = build_resume_context(text)
-        print(json.dumps({"success": True, **result, "chars": len(result["context"])}, ensure_ascii=False))
+        print(json.dumps({"success": True, **result, "chars": len(result["context"]),
+                          "text": text[:MAX_TEXT_CHARS]}, ensure_ascii=False))
     except Exception as e:
         print(json.dumps({"success": False, "error": str(e)}))
 
