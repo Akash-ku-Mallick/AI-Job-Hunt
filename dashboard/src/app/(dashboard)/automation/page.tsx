@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Bot } from "lucide-react";
+import PageHeader from "@/components/ui/PageHeader";
 import AuthRequiredBanner from "@/components/ui/AuthRequiredBanner";
 import {
   AUTOMATION_STATUS_ACTIVE_POLL_MS,
@@ -27,23 +28,14 @@ export default function AutomationPage() {
   if (runActive !== active) setActive(runActive);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-4 sm:p-6 lg:p-8 font-sans antialiased bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-900 via-slate-950 to-slate-950">
+    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans antialiased bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-900 via-slate-950 to-slate-950">
+      <PageHeader
+        title="Automation"
+        icon={Bot}
+        description="Scrapes on a schedule, scores new jobs, finds recruiter emails and sends or queues outreach. Approve the rest here or on Telegram."
+      />
+      <div className="p-4 sm:p-6 lg:p-8">
       <div className="max-w-7xl mx-auto space-y-6">
-        <header className="border-b border-slate-800/60 pb-6">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-violet-500/10 border border-violet-500/20 text-violet-400">
-              <Bot className="w-6 h-6" />
-            </div>
-            <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl bg-gradient-to-r from-white via-slate-200 to-violet-400 bg-clip-text text-transparent">
-              Automation
-            </h1>
-          </div>
-          <p className="mt-2 text-sm sm:text-base text-slate-400 max-w-2xl">
-            The automation worker scrapes on a schedule, scores new jobs, finds recruiter emails and sends or queues
-            outreach. Approve the rest here or on Telegram.
-          </p>
-        </header>
-
         <AuthRequiredBanner providers={status?.authRequired} message={status?.authMessage} />
 
         {isError && !status && (
@@ -65,6 +57,7 @@ export default function AutomationPage() {
             <QueuePanel counts={status?.queueCounts} />
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

@@ -35,6 +35,7 @@ import {
 import toast from "react-hot-toast";
 import { Pagination } from "@/components/Pagination";
 import DarkSelect from "@/components/ui/DarkSelect";
+import PageHeader from "@/components/ui/PageHeader";
 
 const BOT_ENGINE_OPTIONS = [
   { value: "hybrid", label: "🚀 Hybrid (Fast + Ollama AI)" },
@@ -737,62 +738,54 @@ export default function IntegrationsPage() {
   }, [stats]);
 
   return (
-    <div className="flex-1 p-4 md:p-8 max-w-7xl mx-auto w-full space-y-6 text-slate-100 bg-[#090d16] min-h-screen scroll-smooth">
+    <div className="flex-1 w-full text-slate-100 bg-[#090d16] min-h-screen scroll-smooth">
       
-      {/* ---------------- PAGE HEADER ---------------- */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-slate-900 p-6 rounded-2xl border border-slate-800 shadow-md">
-        <div className="space-y-1">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-gradient-to-tr from-indigo-600 via-blue-600 to-emerald-500 shadow-md shadow-indigo-600/20">
-              <Globe className="w-6 h-6 text-white" />
+      
+
+      <PageHeader
+        title="Career Portals & Platform Accounts"
+        icon={Globe}
+        description="Manage 300+ company career pages, track your account signups, and leverage engine automation."
+        actions={
+          <>
+            {/* Bot Engine Selector */}
+            <div className="w-64">
+              <DarkSelect
+                options={BOT_ENGINE_OPTIONS}
+                value={botEngine}
+                onChange={(val) => setBotEngine(val as any)}
+                accentColor="emerald"
+                compact
+              />
             </div>
-            <div>
-              <h1 className="text-2xl font-black tracking-tight text-white flex items-center gap-2">
-                Career Portals & Platform Accounts
-              </h1>
-              <p className="text-slate-400 text-sm">
-                Manage 300+ company career pages, track your account signups, and leverage engine automation.
-              </p>
-            </div>
-          </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Bot Engine Selector */}
-          <div className="w-64">
-            <DarkSelect
-              options={BOT_ENGINE_OPTIONS}
-              value={botEngine}
-              onChange={(val) => setBotEngine(val as any)}
-              accentColor="emerald"
-              compact
-            />
-          </div>
+            <button
+              onClick={() => {
+                setMultiSelectActive(!multiSelectActive);
+                setSelectedPortalIds([]);
+              }}
+              className={`px-4 py-2.5 rounded-xl font-bold text-xs transition-all flex items-center gap-2 border cursor-pointer ${
+                multiSelectActive
+                  ? "bg-indigo-600 text-white border-indigo-500 shadow-md shadow-indigo-500/20"
+                  : "bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700 hover:text-white"
+              }`}
+            >
+              {multiSelectActive ? <CheckSquare size={16} /> : <Square size={16} />}
+              {multiSelectActive ? "Exit Quick Mode" : "Quick Onboarding Mode"}
+            </button>
 
-          <button
-            onClick={() => {
-              setMultiSelectActive(!multiSelectActive);
-              setSelectedPortalIds([]);
-            }}
-            className={`px-4 py-2.5 rounded-xl font-bold text-xs transition-all flex items-center gap-2 border cursor-pointer ${
-              multiSelectActive
-                ? "bg-indigo-600 text-white border-indigo-500 shadow-md shadow-indigo-500/20"
-                : "bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700 hover:text-white"
-            }`}
-          >
-            {multiSelectActive ? <CheckSquare size={16} /> : <Square size={16} />}
-            {multiSelectActive ? "Exit Quick Mode" : "Quick Onboarding Mode"}
-          </button>
+            <button
+              onClick={fetchPortals}
+              className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition-colors cursor-pointer"
+              title="Refresh Portals Data from MongoDB"
+            >
+              <RefreshCw size={16} className={loading ? "animate-spin text-indigo-400" : ""} />
+            </button>
+          </>
+        }
+      />
 
-          <button
-            onClick={fetchPortals}
-            className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition-colors cursor-pointer"
-            title="Refresh Portals Data from MongoDB"
-          >
-            <RefreshCw size={16} className={loading ? "animate-spin text-indigo-400" : ""} />
-          </button>
-        </div>
-      </div>
+      <div className="p-4 md:p-8 max-w-7xl mx-auto w-full space-y-6">
 
       {/* ---------------- STATS DASHBOARD ---------------- */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1654,6 +1647,7 @@ export default function IntegrationsPage() {
         </div>
       )}
 
+      </div>
     </div>
   );
 }

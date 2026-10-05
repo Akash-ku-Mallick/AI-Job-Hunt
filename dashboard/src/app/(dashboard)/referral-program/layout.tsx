@@ -7,10 +7,13 @@ export default function ReferralProgramLayout({ children }: { children: React.Re
   const pathname = usePathname();
   const isMainHubRoute = pathname === "/referral-program" || pathname === "/referral-program/history";
 
+  // Detail pages render their own PageHeader and padded wrapper.
+  if (!isMainHubRoute) return <>{children}</>;
+
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
-      {isMainHubRoute && <ReferralProgramHeader />}
-      {children}
-    </div>
+    <>
+      <ReferralProgramHeader />
+      <div className="p-6 max-w-7xl mx-auto space-y-6">{children}</div>
+    </>
   );
 }

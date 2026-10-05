@@ -17,7 +17,7 @@ export default function ReferralDetailPage({ params }: { params: Promise<{ id: s
 
   if (isLoading) {
     return (
-      <div className="space-y-6 animate-pulse">
+      <div className="p-6 max-w-7xl mx-auto space-y-6 animate-pulse">
         <div className="h-16 bg-slate-900/80 rounded-2xl border border-slate-800" />
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-6 h-96 bg-slate-900/80 rounded-2xl border border-slate-800" />
@@ -29,16 +29,16 @@ export default function ReferralDetailPage({ params }: { params: Promise<{ id: s
 
   if (!referral) {
     return (
-      <div className="p-12 text-center text-slate-400 space-y-4">
+      <div className="p-12 max-w-7xl mx-auto text-center text-slate-400 space-y-4">
         <p className="text-lg font-bold text-rose-400">Referral record not found.</p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
-      {/* Header & Status Bar */}
+    <>
       <ReferralHeader referral={referral} />
+      <div className="p-6 max-w-7xl mx-auto space-y-6">
 
       {/* Main Interactive Split-View Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -64,6 +64,7 @@ export default function ReferralDetailPage({ params }: { params: Promise<{ id: s
           refetch={refetch}
         />
       )}
-    </div>
+      </div>
+    </>
   );
 }

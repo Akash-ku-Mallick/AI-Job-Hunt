@@ -13,6 +13,7 @@ import {
   AlertCircle,
   CheckCircle2
 } from "lucide-react";
+import PageHeader from "@/components/ui/PageHeader";
 import toast from "react-hot-toast";
 import { useGetBlacklistQuery, useDeleteBlacklistedCompanyMutation } from "@/lib/store/api/outreachApi";
 
@@ -64,40 +65,34 @@ export default function BlockedSourcePage() {
   });
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-6 space-y-6">
-      
-      {/* Header Panel */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900/40 border border-slate-800 rounded-3xl p-6 backdrop-blur-sm">
-        <div className="flex items-center gap-4">
-          <Link 
-            href="/hr-pipeline"
-            className="p-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white transition-all cursor-pointer border border-slate-700/40 inline-flex items-center"
-          >
-            <ArrowLeft size={16} />
-          </Link>
-          <div>
-            <h1 className="text-xl font-bold text-white tracking-wide flex items-center gap-2">
-              <ShieldAlert size={20} className="text-rose-400" />
-              Blacklisted Companies
-            </h1>
-            <p className="text-xs text-slate-400">
-              Manage companies excluded from all Indeed and LinkedIn web scraping jobs
-            </p>
-          </div>
-        </div>
-
-        {/* Search Bar */}
-        <div className="relative max-w-md w-full">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" size={16} />
-          <input 
-            type="text"
-            placeholder="Search blacklisted companies..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full bg-slate-950 border border-slate-800 rounded-2xl pl-10 pr-4 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 transition-colors placeholder:text-slate-600"
-          />
-        </div>
-      </div>
+    <div className="min-h-screen bg-slate-950 text-slate-100">
+      <PageHeader
+        title="Blacklisted Companies"
+        icon={ShieldAlert}
+        description="Manage companies excluded from all Indeed and LinkedIn web scraping jobs"
+        actions={
+          <>
+            <Link
+              href="/hr-pipeline"
+              aria-label="Back to HR Pipeline"
+              className="p-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white transition-all cursor-pointer border border-slate-700/40 inline-flex items-center"
+            >
+              <ArrowLeft size={16} />
+            </Link>
+            <div className="relative w-64 max-w-full">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" size={16} />
+              <input
+                type="text"
+                placeholder="Search blacklisted companies..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 transition-colors placeholder:text-slate-600"
+              />
+            </div>
+          </>
+        }
+      />
+      <div className="p-4 sm:p-6 lg:p-8 space-y-6">
 
       {/* Main List */}
       <div className="bg-slate-900/30 border border-slate-800/60 rounded-3xl p-6">
@@ -212,6 +207,7 @@ export default function BlockedSourcePage() {
         </div>
       )}
 
+    </div>
     </div>
   );
 }

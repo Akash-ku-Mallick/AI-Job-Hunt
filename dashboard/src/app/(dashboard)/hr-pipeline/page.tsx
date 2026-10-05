@@ -44,6 +44,7 @@ import {
   TableHead,
   TableCell
 } from "@/components/ui/table";
+import PageHeader from "@/components/ui/PageHeader";
 import { Pagination } from "@/components/Pagination";
 import DarkSelect from "@/components/ui/DarkSelect";
 
@@ -624,22 +625,13 @@ Email: akashkumarmallick.webdev@gmail.com`;
   const matchedJobsCount = relations.filter(r => r.matchedCount > 0).length;
 
   return (
-    <div className="min-h-screen bg-slate-900 text-slate-100 p-6">
-      <div className="max-w-7xl mx-auto space-y-6">
-
-        {/* Top Header */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-6">
-          <div>
-            <h1 className="text-3xl font-bold tracking-tight text-white flex items-center gap-3">
-              <Sparkles className="text-indigo-400 w-8 h-8" />
-              HR Email & Company Enrichment Hub
-            </h1>
-            <p className="text-slate-400 mt-1 text-sm">
-              Process raw HR CSV exports (e.g. Gurugram.csv), extract company metadata, generate emails, & relate with scraped jobs in MongoDB.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3">
+    <div className="min-h-screen bg-slate-900 text-slate-100">
+      <PageHeader
+        title="HR Email & Company Enrichment Hub"
+        icon={Sparkles}
+        description="Process raw HR CSV exports (e.g. Gurugram.csv), extract company metadata, generate emails, & relate with scraped jobs in MongoDB."
+        actions={
+          <>
             <Link
               href="/hr-pipeline/blocked-source"
               className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-bold bg-slate-850 hover:bg-slate-800 text-rose-450 border border-rose-950/80 hover:border-rose-900/80 active:scale-95 transition-all cursor-pointer shadow-sm shadow-rose-950/20"
@@ -654,8 +646,11 @@ Email: akashkumarmallick.webdev@gmail.com`;
               <Database size={14} />
               {dbConnected ? "MongoDB Connected (job_hunt_db)" : "MongoDB Disconnected (Fallback Mode)"}
             </span>
-          </div>
-        </div>
+          </>
+        }
+      />
+      <div className="p-4 sm:p-6 lg:p-8">
+      <div className="max-w-7xl mx-auto space-y-6">
 
         {/* Stats Grid */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -1267,6 +1262,7 @@ Email: akashkumarmallick.webdev@gmail.com`;
           </div>
         )}
 
+      </div>
       </div>
 
       {/* Email Preview & Send Modal */}

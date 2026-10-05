@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import PageHeader from "@/components/ui/PageHeader";
 import {
   Calendar as CalendarIcon,
   ChevronLeft,
@@ -211,32 +212,14 @@ export default function ActivityCalendarPage() {
 
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-4 sm:p-6 lg:p-8 font-sans antialiased selection:bg-indigo-500 selection:text-white">
-      <div className="max-w-7xl mx-auto space-y-6">
-
-        {/* Material 3 App Bar & Header */}
-        <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl backdrop-blur-md flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-1">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center shadow-inner">
-                <CalendarIcon className="w-6 h-6" />
-              </div>
-              <div>
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white flex items-center gap-2">
-                  Activity & Outreach Calendar
-                  {loading && (
-                    <span className="inline-block w-2.5 h-2.5 rounded-full bg-indigo-500 animate-ping" />
-                  )}
-                </h1>
-                <p className="text-slate-400 text-xs sm:text-sm">
-                  Track email outreach, job scraping runs, and HR enrichment activities by date.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Month & Navigation Control Bar */}
-          <div className="flex items-center gap-3 self-end md:self-center">
+    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans antialiased selection:bg-indigo-500 selection:text-white">
+      <PageHeader
+        title="Activity & Outreach Calendar"
+        icon={CalendarIcon}
+        description="Track email outreach, job scraping runs, and HR enrichment activities by date."
+        badge={loading ? <span className="inline-block w-2.5 h-2.5 rounded-full bg-indigo-500 animate-ping" /> : undefined}
+        actions={
+          <>
             <button
               onClick={todayMonth}
               className="px-4 py-2 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold tracking-wider uppercase shadow-lg shadow-indigo-600/30 active:scale-95 transition-all"
@@ -262,8 +245,10 @@ export default function ActivityCalendarPage() {
                 <ChevronRight size={18} />
               </button>
             </div>
-          </div>
-        </div>
+          </>
+        }
+      />
+      <div className="max-w-7xl mx-auto space-y-6 p-4 sm:p-6 lg:p-8">
 
         {/* Search Bar Row */}
         <div className="relative max-w-2xl mx-auto w-full z-20">

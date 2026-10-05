@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { User, Mail, Phone, MapPin, RefreshCw, Save, Sparkles, UserCheck, ShieldCheck } from 'lucide-react';
+import { User, Mail, Phone, MapPin, RefreshCw, Save, UserCheck, ShieldCheck } from 'lucide-react';
+import PageHeader from "@/components/ui/PageHeader";
 import EmailConfigurator from '@/components/ui/EmailConfigurator';
 import InboundConfigurator from '@/components/ui/InboundConfigurator';
 import ResumeManager from '@/components/ui/ResumeManager';
@@ -85,37 +86,23 @@ export default function ProfilePage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-4 sm:p-6 lg:p-8 font-sans antialiased">
-      <div className="max-w-full mx-auto space-y-6">
-
-        {/* Material 3 App Header (Cyan Accent Theme) */}
-        <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl backdrop-blur-md flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-1">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 flex items-center justify-center shadow-inner">
-                <User className="w-6 h-6" />
-              </div>
-              <div>
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white flex items-center gap-2">
-                  Candidate Profile Hub
-                  <Sparkles className="w-5 h-5 text-cyan-400" />
-                </h1>
-                <p className="text-slate-400 text-xs sm:text-sm">
-                  Manage candidate metadata used by Groq AI RAG engine to tailor cover letters and resume applications.
-                </p>
-              </div>
-            </div>
-          </div>
-
+    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans antialiased">
+      <PageHeader
+        title="Candidate Profile Hub"
+        icon={User}
+        description="Manage candidate metadata used by Groq AI RAG engine to tailor cover letters and resume applications."
+        actions={
           <button
             onClick={handleExtract}
             disabled={isExtracting}
-            className="px-4 py-2 rounded-full bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold uppercase tracking-wider shadow-lg shadow-cyan-600/30 flex items-center gap-2 transition-all active:scale-95 self-end md:self-center disabled:opacity-50"
+            className="px-4 py-2 rounded-full bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold uppercase tracking-wider shadow-lg shadow-cyan-600/30 flex items-center gap-2 transition-all active:scale-95 disabled:opacity-50"
           >
             <RefreshCw size={14} className={isExtracting ? "animate-spin" : ""} />
             {isExtracting ? 'Extracting...' : 'Extract from CV PDF'}
           </button>
-        </div>
+        }
+      />
+      <div className="max-w-full mx-auto space-y-6 p-4 sm:p-6 lg:p-8">
 
         {message.text && (
           <div className={`p-4 rounded-2xl border text-xs font-medium flex items-center gap-2 ${message.type === 'error' ? 'bg-rose-950/80 border-rose-800 text-rose-300' :
