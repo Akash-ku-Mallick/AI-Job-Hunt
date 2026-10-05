@@ -38,8 +38,10 @@ export default function ScraperRunner() {
 
   const handleStop = async () => {
     try {
-      await stopScraper().unwrap();
-      toast.success("Scraper engine stop requested!");
+      const res = await stopScraper().unwrap();
+      // The route answers 200 with success: false when no scraper process is running
+      if (res.success) toast.success("Scraper engine stop requested!");
+      else toast.error(res.message || "Scraper is not running");
       refetchStatus();
     } catch (error: any) {
       toast.error(error?.data?.error || "Failed to stop scraper");
