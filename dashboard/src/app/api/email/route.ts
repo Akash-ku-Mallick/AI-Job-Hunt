@@ -23,15 +23,11 @@ interface EmailRequestBody {
 const safeFilePart = (s: string) => s.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 
 export async function POST(request: Request) {
-  const authCheck = await requireAuth(request);
-  if (authCheck.errorResponse) return authCheck.errorResponse;
+  // Emails go out under the logged-in user's own name, mailbox and resume
+  const { user: authUser, errorResponse } = await requireAuth(request);
+  if (errorResponse) return errorResponse;
 
   try {
-    // Emails go out under the logged-in user's own name, mailbox and resume
-    const { requireAuth } = await import('@/app/lib/auth');
-    const { user: authUser, errorResponse } = await requireAuth(request);
-    if (errorResponse) return errorResponse;
-
     const body = await request.json();
     const {
       jobTitle = "Software / Engineering Role",
