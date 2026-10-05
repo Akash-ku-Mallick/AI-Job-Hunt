@@ -11,7 +11,12 @@ class DuplicateKeyError(Exception):
 
 def _get(doc, key):
     cur = doc
-    for part in key.split("."):
+    parts = key.split(".")
+    for i, part in enumerate(parts):
+        if isinstance(cur, list):  # "emails.email" reaches into a list of sub-documents, as in MongoDB
+            rest = ".".join(parts[i:])
+            vals = [v for v, ok in (_get(x, rest) for x in cur) if ok]
+            return vals, bool(vals)
         if not isinstance(cur, dict) or part not in cur:
             return None, False
         cur = cur[part]
@@ -119,6 +124,11 @@ def _project(doc, projection):
     include = {k for k, v in projection.items() if v}
     if include:
         out = {k: copy.deepcopy(doc[k]) for k in include if k in doc}
+        for k in include:  # dotted include paths ("emailConfig.email") keep only that sub-field
+            if "." in k:
+                top, rest = k.split(".", 1)
+                if isinstance(doc.get(top), dict) and rest in doc[top]:
+                    out.setdefault(top, {})[rest] = copy.deepcopy(doc[top][rest])
         if projection.get("_id", 1) and "_id" in doc:
             out["_id"] = doc["_id"]
         return out
@@ -153,12 +163,43 @@ def _apply_update(doc, update, inserting=False):
 
 
 class Collection:
-    def __init__(self, name):
+    def __init__(self, name, db=None):
         self.name = name
+        self.db = db
         self.docs = []
         self.unique = []
 
+    def _log(self, op):
+        if self.db is not None:
+            self.db.calls.append((self.name, op))
+
+    def aggregate(self, pipeline):
+        """Supports $match, $limit, $project, $addFields ($literal values) and $unionWith."""
+        self._log("aggregate")
+        return iter(self._run_pipeline(pipeline))
+
+    def _run_pipeline(self, pipeline):
+        docs = [copy.deepcopy(d) for d in self.docs]
+        for stage in pipeline:
+            (op, arg), = stage.items()
+            if op == "$match":
+                docs = [d for d in docs if matches(d, arg)]
+            elif op == "$limit":
+                docs = docs[:arg]
+            elif op == "$project":
+                docs = [_project(d, arg) for d in docs]
+            elif op == "$addFields":
+                for d in docs:
+                    for k, v in arg.items():
+                        d[k] = v["$literal"] if isinstance(v, dict) and "$literal" in v else v
+            elif op == "$unionWith":
+                docs = docs + self.db[arg["coll"]]._run_pipeline(arg.get("pipeline", []))
+            else:
+                raise NotImplementedError(op)
+        return docs
+
     def create_index(self, keys, unique=False, **kw):
+        self._log("create_index")
         if unique:
             self.unique.append([k for k, _ in keys])
 
@@ -169,6 +210,7 @@ class Collection:
                     raise DuplicateKeyError(f"{self.name} {keys}")
 
     def insert_one(self, doc):
+        self._log("insert_one")
         doc = copy.deepcopy(doc)
         doc.setdefault("_id", ObjectId())
         self._check_unique(doc)
@@ -176,6 +218,7 @@ class Collection:
         return Result(inserted_id=doc["_id"])
 
     def find(self, flt=None, projection=None):
+        self._log("find")
         return Cursor([_project(d, projection) for d in self.docs if matches(d, flt)])
 
     def find_one(self, flt=None, projection=None, sort=None):
@@ -185,9 +228,11 @@ class Collection:
         return next(iter(cur), None)
 
     def count_documents(self, flt):
+        self._log("count_documents")
         return sum(1 for d in self.docs if matches(d, flt))
 
     def update_one(self, flt, update, upsert=False):
+        self._log("update_one")
         for d in self.docs:
             if matches(d, flt):
                 _apply_update(d, update)
@@ -203,6 +248,7 @@ class Collection:
         return Result()
 
     def update_many(self, flt, update):
+        self._log("update_many")
         n = 0
         for d in self.docs:
             if matches(d, flt):
@@ -211,6 +257,7 @@ class Collection:
         return Result(matched_count=n, modified_count=n)
 
     def find_one_and_update(self, flt, update, return_document=False, **kw):
+        self._log("find_one_and_update")
         for d in self.docs:
             if matches(d, flt):
                 before = copy.deepcopy(d)
@@ -222,6 +269,14 @@ class Collection:
 class FakeDB:
     def __init__(self):
         self.colls = {}
+        self.calls = []  # (collection, operation) for every call, so tests can count round trips and writes
 
     def __getitem__(self, name):
-        return self.colls.setdefault(name, Collection(name))
+        if name not in self.colls:
+            self.colls[name] = Collection(name, self)
+        return self.colls[name]
+
+    WRITE_OPS = ("insert_one", "update_one", "update_many", "find_one_and_update", "create_index")
+
+    def writes(self):
+        return [c for c in self.calls if c[1] in self.WRITE_OPS]
