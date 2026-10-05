@@ -43,6 +43,9 @@ export interface IUser {
   resumeContext?: string;
   resumeContextSource?: 'ai' | 'raw_text';
   resumeContextUpdatedAt?: Date;
+  // Full extracted resume text (server-side only; used to tailor resumes to a JD)
+  resumeText?: string;
+  resumeTextUpdatedAt?: Date;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;

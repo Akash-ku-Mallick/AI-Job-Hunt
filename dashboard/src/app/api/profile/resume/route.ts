@@ -13,15 +13,15 @@ import { runPythonJson } from '@/app/lib/python';
  * Runs resume_context.py (the app's AI) on the uploaded PDF and returns the candidate
  * profile string, or null when no text could be extracted.
  */
-async function buildResumeContext(buffer: Buffer): Promise<{ context: string; source: 'ai' | 'raw_text' } | null> {
+async function buildResumeContext(buffer: Buffer): Promise<{ context: string; source: 'ai' | 'raw_text'; text: string } | null> {
   const tmpPath = path.join(os.tmpdir(), `resume_${Date.now()}_${Math.random().toString(36).slice(2)}.pdf`);
   try {
     fs.writeFileSync(tmpPath, buffer);
-    const result = await runPythonJson<{ success: boolean; context?: string; source?: 'ai' | 'raw_text'; error?: string }>(
+    const result = await runPythonJson<{ success: boolean; context?: string; source?: 'ai' | 'raw_text'; text?: string; error?: string }>(
       ['resume_context.py', '--pdf', tmpPath]
     );
     if (result.success && result.context) {
-      return { context: result.context, source: result.source === 'ai' ? 'ai' : 'raw_text' };
+      return { context: result.context, source: result.source === 'ai' ? 'ai' : 'raw_text', text: result.text || '' };
     }
     console.warn('Resume context not generated:', result.error);
   } catch (err) {
@@ -91,12 +91,19 @@ export async function POST(request: Request) {
         $set: {
           resume: resumeData,
           ...(resumeContext
-            ? { resumeContext: resumeContext.context, resumeContextSource: resumeContext.source, resumeContextUpdatedAt: now }
+            ? {
+                resumeContext: resumeContext.context,
+                resumeContextSource: resumeContext.source,
+                resumeContextUpdatedAt: now,
+                // Full text for tailoring resumes to a JD without re-downloading the PDF
+                resumeText: resumeContext.text,
+                resumeTextUpdatedAt: now
+              }
             : {}),
           updatedAt: now
         },
         // A stale context from the previous resume must not outlive it
-        ...(resumeContext ? {} : { $unset: { resumeContext: '', resumeContextSource: '', resumeContextUpdatedAt: '' } })
+        ...(resumeContext ? {} : { $unset: { resumeContext: '', resumeContextSource: '', resumeContextUpdatedAt: '', resumeText: '', resumeTextUpdatedAt: '' } })
       }
     );
 
@@ -167,7 +174,7 @@ export async function DELETE(request: Request) {
     await usersColl.updateOne(
       { _id: new ObjectId(authUser.userId) },
       {
-        $unset: { resume: "", resumeContext: "", resumeContextSource: "", resumeContextUpdatedAt: "" },
+        $unset: { resume: "", resumeContext: "", resumeContextSource: "", resumeContextUpdatedAt: "", resumeText: "", resumeTextUpdatedAt: "" },
         $set: { updatedAt: new Date() }
       }
     );
