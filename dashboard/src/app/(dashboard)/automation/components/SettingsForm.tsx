@@ -78,6 +78,7 @@ function SettingsFields({ initial }: { initial: AutomationSettings }) {
   const [dailyEmailCap, setDailyEmailCap] = useState(initial.dailyEmailCap);
   const [autoSendEnabled, setAutoSendEnabled] = useState(initial.autoSend.enabled);
   const [minScore, setMinScore] = useState(initial.autoSend.minScore);
+  const [emailWriting, setEmailWriting] = useState<"ai" | "template">(initial.emailWriting === "template" ? "template" : "ai");
 
   const toggleSource = (id: AutomationSource) =>
     setSources((prev) => (prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]));
@@ -109,6 +110,7 @@ function SettingsFields({ initial }: { initial: AutomationSettings }) {
         dailyEmailCap,
         // Only verified addresses are ever auto-sent, so this is no longer a choice
         autoSend: { enabled: autoSendEnabled, minScore, requireVerified: true },
+        emailWriting,
       }).unwrap();
       toast.success("Automation settings saved");
     } catch (err) {
@@ -215,6 +217,23 @@ function SettingsFields({ initial }: { initial: AutomationSettings }) {
           />
         </label>
       </div>
+
+      <label className="space-y-1.5 block">
+        <span className={labelClass}>Email writing</span>
+        <DarkSelect
+          options={[
+            { value: "ai", label: "AI-written from your resume (default)" },
+            { value: "template", label: "My saved template" },
+          ]}
+          value={emailWriting}
+          onChange={(val) => setEmailWriting(val === "template" ? "template" : "ai")}
+          aria-label="Email writing"
+        />
+        <p className="text-xs text-slate-500">
+          AI-written emails are only sent automatically after you have sent 10 of them yourself; until then they wait
+          for your approval.
+        </p>
+      </label>
 
       <div className="rounded-2xl bg-slate-950/60 border border-slate-800 p-4 space-y-4">
         <div className="flex items-center justify-between gap-4">

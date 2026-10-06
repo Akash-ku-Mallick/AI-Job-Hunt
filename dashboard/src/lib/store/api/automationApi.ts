@@ -28,6 +28,7 @@ export interface AutomationSettings {
   dailyEmailCap: number;
   autoSend: { enabled: boolean; minScore: number; requireVerified: boolean };
   paused: boolean;
+  emailWriting: 'ai' | 'template';
   lastRunAt: string | null;
   nextRunAt: string | null;
   lastRunStatus: 'ok' | 'error' | 'auth_required' | 'skipped' | 'cancelled' | 'abandoned' | 'failed' | null;
@@ -38,7 +39,7 @@ export interface AutomationSettings {
 export type AutomationSettingsInput = Partial<
   Pick<
     AutomationSettings,
-    'enabled' | 'intervalMinutes' | 'sources' | 'activeHours' | 'maxJobsPerRun' | 'dailyEmailCap' | 'autoSend' | 'paused'
+    'enabled' | 'intervalMinutes' | 'sources' | 'activeHours' | 'maxJobsPerRun' | 'dailyEmailCap' | 'autoSend' | 'paused' | 'emailWriting'
   >
 >;
 
@@ -115,7 +116,7 @@ export interface AutomationQueueItem {
   contactEmail: string | null;
   contactName: string | null;
   emailVerified: boolean;
-  draft: { subject: string; body: string } | null;
+  draft: { subject: string; body: string; source?: 'ai' | 'repaired' | 'template' | 'llm' | 'default'; archetype?: string } | null;
   resumeUrl: string | null;
   reason: string;
   createdAt: string | null;
@@ -136,7 +137,8 @@ export type AutomationQueueAction =
   | { action: 'send'; email?: string }
   | { action: 'skip' }
   | { action: 'set_email'; email: string }
-  | { action: 'edit_draft'; subject: string; body: string };
+  | { action: 'edit_draft'; subject: string; body: string }
+  | { action: 'rewrite' };
 
 /** Poll intervals (ms) used by the automation page. */
 export const AUTOMATION_STATUS_POLL_MS = 15_000;

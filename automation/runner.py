@@ -34,6 +34,7 @@ ACTIVE_STATUSES = ("queued", "running")
 ACTIVE_STALE = timedelta(minutes=10)  # a queued/running run not updated for this long is not shown as live
 QUEUED_GRACE = timedelta(seconds=60)  # a queued run gets this long to start before it can count as abandoned
 CANCEL_POLL_SECONDS = 2
+BACKLOG_DAYS = 3  # qualified-but-never-queued jobs this recent are picked up again by the next run
 CANCEL_REASON = "paused by user"
 FINDER_TASK_TIMEOUT = timedelta(minutes=30)  # an hr_finder task still queued/running after this is given up on
 AUTO_OUTCOMES = ("auto_sent", "would_auto_send")
@@ -261,14 +262,41 @@ def run_jd_parser(job):
     return parse_jd_output(res.stdout)
 
 
-def candidate_jobs(user_id, since, limit, db=None):
-    """Qualified jobs (Status Filtered) created/updated since `since` that are not in the queue yet."""
+def candidate_jobs(user_id, since, limit, db=None, backlog_days=BACKLOG_DAYS, now=None):
+    """Qualified jobs (Status Filtered) not in the queue yet, at most `limit`: first those created/updated since
+    `since` (this run's scrape), best score first, then with what is left of the limit the backlog: Filtered jobs of
+    the last `backlog_days` days that an earlier run qualified but never queued (it was killed or hit its limit).
+    A job already in the queue in any status (pending, sent, skipped) is never returned."""
     db = db if db is not None else get_db()
-    flt = {"userId": st.to_oid(user_id), "Status": "Filtered",
-           "$or": [{"created_at": {"$gte": since}}, {"updated_at": {"$gte": since}}]}
-    jobs = list(db["jobs"].find(flt).sort("Score", -1).limit(max(limit * 3, limit)))
-    queued = q.queued_job_refs(user_id, [j.get("ReferenceURL") for j in jobs if j.get("ReferenceURL")], db)
-    out = [j for j in jobs if j.get("ReferenceURL") and j["ReferenceURL"] not in queued]
+    uid = st.to_oid(user_id)
+    cutoff = (now or datetime.utcnow()) - timedelta(days=backlog_days)
+    out, seen = [], set()
+
+    def take(batch):
+        queued = q.queued_job_refs(uid, [j["ReferenceURL"] for j in batch], db)
+        for j in batch:
+            ref = j["ReferenceURL"]
+            if ref not in queued and ref not in seen and len(out) < limit:
+                seen.add(ref)
+                out.append(j)
+
+    for horizon in (since, cutoff):
+        if len(out) >= limit:
+            break
+        flt = {"userId": uid, "Status": "Filtered",
+               "$or": [{"created_at": {"$gte": horizon}}, {"updated_at": {"$gte": horizon}}]}
+        batch = []
+        for j in db["jobs"].find(flt).sort("Score", -1):
+            if not j.get("ReferenceURL"):
+                continue
+            batch.append(j)
+            if len(batch) >= max(limit * 3, 30):  # check the queue in chunks so queued jobs cannot starve the limit
+                take(batch)
+                batch = []
+                if len(out) >= limit:
+                    break
+        if batch and len(out) < limit:
+            take(batch)
     return out[:limit]
 
 
@@ -291,8 +319,14 @@ def process_job_item(job, user_id, settings, db=None, dry_run=False, notifier=No
                                     user_id=st.to_oid(user_id), dry_run=dry_run, background=finder_background)
     user_doc = outreach.get_user(user_id, db)
     primary = outreach.is_primary_user(user_id, db)
+    research = parse_data.get("companyDetail") or job.get("companyDetail") or ""
+    ai_ctx = None if dry_run else {  # dry-run never calls the LLM
+        "description": job.get("Description") or "", "research": research,
+        "recruiter": {"name": (contact or {}).get("name") or "", "title": (contact or {}).get("title") or ""},
+        "recent_drafts": outreach.recent_draft_bodies(user_id, db)}
     draft = outreach.build_draft(user_doc, outreach.load_user_email_config(user_doc, primary), title, company,
-                                 (contact or {}).get("name"), llm_draft=parse_data.get("emailDraft"), primary=primary)
+                                 (contact or {}).get("name"), llm_draft=parse_data.get("emailDraft"), primary=primary,
+                                 ai=ai_ctx, email_writing=(settings or {}).get("emailWriting", "ai"))
     try:
         score = float(job.get("Score") or parse_data.get("score") or 0)
     except (TypeError, ValueError):
@@ -308,13 +342,14 @@ def process_job_item(job, user_id, settings, db=None, dry_run=False, notifier=No
         "emailLabel": (contact or {}).get("emailLabel"), "contactReason": (contact or {}).get("reason"),
         "contactTitle": (contact or {}).get("title"),
         "finderPass": (contact or {}).get("pass"), "finderTaskId": (contact or {}).get("taskId"),
-        "draft": {"subject": draft["subject"], "body": draft["body"]},
+        "draft": {k: draft[k] for k in ("subject", "body", "source", "archetype") if draft.get(k)},
         "resumeUrl": outreach.resume_url(user_doc),
     }
     sent_today = st.sent_today_count(user_id, db)
     recent = st.company_recently_contacted(user_id, company, db)
-    auto, reason = st.auto_send_decision(item, settings, sent_today=sent_today, recently_contacted=recent,
-                                         manual_run=manual_run)
+    auto, reason = st.auto_send_decision(
+        item, settings, sent_today=sent_today, recently_contacted=recent, manual_run=manual_run,
+        ai_reviewed=st.ai_reviewed_count(user_id, db) if st.is_ai_draft(item) else None)
     item["status"] = "pending_email" if not item["contactEmail"] else "pending_approval"
     if auto:
         min_score = float(((settings or {}).get("autoSend") or {}).get("minScore", 85))
@@ -434,6 +469,8 @@ def run_for_user(user_id, trigger="schedule", db=None, dry_run=None, notifier=No
             return False
         return bool(doc and doc.get("cancelRequested"))
 
+    finished = {"done": False}
+
     def finish(status, detail=""):
         now = datetime.utcnow()
         if not dry_run:
@@ -443,6 +480,7 @@ def run_for_user(user_id, trigger="schedule", db=None, dry_run=None, notifier=No
         db[RUNS].update_one({"_id": run_id}, {"$set": {
             "finishedAt": now, "updatedAt": now, "status": status, "phase": "done", "phaseDetail": detail,
             "summary": summary, "log": run_log[-200:]}})
+        finished["done"] = True
         return dict(summary, status=status, runId=str(run_id))
 
     # Only one run at a time, and never while the dashboard pipeline is running
@@ -531,14 +569,15 @@ def run_for_user(user_id, trigger="schedule", db=None, dry_run=None, notifier=No
                     entry = process_job_item(job, user_id, settings, db, dry_run=dry_run, notifier=notifier,
                                              jd_runner=jd_runner, manual_run=trigger != "schedule",
                                              finder_background=finder_background)
-                except Exception as e:
+                except (Exception, SystemExit) as e:  # one job's failure never stops the run
                     log.exception("Job %s failed", job.get("ReferenceURL"))
+                    note(f"{title} @ {company}: crashed: {type(e).__name__}: {e}"[:400])
                     try:
                         score = float(job.get("Score") or 0)
                     except (TypeError, ValueError):
                         score = 0.0
                     entry = {"jobRef": job.get("ReferenceURL"), "title": title, "company": company, "score": score,
-                             "outcome": "error", "reason": str(e)[:300], "contactEmail": None,
+                             "outcome": "error", "reason": (str(e) or type(e).__name__)[:300], "contactEmail": None,
                              "emailVerified": False, "queueId": None, "emailLabel": None,
                              "contactReason": None, "finderPass": None, "finderTaskId": None}
                 outcome = entry["outcome"]
@@ -561,18 +600,37 @@ def run_for_user(user_id, trigger="schedule", db=None, dry_run=None, notifier=No
             log.exception("Run failed for %s", user_id)
             summary["errors"].append(str(e)[:300])
             status = "error"
+        except BaseException as e:  # KeyboardInterrupt / SystemExit: record it, then let it go on
+            log.exception("Run interrupted for %s", user_id)
+            summary["errors"].append(f"Interrupted: {type(e).__name__}"[:300])
+            _safe_finish(finish, "error", f"Interrupted: {type(e).__name__}")
+            raise
         done = (f"{CANCEL_REASON}: " if status == "cancelled" else "") + \
                (f"{'[dry-run] ' if dry_run else ''}{len(items)} job(s) processed: {summary['autoSent']} "
                 f"{'would auto-send' if dry_run else 'auto-sent'}, {summary['queued']} "
                 f"{'would wait for you' if dry_run else 'waiting for you'}")
-        result = finish(status, done)
+        result = _safe_finish(finish, status, done) or dict(summary, status=status, runId=str(run_id))
         if status != "cancelled" and (status == "error" or summary["autoSent"] or summary["queued"]
                                       or summary["qualified"]):
             notifier.run_summary(user_id, status, summary, items=items)
         return result
     finally:
+        if not finished["done"]:  # no way out of the run may leave its document queued/running
+            try:
+                fail_run(run_id, "Run ended without a final status", db)
+            except Exception:  # noqa: BLE001
+                pass
         lock.release()
         _run_mutex.release()
+
+
+def _safe_finish(finish, status, detail):
+    """finish() that never raises (a database hiccup at the very end must not hide the run's outcome)."""
+    try:
+        return finish(status, detail)
+    except Exception:  # noqa: BLE001
+        log.exception("Could not write the final run status")
+        return None
 
 
 def resolve_finder_tasks(db=None, notifier_for=None, only_user=None, get_task=None, limit=20, now=None):
@@ -644,7 +702,8 @@ def resolve_finder_tasks(db=None, notifier_for=None, only_user=None, get_task=No
             merged, st.load_settings(item["userId"], db),
             sent_today=st.sent_today_count(item["userId"], db),
             recently_contacted=st.company_recently_contacted(item["userId"], item.get("company"), db,
-                                                             exclude_item_id=item["_id"]))
+                                                             exclude_item_id=item["_id"]),
+            ai_reviewed=st.ai_reviewed_count(item["userId"], db) if st.is_ai_draft(item) else None)
         send = bool(auto and mapped["verified"])
         if not auto:
             fields["reason"] = why

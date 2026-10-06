@@ -358,12 +358,31 @@ class Worker:
                 result = runner.run_for_user(uid, trigger="manual", db=self.db, dry_run=self.dry_run,
                                              notifier=self.notifier, run_id=self.run_id, sources=self.sources,
                                              finder_background="process")
-            except Exception as e:
+            except BaseException as e:  # incl. KeyboardInterrupt / SystemExit: the run document must get a final status
                 log.exception("Run for %s crashed", uid)
                 if self.run_id:
-                    self._safe(lambda: runner.fail_run(self.run_id, f"Run crashed: {e}", self.db))
+                    self._safe(lambda: runner.fail_run(self.run_id, f"Run crashed: {type(e).__name__}: {e}", self.db))
                 raise
             log.info("Run for %s finished: %s", uid, result)
+
+
+def install_crash_logging():
+    """Uncaught exceptions and fatal crashes go to the log (stderr is the run log of a one-off run), and every exit
+    says why, so a process that is killed from outside is told apart from one that failed: a kill leaves no
+    "exiting" line at all."""
+    import atexit
+    import faulthandler
+
+    def hook(exc_type, exc, tb):
+        log.critical("Uncaught exception", exc_info=(exc_type, exc, tb))
+
+    sys.excepthook = hook
+    try:
+        faulthandler.enable()
+    except Exception:  # noqa: BLE001  (no usable stderr)
+        pass
+    atexit.register(lambda: log.info("Process %s exiting normally", os.getpid()))
+    log.info("Process %s started (parent %s)", os.getpid(), os.getppid())
 
 
 def main():
@@ -379,6 +398,7 @@ def main():
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
     setup_logging(args.verbose)
+    install_crash_logging()
     if args.run_id and not (args.once and args.user_id):
         log.error("--run-id needs --once and --user-id.")
         return 1

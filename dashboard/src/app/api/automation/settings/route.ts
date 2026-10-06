@@ -47,7 +47,8 @@ export async function PUT(request: Request) {
       sources: current.sources,
       maxJobsPerRun: current.maxJobsPerRun,
       dailyEmailCap: current.dailyEmailCap,
-      ...pick(body, ['enabled', 'paused', 'intervalMinutes', 'sources', 'maxJobsPerRun', 'dailyEmailCap']),
+      emailWriting: current.emailWriting,
+      ...pick(body, ['enabled', 'paused', 'intervalMinutes', 'sources', 'maxJobsPerRun', 'dailyEmailCap', 'emailWriting']),
       activeHours: { ...current.activeHours, ...(isObj(body.activeHours) ? body.activeHours : {}) },
       autoSend: { ...current.autoSend, ...(isObj(body.autoSend) ? body.autoSend : {}) },
     };

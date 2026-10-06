@@ -33,6 +33,7 @@ outreach email automatically or asks the user on Telegram.
 | `dailyEmailCap` | int | 12 |
 | `autoSend` | `{enabled: bool, minScore: number, requireVerified: bool}` | `{enabled:true, minScore:85, requireVerified:true}` |
 | `paused` | bool | false |
+| `emailWriting` | `"ai"` or `"template"` | `"ai"` |
 | `lastRunAt`, `nextRunAt` | Date | - |
 | `lastRunStatus` | `"ok"`, `"error"`, `"auth_required"`, `"skipped"`, `"cancelled"` | - |
 | `lastRunSummary` | `{scraped, qualified, autoSent, queued, errors: string[]}` | - |
@@ -57,7 +58,7 @@ The dashboard writes the settings; the worker writes `lastRun*` / `nextRunAt`.
 | `contactTitle` | optional: the recruiter's job title |
 | `finderPass` | optional: `job_post`, `database`, `ai` or `background` |
 | `finderTaskId` | optional: hr_finder background task still working on this item; `finderTaskDone: true` once the worker has read it |
-| `draft` | `{subject, body}` |
+| `draft` | `{subject, body, source?, archetype?}`: `source` is `ai` / `repaired` (written by outreach_writer.py), `template` or `default`; `archetype` the writer's style. Editing a draft keeps both |
 | `resumeUrl` | string / null |
 | `reason` | string (why it was not auto-sent) |
 | `telegramMessageId` | int / null |
@@ -182,9 +183,9 @@ filter by the signed-in user's `userId`.
 | `GET/PUT /api/automation/settings` | Read settings merged with the defaults above / save them. PUT validates (`intervalMinutes >= 30`, sources subset, `HH:MM`, caps 1-50, `minScore` 50-100), never accepts `lastRun*`, `nextRunAt` or `telegramOffset`, and sets `nextRunAt = now` when enabling or changing the interval. |
 | `GET /api/automation/status` | Settings, `workerOnline` (heartbeat < 2 min), `lastRun` (the latest run that actually ran: not `queued`/`skipped`/`expired`/`neverStarted`, so an abandoned duplicate never hides the real run's status and errors), `todaySent`, `queueCounts`, `authRequired`. |
 | `POST /api/automation/run` | `run` while a run is active: nothing is queued (`alreadyRunning: true`, "A run is already in progress"). `run` with the worker online: inserts `automation_commands` `{command: "run", source: "dashboard"}`. `run` with the worker offline: starts a one-off run on this PC (creates the run document, spawns `automation_worker.py --once --user-id <id> --run-id <run id>` detached, log `logs/automation_run_<id>.log`; no command is left behind and unconsumed `run` commands are closed) unless a scrape/run holds the machine (409). `pause`/`resume` insert a command and set `automation_settings.paused` immediately; `pause` also sets `cancelRequested` on active runs. |
-| `POST /api/automation/worker` | Starts the long-running worker detached, without a console window (same as `scripts\start_automation_worker.bat`). 409 while the heartbeat is fresh or `.automation_worker.lock` is held by a live process. The page shows "Start worker" while the worker is offline. |
+| `POST /api/automation/worker` | Starts the long-running worker detached, without a console window (same as `scripts\start_automation_worker.bat`). On Windows (also for the one-off run) the process is created through WMI (`Win32_Process.Create`, output appended to the log via `cmd /c`), so it is not in the dashboard's process tree: restarting `next dev` does not kill it. The returned pid is that cmd.exe's (it lives as long as python); python writes its own pid when it starts. If WMI fails, a plain detached spawn is used. 409 while the heartbeat is fresh or `.automation_worker.lock` is held by a live process. The page shows "Start worker" while the worker is offline. |
 | `GET /api/automation/queue?status=&page=&limit=` | Newest first; without `status`, `sent` and `skipped` are excluded. |
-| `PATCH /api/automation/queue/:id` | `{action: "send" \| "skip" \| "set_email" \| "edit_draft", email?, subject?, body?}`. `send` only sets `approved` (from `pending_approval`, or from `pending_email` when `email` is given). `set_email` sets `contactEmail`, `emailVerified: false`, `pending_approval`. |
+| `PATCH /api/automation/queue/:id` | `{action: "send" \| "skip" \| "set_email" \| "edit_draft" \| "rewrite", email?, subject?, body?}`. `send` only sets `approved` (from `pending_approval`, or from `pending_email` when `email` is given). `set_email` sets `contactEmail`, `emailVerified: false`, `pending_approval`. |
 
 - `todaySent` = queue items with `status: "sent"` and `sentAt` today (local time) only. Every email
   the worker sends, auto-sent ones included, is a queue item with `status: "sent"` and `sentAt`;
@@ -203,7 +204,9 @@ filter by the signed-in user's `userId`.
   pid). Otherwise it runs `scraper_pipeline.py --sources <settings.sources> --user-id <id>
   --max-jobs-per-source <maxJobsPerRun>` (no `--auto-apply`), then takes that user's jobs with
   `Status: "Filtered"` created/updated since the run started and not yet queued (best score first,
-  up to `maxJobsPerRun`). Each goes through `jd_parser.py` (180 s timeout), then contact lookup.
+  up to `maxJobsPerRun`), then, with what is left of that limit, the **backlog**: `Filtered` jobs of the last 3 days
+  (`runner.BACKLOG_DAYS`) that an earlier run qualified but never queued (killed run, limit reached); a job already in
+  the queue in any status (pending, sent, skipped) is never picked again. Each goes through `jd_parser.py` (180 s timeout), then contact lookup.
   After queuing, the job's `Status` becomes `Pending Outreach` or `Enriched (No Email)`, as the
   old auto-apply did; a sent job becomes `Auto-Applied` (auto-send) or `Outreach Sent` (approved).
 - **Contact choice**: `hr_finder.find_recruiter(job, user_id, background=...)` (see docs/hr_finder.md),
@@ -227,9 +230,21 @@ filter by the signed-in user's `userId`.
   `contactEmail` the worker read, so an approval or new email the user saves meanwhile wins and nothing is
   auto-sent. A failed search leaves the item `pending_email` ("No recruiter email found"); a task still
   `queued`/`running` 30 minutes after its last update is given up ("Recruiter search did not finish").
-- **Draft**: the user's `emailConfig.template` (`{firstName}`, `{title}`, `{company}`,
-  `{jobRoleSentence}`); without one, jd_parser's LLM draft for the primary user, else a plain default.
-  The user's uploaded resume is attached as a PDF.
+- **Draft**: with `emailWriting: "ai"` (default) `outreach_writer.write_message("email", ...)` writes the email
+  from the user's own record (resume profile via `load_candidate`, `writingSamples`), the job description, company
+  research when the job has it, the found recruiter's name/title and the user's last 10 queue drafts (to avoid
+  repeats). It stores `draft.source` (`ai` / `repaired`) and `draft.archetype`. If the writer fails or falls back,
+  the user's `emailConfig.template` (`{firstName}`, `{title}`, `{company}`, `{jobRoleSentence}`) is used, then a
+  plain default. `emailWriting: "template"` restores the old order: saved template, jd_parser's LLM draft (primary
+  user), default. Dry-runs never call the LLM. The user's uploaded resume is attached as a PDF.
+- **Review the first 10, then auto**: an AI-written draft (`source` `ai` / `repaired`) is auto-sent only once the user
+  has already sent at least 10 AI-written emails (queue items `sent` with such a source; approving one counts).
+  Until then it goes to `pending_approval` with the reason "AI-written email: review needed (N/10 reviewed)".
+  Enforced in `auto_send_decision` and again in `check_send_allowed` for every auto-send. Template drafts follow the
+  normal rules.
+- **Rewrite with AI**: `PATCH /api/automation/queue/:id` `{action: "rewrite"}` (items `pending_email` /
+  `pending_approval`) runs `outreach_writer.py --kind email --user-id <id> --job-file <json>` and replaces the draft
+  (`subject`, `body`, `source`, `archetype`). The queue card shows an AI-written / Template badge.
 - **Send checks** (inside `send_queue_item`, for every send): the daily cap (queue items sent today)
   and no email to the same recipient in 30 days. The 30-day company rule, `paused` and the verified address
   are also enforced for auto-send; for a send the user approved, the card already showed that reason, so it is
@@ -245,6 +260,16 @@ filter by the signed-in user's `userId`.
   summary is sent only when a job qualified, something was queued/sent, or the run failed. The bot
   token and chat id come from `users.emailConfig.telegram`; `email_config.json` and the
   `TELEGRAM_*` env vars are used only for the primary user.
+
+- **Failures never stop a run**: an exception (or `SystemExit`) from one job's JD parsing / contact lookup /
+  queueing is logged, the item is recorded with `outcome: "error"` and the run goes on with the next job. The run
+  document always gets a final status: `run_for_user` closes it in a `finally` (and `--once` does the same for
+  `KeyboardInterrupt`); uncaught exceptions are logged by `sys.excepthook` (stderr = the run log), `faulthandler` is
+  on, and a normal exit logs "Process N exiting normally". A one-off process killed from outside (TerminateProcess,
+  `taskkill /T` on an ancestor) cannot log anything: its run log just ends, the run becomes `abandoned` and
+  `.automation_run.lock` keeps the dead pid until the next run takes it over (`PidLock` treats a lock whose pid is
+  gone, or an empty one, as stale and removes it; covered by a test). The jobs it had not queued are picked
+  up by the next run (backlog above).
 
 ## Running the worker
 

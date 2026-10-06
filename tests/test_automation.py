@@ -69,6 +69,7 @@ def fresh_db():
     adb.set_dry_run(False)
     mongo_client.get_db = lambda: db
     outreach.is_primary_user = lambda user_id, db=None: False  # never touch frontend_jobs.json
+    outreach.ai_write = lambda *a, **k: {"source": "template"}  # never call the real LLM
     q._indexes_done.clear()
     q.ensure_indexes(db)
     return db
@@ -833,6 +834,290 @@ def test_pause_kills_the_running_scraper():
         timer.join()
     assert time.monotonic() - started < 30, "scraper was not killed"
     assert code != 0 and "stopped: paused by user" in output and "NOT REACHED" not in output, (code, output)
+
+
+def _job(db, ref, company, score, created=None, status="Filtered"):
+    db["jobs"].insert_one({"userId": USER, "ReferenceURL": ref, "Title": "Dev", "Company": company, "Score": score,
+                           "Status": status, "created_at": created or datetime.utcnow(),
+                           "updated_at": created or datetime.utcnow()})
+
+
+def test_candidate_jobs_include_recent_unqueued_backlog():
+    db = fresh_db()
+    now = datetime.utcnow()
+    since = now - timedelta(minutes=5)
+    _job(db, "https://j/new", "New", 70, now)                       # this run's scrape
+    _job(db, "https://j/left1", "Left1", 90, now - timedelta(hours=5))   # qualified earlier, never queued
+    _job(db, "https://j/left2", "Left2", 80, now - timedelta(days=2))
+    _job(db, "https://j/old", "Old", 99, now - timedelta(days=5))        # too old
+    _job(db, "https://j/sent", "Sent", 99, now - timedelta(hours=2))     # already in the queue as sent
+    _job(db, "https://j/skip", "Skipped", 99, now - timedelta(hours=2))
+    _job(db, "https://j/pend", "Pending", 99, now - timedelta(hours=2))
+    _job(db, "https://j/other", "Other", 99, now - timedelta(hours=2), status="Pending Outreach")
+    db["jobs"].insert_one({"userId": ObjectId(), "ReferenceURL": "https://j/foreign", "Company": "Foreign", "Score": 99,
+                           "Status": "Filtered", "created_at": now})  # another user's job
+    for ref, status in (("https://j/sent", "sent"), ("https://j/skip", "skipped"), ("https://j/pend", "pending_approval")):
+        q.upsert_item(USER, ref, {"title": "Dev", "company": ref, "status": status, "draft": {}}, db)
+    refs = [j["ReferenceURL"] for j in runner.candidate_jobs(USER, since, 10, db, now=now)]
+    assert refs == ["https://j/new", "https://j/left1", "https://j/left2"], refs  # this run's jobs first, then backlog
+    assert [j["ReferenceURL"] for j in runner.candidate_jobs(USER, since, 2, db, now=now)] ==         ["https://j/new", "https://j/left1"]  # bounded by the limit
+    assert [j["ReferenceURL"] for j in runner.candidate_jobs(USER, since, 1, db, now=now)] == ["https://j/new"]
+
+
+def test_queued_backlog_does_not_starve_the_limit():
+    db = fresh_db()
+    now = datetime.utcnow()
+    for i in range(40):  # 40 best-scored jobs that are queued already (stuck in Filtered), then one real candidate
+        _job(db, f"https://j/q{i}", f"Q{i}", 95, now - timedelta(hours=3))
+        q.upsert_item(USER, f"https://j/q{i}", {"title": "Dev", "company": f"Q{i}", "status": "sent", "draft": {}}, db)
+    _job(db, "https://j/real", "Real", 60, now - timedelta(hours=3))
+    refs = [j["ReferenceURL"] for j in runner.candidate_jobs(USER, now, 2, db, now=now)]
+    assert refs == ["https://j/real"], refs
+
+
+def _run_with_jobs(db, jd_runner, refs=("https://r/1", "https://r/2", "https://r/3")):
+    st.save_settings(USER, {"enabled": True, "activeHours": {"start": "00:00", "end": "00:00"}}, db)
+    for i, ref in enumerate(refs):
+        _job(db, ref, f"Company{i}", 90 - i)
+    run_id = runner.create_run_doc(USER, db, trigger="manual", source="dashboard")
+    return run_id
+
+
+def test_a_crashing_job_does_not_stop_the_run():
+    db = fresh_db()
+    run_id = _run_with_jobs(db, None)
+    calls = []
+
+    def jd_runner(job):
+        calls.append(job["ReferenceURL"])
+        if job["ReferenceURL"] == "https://r/1":
+            raise SystemExit(1)            # a child's exit leaking out
+        if job["ReferenceURL"] == "https://r/2":
+            raise OSError("child process died")
+        return {}
+
+    with _RunEnv():
+        result = runner.run_for_user(USER, trigger="manual", db=db, dry_run=False, scraper=lambda *a: (0, ""),
+                                     jd_runner=jd_runner, run_id=run_id)
+    assert calls == ["https://r/1", "https://r/2", "https://r/3"]
+    run = db["automation_runs"].find_one({"_id": run_id})
+    assert run["status"] == "ok" and run["phase"] == "done" and result["status"] == "ok"
+    assert [i["outcome"] for i in run["items"]] == ["error", "error", "queued_pending_email"], run["items"]
+    assert len(run["summary"]["errors"]) == 2 and run["summary"]["queued"] == 1
+    assert any("crashed" in line for line in run["log"])
+
+
+def test_interrupted_run_still_gets_a_final_status():
+    db = fresh_db()
+    run_id = _run_with_jobs(db, None)
+
+    def jd_runner(job):
+        raise KeyboardInterrupt()
+
+    with _RunEnv():
+        try:
+            runner.run_for_user(USER, trigger="manual", db=db, dry_run=False, scraper=lambda *a: (0, ""),
+                                jd_runner=jd_runner, run_id=run_id)
+            raise AssertionError("KeyboardInterrupt must propagate")
+        except KeyboardInterrupt:
+            pass
+    run = db["automation_runs"].find_one({"_id": run_id})
+    assert run["status"] == "error" and run["phase"] == "done" and "Interrupted" in run["phaseDetail"]
+    assert isinstance(run["finishedAt"], datetime)
+
+
+def test_run_gets_a_status_even_when_finish_fails():
+    db = fresh_db()
+    run_id = _run_with_jobs(db, None, refs=())
+    saved = st.save_settings
+    calls = {"n": 0}
+
+    def flaky_save(*a, **kw):
+        calls["n"] += 1
+        raise RuntimeError("db hiccup")
+
+    st.save_settings = flaky_save
+    try:
+        with _RunEnv():
+            result = runner.run_for_user(USER, trigger="manual", db=db, dry_run=False, scraper=lambda *a: (0, ""),
+                                         jd_runner=lambda j: {}, run_id=run_id)
+    finally:
+        st.save_settings = saved
+    assert calls["n"] >= 1 and result["status"] in ("ok", "error")
+    run = db["automation_runs"].find_one({"_id": run_id})
+    assert run["status"] not in runner.ACTIVE_STATUSES and run["phase"] == "done", run  # never left "running"
+
+
+def test_jd_parser_child_failure_returns_no_data():
+    import subprocess
+    from scraper_engine import utils
+    saved = utils.run_cmd
+    utils.run_cmd = lambda *a, **kw: subprocess.CompletedProcess(a[0], 3221225786, "", "killed")  # STATUS_CONTROL_C_EXIT
+    try:
+        assert runner.run_jd_parser({"ReferenceURL": "https://www.linkedin.com/jobs/view/1/"}) == {}
+    finally:
+        utils.run_cmd = saved
+
+
+
+# --- AI-written emails ----------------------------------------------------------------------------------
+
+AI_CALLS = []
+
+
+def _stub_ai(source="ai"):
+    def fake(job, candidate, recruiter=None, research="", samples=None, recent_drafts=None):
+        AI_CALLS.append({"job": job, "candidate": candidate, "recruiter": recruiter, "research": research,
+                         "samples": samples, "recent": recent_drafts})
+        return {"subject": f"AI: {job['title']}", "body": f"Hi, AI body for {job['company']}", "archetype": "direct",
+                "pair": {}, "source": source, "checks": []}
+    return fake
+
+
+def _ai_job(ref, company, score=92):
+    return {"ReferenceURL": ref, "Title": "Dev", "Company": company, "Score": score, "Description": "Build APIs"}
+
+
+def test_build_draft_ai_first_then_template_then_default():
+    db = fresh_db()
+    user = db["users"].find_one({"_id": USER})
+    user["writingSamples"] = ["A sample of how I write to recruiters, long enough."]
+    cfg = user["emailConfig"]
+    ctx = {"description": "Build APIs", "research": "R", "recruiter": {"name": "Asha", "title": "TA"},
+           "recent_drafts": ["old body"]}
+    AI_CALLS.clear()
+    outreach.ai_write = _stub_ai("ai")
+    d = outreach.build_draft(user, cfg, "Dev", "Alpha", "Asha", ai=ctx)
+    assert d["source"] == "ai" and d["archetype"] == "direct" and d["subject"] == "AI: Dev"
+    call = AI_CALLS[0]
+    assert call["samples"] == user["writingSamples"] and call["recent"] == ["old body"] and call["research"] == "R"
+    assert call["recruiter"]["name"] == "Asha" and call["job"]["description"] == "Build APIs"
+    assert call["candidate"]["name"] == "Test User"  # from the user's own record
+    outreach.ai_write = _stub_ai("repaired")
+    assert outreach.build_draft(user, cfg, "Dev", "Alpha", "Asha", ai=ctx)["source"] == "repaired"
+    # The writer fell back to its own template, or raised: the saved template, then the default
+    outreach.ai_write = _stub_ai("template")
+    d = outreach.build_draft(user, cfg, "Dev", "Alpha", "Asha", ai=ctx)
+    assert d["source"] == "template" and d["body"] == "Hi Asha, about Alpha, specifically regarding the Dev role."
+
+    def boom(*a, **k):
+        raise RuntimeError("groq down")
+    outreach.ai_write = boom
+    assert outreach.build_draft(user, cfg, "Dev", "Alpha", "Asha", ai=ctx)["source"] == "template"
+    assert outreach.build_draft(user, {}, "Dev", "Alpha", "Asha", ai=ctx)["source"] == "default"
+    # "template" mode (and no ai context) never calls the writer
+    AI_CALLS.clear()
+    outreach.ai_write = _stub_ai("ai")
+    assert outreach.build_draft(user, cfg, "Dev", "Alpha", "Asha", ai=ctx, email_writing="template")["source"] == "template"
+    assert outreach.build_draft(user, cfg, "Dev", "Alpha", "Asha")["source"] == "template"
+    llm = {"subject": "S", "body": "B"}
+    assert outreach.build_draft(user, {}, "Dev", "Alpha", llm_draft=llm, primary=True, ai=ctx,
+                                email_writing="template")["source"] == "llm"
+    assert AI_CALLS == []
+    # emailWriting is a setting: default "ai", junk falls back, "template" is kept
+    assert st.normalize({})["emailWriting"] == "ai" and st.normalize({"emailWriting": "x"})["emailWriting"] == "ai"
+    assert st.normalize({"emailWriting": "template"})["emailWriting"] == "template"
+
+
+def test_process_job_stores_ai_source_and_uses_recent_drafts_and_mode():
+    db = fresh_db()
+    sent = []
+    _patch_smtp(sent)
+    outreach.ai_write = _stub_ai("ai")
+    AI_CALLS.clear()
+    s = st.normalize({"enabled": True, "activeHours": {"start": "00:00", "end": "00:00"}})
+    for ref, co in (("https://ai/1", "Gamma"), ("https://ai/2", "Delta")):
+        db["jobs"].insert_one(dict(_ai_job(ref, co), userId=USER, Status="Filtered"))
+    runner.process_job_item(_ai_job("https://ai/1", "Gamma"), USER, s, db, jd_runner=lambda j: {"companyDetail": "Makes X"})
+    item = q.find_item(USER, "https://ai/1", db)
+    assert item["draft"]["source"] == "ai" and item["draft"]["archetype"] == "direct"
+    assert AI_CALLS[0]["research"] == "Makes X" and AI_CALLS[0]["recent"] == []
+    runner.process_job_item(_ai_job("https://ai/2", "Delta"), USER, s, db, jd_runner=lambda j: {})
+    assert AI_CALLS[1]["recent"] == [item["draft"]["body"]]  # the user's earlier draft
+    # template mode: old behaviour, the writer is not called
+    AI_CALLS.clear()
+    s2 = st.normalize({"enabled": True, "emailWriting": "template", "activeHours": {"start": "00:00", "end": "00:00"}})
+    runner.process_job_item(_ai_job("https://ai/3", "Epsilon"), USER, s2, db, jd_runner=lambda j: {})
+    assert q.find_item(USER, "https://ai/3", db)["draft"]["source"] == "template" and AI_CALLS == []
+    # dry-run never calls the writer either
+    runner.process_job_item(_ai_job("https://ai/4", "Zeta"), USER, s, db, dry_run=True)
+    assert AI_CALLS == []
+
+
+def _sent_ai(db, n, source="ai", status="sent"):
+    for i in range(n):
+        db["automation_queue"].insert_one({"userId": USER, "jobRef": f"https://old/{source}/{status}/{ObjectId()}",
+                                           "status": status, "sentAt": datetime.utcnow() - timedelta(days=60),
+                                           "draft": {"subject": "S", "body": f"B{i}", "source": source}})
+
+
+def test_first_ten_ai_emails_need_review_before_auto_send():
+    db = fresh_db()
+    sent = []
+    _patch_smtp(sent)
+    good = {"contactEmail": "hr@acme.io", "emailVerified": True, "emailLabel": "verified", "score": 90}
+    ai_item, tpl_item = dict(good, draft={"source": "ai"}), dict(good, draft={"source": "template"})
+    assert st.auto_send_decision(ai_item, SETTINGS, NOON, 0, False, ai_reviewed=9) == \
+        (False, "AI-written email: review needed (9/10 reviewed)")
+    assert st.auto_send_decision(dict(good, draft={"source": "repaired"}), SETTINGS, NOON, 0, False, ai_reviewed=0)[0] is False
+    assert st.auto_send_decision(ai_item, SETTINGS, NOON, 0, False, ai_reviewed=10) == (True, "")
+    assert st.auto_send_decision(tpl_item, SETTINGS, NOON, 0, False, ai_reviewed=0) == (True, "")
+    # counted: this user's sent items with an AI source only (not template, not unsent, not other users)
+    _sent_ai(db, 3, "ai")
+    _sent_ai(db, 2, "repaired")
+    _sent_ai(db, 4, "template")
+    _sent_ai(db, 5, "ai", status="pending_approval")
+    db["automation_queue"].insert_one({"userId": ObjectId(), "jobRef": "x", "status": "sent", "draft": {"source": "ai"}})
+    assert st.ai_reviewed_count(USER, db) == 5
+    # the send path enforces it for every auto-send, whatever the caller did
+    item = q.upsert_item(USER, "https://jobs/ai1", {"title": "Dev", "company": "Acme", "contactEmail": "hr@acme.io",
+                                                    "emailVerified": True, "emailLabel": "verified", "score": 90,
+                                                    "status": "pending_approval",
+                                                    "draft": {"subject": "S", "body": "B", "source": "ai"}}, db)
+    ok, msg = outreach.send_queue_item(item, db, auto=True)
+    assert not ok and msg == "AI-written email: review needed (5/10 reviewed)" and sent == []
+    assert q.get_item(item["_id"], db)["status"] == "pending_approval"
+    # a send the user approves is allowed, and counts as reviewed
+    ok, msg = outreach.send_queue_item(q.set_status(item["_id"], "approved", db), db, auto=False)
+    assert ok and st.ai_reviewed_count(USER, db) == 6
+    _sent_ai(db, 4, "ai")
+    item2 = q.upsert_item(USER, "https://jobs/ai2", {"title": "Dev", "company": "Other Co", "contactEmail": "x@other.io",
+                                                     "emailVerified": True, "emailLabel": "verified", "score": 90,
+                                                     "status": "pending_approval",
+                                                     "draft": {"subject": "S", "body": "B2", "source": "ai"}}, db)
+    ok, msg = outreach.send_queue_item(item2, db, auto=True)
+    assert ok, msg  # 10 AI emails sent: auto-send is open
+    # runner path: a fresh AI draft goes to pending_approval with the reason while the count is low
+    db2 = fresh_db()
+    _patch_smtp(sent)
+    outreach.ai_write = _stub_ai("ai")
+    s = st.normalize({"enabled": True, "activeHours": {"start": "00:00", "end": "00:00"}})
+    db2["jobs"].insert_one(dict(_ai_job("https://ai/r1", "Alpha"), userId=USER, Status="Filtered"))
+    before = len(sent)
+    entry = runner.process_job_item(_ai_job("https://ai/r1", "Alpha"), USER, s, db2, jd_runner=lambda j: {})
+    assert entry["outcome"] == "queued_pending_approval" and len(sent) == before
+    assert q.find_item(USER, "https://ai/r1", db2)["reason"] == "AI-written email: review needed (0/10 reviewed)"
+    _sent_ai(db2, 10, "ai")
+    db2["jobs"].insert_one(dict(_ai_job("https://ai/r2", "Beta"), userId=USER, Status="Filtered"))
+    entry = runner.process_job_item(_ai_job("https://ai/r2", "Beta"), USER, s, db2, jd_runner=lambda j: {})
+    assert entry["outcome"] == "auto_sent" and len(sent) == before + 1
+
+
+def test_stale_run_lock_from_a_dead_pid_does_not_block():
+    import tempfile
+    from automation.util import PidLock
+    path = os.path.join(tempfile.mkdtemp(), ".automation_run.lock")
+    with open(path, "w") as f:
+        f.write("999999999")  # no such process
+    lock = PidLock(path)
+    assert lock.acquire() and lock.held
+    with open(path) as f:
+        assert f.read() == str(os.getpid())
+    lock.release()
+    assert not os.path.exists(path)
+    with open(path, "w") as f:
+        f.write("")  # a half-written lock
+    assert PidLock(path).acquire()
 
 
 def _run_all():

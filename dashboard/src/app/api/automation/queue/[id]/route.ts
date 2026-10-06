@@ -2,9 +2,24 @@ import { requireAuth, unauthorizedResponse } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
 import { getDb } from '@/app/lib/db';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { EMAIL_RE, serializeQueueItem } from '@/app/lib/automation';
+import { runPythonJson } from '@/app/lib/python';
 
-const ACTIONS = ['send', 'skip', 'set_email', 'edit_draft'] as const;
+const ACTIONS = ['send', 'skip', 'set_email', 'edit_draft', 'rewrite'] as const;
+const REWRITE_STATUSES = ['pending_email', 'pending_approval'];
+const RECENT_DRAFTS = 10;
+
+interface WriteResult {
+  success: boolean;
+  subject?: string;
+  body?: string;
+  archetype?: string;
+  source?: 'ai' | 'repaired' | 'template';
+  error?: string;
+}
 const OPEN_STATUSES = ['pending_email', 'pending_approval', 'failed'];
 
 /**
@@ -22,7 +37,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const body = await request.json().catch(() => null);
     const action = body?.action;
     if (!(ACTIONS as readonly string[]).includes(action)) {
-      return NextResponse.json({ error: 'action must be send, skip, set_email or edit_draft' }, { status: 400 });
+      return NextResponse.json({ error: 'action must be send, skip, set_email, edit_draft or rewrite' }, { status: 400 });
     }
 
     const db = await getDb();
@@ -89,7 +104,64 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           return NextResponse.json({ error: `Cannot edit the draft of an item with status "${item.status}"` }, { status: 409 });
         }
         filter = { ...filter, status: item.status };
-        $set = { ...$set, draft: { subject, body: draftBody } };
+        // Keep source / archetype: an edited AI draft is still an AI-written one
+        $set =
+          item.draft && typeof item.draft === 'object'
+            ? { ...$set, 'draft.subject': subject, 'draft.body': draftBody }
+            : { ...$set, draft: { subject, body: draftBody } };
+        break;
+      }
+      case 'rewrite': {
+        if (!REWRITE_STATUSES.includes(item.status)) {
+          return NextResponse.json({ error: `Cannot rewrite the draft of an item with status "${item.status}"` }, { status: 409 });
+        }
+        const job = await db.collection('jobs').findOne(
+          { userId, $or: [{ ReferenceURL: item.jobRef }, { url: item.jobRef }] },
+          { projection: { Description: 1, description: 1, companyDetail: 1 } }
+        );
+        const recent = await coll
+          .find({ userId, _id: { $ne: _id }, 'draft.body': { $exists: true } }, { projection: { 'draft.body': 1 } })
+          .sort({ createdAt: -1 })
+          .limit(RECENT_DRAFTS)
+          .toArray();
+        const payload = {
+          title: String(item.title || ''),
+          company: String(item.company || ''),
+          description: String(job?.Description || job?.description || '').slice(0, 8000),
+          research: String(job?.companyDetail || '').slice(0, 2000),
+          recruiter: item.contactName || item.contactTitle
+            ? { name: String(item.contactName || ''), title: String(item.contactTitle || '') }
+            : null,
+          recentDrafts: recent.map((r) => String(r.draft?.body || '')).filter(Boolean),
+          currentDraft: String(item.draft?.body || '').slice(0, 6000),
+        };
+        const jobFile = path.join(os.tmpdir(), `outreach_job_${Date.now()}_${Math.random().toString(36).slice(2)}.json`);
+        let written: WriteResult;
+        try {
+          fs.writeFileSync(jobFile, JSON.stringify(payload), 'utf8');
+          written = await runPythonJson<WriteResult>(
+            ['outreach_writer.py', '--kind', 'email', '--user-id', userId.toString(), '--job-file', jobFile],
+            120_000
+          );
+        } catch (err) {
+          console.error('Error rewriting the draft:', err);
+          return NextResponse.json({ error: (err instanceof Error && err.message) || 'Could not rewrite the draft.' }, { status: 500 });
+        } finally {
+          try { fs.unlinkSync(jobFile); } catch {}
+        }
+        if (!written.success || !written.body) {
+          return NextResponse.json({ error: written.error || 'Could not rewrite the draft.' }, { status: 500 });
+        }
+        filter = { ...filter, status: item.status };
+        $set = {
+          ...$set,
+          draft: {
+            subject: written.subject || item.draft?.subject || '',
+            body: written.body,
+            source: written.source || 'template',
+            archetype: written.archetype || null,
+          },
+        };
         break;
       }
     }

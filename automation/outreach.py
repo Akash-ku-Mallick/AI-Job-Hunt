@@ -12,6 +12,9 @@ from . import settings as st
 
 log = logging.getLogger("automation")
 
+RECENT_DRAFTS = 10
+AI_SOURCES = st.AI_SOURCES
+
 DEFAULT_SUBJECT = "Application for {title} - {senderName}"
 DEFAULT_BODY = ("Dear {company} Hiring Team,\n\nI am writing to express my strong interest in the {title} role at "
                 "{company}. My experience aligns closely with the requirements of this role.\n\nBest regards,\n{senderName}")
@@ -73,12 +76,31 @@ def fill_template(text, values):
     return out
 
 
-def build_draft(user_doc, email_cfg, title, company, contact_name=None, llm_draft=None, primary=False):
+def recent_draft_bodies(user_id, db=None, limit=RECENT_DRAFTS):
+    """Bodies of the user's last `limit` queue drafts (newest first): the AI writer avoids repeating them."""
+    db = db if db is not None else get_db()
+    if db is None:
+        return []
+    docs = db[st.QUEUE].find({"userId": st.to_oid(user_id), "draft.body": {"$exists": True}}).sort("createdAt", -1).limit(limit)
+    return [((d.get("draft") or {}).get("body") or "") for d in docs if (d.get("draft") or {}).get("body")]
+
+
+def ai_write(job, candidate, recruiter=None, research="", samples=None, recent_drafts=None):
+    """outreach_writer.write_message("email", ...). A separate function so tests can replace it."""
+    import outreach_writer
+    return outreach_writer.write_message("email", job, candidate, recruiter=recruiter, research=research,
+                                         samples=samples, recent_drafts=recent_drafts)
+
+
+def build_draft(user_doc, email_cfg, title, company, contact_name=None, llm_draft=None, primary=False,
+                ai=None, email_writing="ai"):
     """
-    The user's saved template (emailConfig.template, placeholders {firstName} {title} {company}
-    {jobRoleSentence}) wins. Without one, the primary user gets jd_parser's LLM draft when it produced
-    one (it is written from profile_config.json, i.e. the primary user's profile), and everyone else
-    the plain default used by scraper_pipeline's auto-apply.
+    AI first: with `ai` ({description, research, recruiter: {name, title}, recent_drafts}) and email_writing
+    "ai", outreach_writer writes the email from the user's own resume profile (source "ai" | "repaired", plus
+    archetype). When it falls back or fails: the user's saved template (emailConfig.template, placeholders
+    {firstName} {title} {company} {jobRoleSentence}), then the plain default.
+    In "template" mode (or without `ai`) the old order holds: saved template, jd_parser's draft (primary user
+    only), default.
     """
     sender_name = (user_doc or {}).get("name") or ""
     first = (contact_name or "").split()[0] if (contact_name or "").strip() else "Hiring Team"
@@ -89,11 +111,24 @@ def build_draft(user_doc, email_cfg, title, company, contact_name=None, llm_draf
         "jobRoleSentence": f", specifically regarding the {title} role" if title else "",
         "senderName": sender_name,
     }
+    ai_mode = ai is not None and email_writing != "template"
+    if ai_mode:
+        try:
+            import outreach_writer
+            res = ai_write({"title": title or "", "company": company or "", "description": ai.get("description") or ""},
+                           outreach_writer.load_candidate(user_doc), recruiter=ai.get("recruiter"),
+                           research=ai.get("research") or "", samples=(user_doc or {}).get("writingSamples") or [],
+                           recent_drafts=ai.get("recent_drafts") or [])
+            if res and res.get("source") in AI_SOURCES and (res.get("subject") or "").strip() and (res.get("body") or "").strip():
+                return {"subject": res["subject"].strip(), "body": res["body"].strip(), "source": res["source"],
+                        "archetype": res.get("archetype")}
+        except Exception as e:  # noqa: BLE001 - the AI step must never stop a run
+            log.warning("AI email writing failed, using the template: %s", e)
     tpl = (email_cfg or {}).get("template") or {}
     if (tpl.get("subject") or "").strip() and (tpl.get("body") or "").strip():
         return {"subject": fill_template(tpl["subject"], values), "body": fill_template(tpl["body"], values),
                 "source": "template"}
-    if primary and llm_draft and (llm_draft.get("subject") or "").strip() and (llm_draft.get("body") or "").strip():
+    if not ai_mode and primary and llm_draft and (llm_draft.get("subject") or "").strip() and (llm_draft.get("body") or "").strip():
         return {"subject": llm_draft["subject"].strip(), "body": llm_draft["body"].strip(), "source": "llm"}
     return {"subject": fill_template(DEFAULT_SUBJECT, values).rstrip(" -"),
             "body": fill_template(DEFAULT_BODY, values), "source": "default"}
@@ -174,6 +209,10 @@ def check_send_allowed(item, db=None, auto=False):
         return False, f"Already emailed this company in the last {st.DEDUPE_DAYS} days"
     if recipient_recently_emailed(user_id, item.get("contactEmail"), db, exclude_item_id=item.get("_id")):
         return False, f"Already emailed {item.get('contactEmail')} in the last {st.DEDUPE_DAYS} days"
+    if auto and st.is_ai_draft(item):  # review the first AI emails yourself before they go out on their own
+        reviewed = st.ai_reviewed_count(user_id, db)
+        if reviewed < st.AI_REVIEW_FIRST:
+            return False, st.ai_review_reason(reviewed)
     return True, ""
 
 
@@ -234,7 +273,7 @@ def send_queue_item(item, db=None, auto=False, dry_run=None):
         item["draft"] = {k: v for k, v in build_draft(user_doc, load_user_email_config(user_doc, primary),
                                                       item.get("title"), item.get("company"),
                                                       item.get("contactName"), primary=primary).items()
-                         if k in ("subject", "body")}
+                         if k in ("subject", "body", "source")}
 
     if dry_run:
         log.info("[dry-run] would send '%s' to %s for %s at %s", item["draft"]["subject"], item["contactEmail"],

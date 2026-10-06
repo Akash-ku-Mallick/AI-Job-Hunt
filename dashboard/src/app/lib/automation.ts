@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { spawn } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import { ObjectId, type Db, type Document } from 'mongodb';
 import { resolvePythonCmd } from '@/app/lib/python';
 
@@ -35,7 +35,12 @@ export interface AutomationSettingsEditable {
   dailyEmailCap: number;
   autoSend: { enabled: boolean; minScore: number; requireVerified: boolean };
   paused: boolean;
+  /** "ai": outreach_writer writes each email (default); "template": the saved template / default text. */
+  emailWriting: EmailWriting;
 }
+
+export const EMAIL_WRITING_MODES = ['ai', 'template'] as const;
+export type EmailWriting = (typeof EMAIL_WRITING_MODES)[number];
 
 export function defaultAutomationSettings(): AutomationSettingsEditable {
   return {
@@ -47,6 +52,7 @@ export function defaultAutomationSettings(): AutomationSettingsEditable {
     dailyEmailCap: 12,
     autoSend: { enabled: true, minScore: 85, requireVerified: true },
     paused: false,
+    emailWriting: 'ai',
   };
 }
 
@@ -63,6 +69,7 @@ export function serializeSettings(doc: Document | null) {
     dailyEmailCap: typeof s.dailyEmailCap === 'number' ? s.dailyEmailCap : d.dailyEmailCap,
     autoSend: { ...d.autoSend, ...(s.autoSend || {}) },
     paused: typeof s.paused === 'boolean' ? s.paused : d.paused,
+    emailWriting: (EMAIL_WRITING_MODES as readonly string[]).includes(s.emailWriting) ? (s.emailWriting as EmailWriting) : d.emailWriting,
     lastRunAt: s.lastRunAt ?? null,
     nextRunAt: s.nextRunAt ?? null,
     lastRunStatus: s.lastRunStatus ?? null,
@@ -95,6 +102,9 @@ export function validateSettings(
     !merged.sources.every((s: unknown) => typeof s === 'string' && (AUTOMATION_SOURCES as readonly string[]).includes(s))
   ) {
     return { ok: false, error: `sources must be a non-empty subset of ${AUTOMATION_SOURCES.join(', ')}` };
+  }
+  if (!(EMAIL_WRITING_MODES as readonly string[]).includes(merged.emailWriting)) {
+    return { ok: false, error: `emailWriting must be one of ${EMAIL_WRITING_MODES.join(', ')}` };
   }
   const ah = merged.activeHours;
   if (!ah || typeof ah !== 'object' || !HHMM.test(ah.start) || !HHMM.test(ah.end)) {
@@ -131,6 +141,7 @@ export function validateSettings(
       maxJobsPerRun: merged.maxJobsPerRun,
       dailyEmailCap: merged.dailyEmailCap,
       autoSend: { enabled: as.enabled, minScore: as.minScore, requireVerified: as.requireVerified },
+      emailWriting: merged.emailWriting as EmailWriting,
     },
   };
 }
@@ -326,8 +337,8 @@ export function busyReason(): string | null {
   return null;
 }
 
-/** Spawns `python <args>` from the repo root, detached from the dashboard and without a console window. */
-export function spawnDetached(args: string[], logFile?: string): Promise<number> {
+/** Plain spawn: detached from the dashboard, but still inside its process tree / job object on Windows. */
+function spawnPlain(args: string[], logFile?: string): Promise<number> {
   return new Promise((resolve, reject) => {
     let fd: number | 'ignore' = 'ignore';
     if (logFile) {
@@ -348,6 +359,55 @@ export function spawnDetached(args: string[], logFile?: string): Promise<number>
       resolve(child.pid ?? 0);
     });
   });
+}
+
+/**
+ * Windows: starts the process through WMI (Win32_Process.Create), so its parent is the WMI service, not the
+ * dashboard: stopping or restarting `next dev` (which kills its process tree / job object) does not take the worker
+ * or a running automation run with it. Output goes to the log file via `cmd /c "... >> log 2>&1"`.
+ * Resolves with the pid of that cmd.exe, which lives exactly as long as the python process under it (python writes
+ * its own pid into the run document / heartbeat when it starts, so a stale-run check never sees a dead pid).
+ */
+function spawnViaWmi(args: string[], logFile?: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    if (logFile) fs.mkdirSync(path.dirname(logFile), { recursive: true });
+    const q = (v: string) => `"${v}"`;
+    const inner =
+      `set PYTHONIOENCODING=utf-8&& ${q(resolvePythonCmd())} -u ${args.map(q).join(' ')} ` +
+      (logFile ? `>> ${q(logFile)} 2>&1` : '>NUL 2>&1');
+    const script =
+      "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$env:JH_CMDLINE; CurrentDirectory=$env:JH_CWD}; " +
+      'if ($r.ReturnValue -ne 0) { exit 3 }; Write-Output $r.ProcessId';
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', script],
+      {
+        windowsHide: true,
+        timeout: 20_000,
+        env: { ...process.env, JH_CMDLINE: `cmd.exe /d /s /c "${inner}"`, JH_CWD: projectRoot },
+      },
+      (err, stdout) => {
+        const pid = Number(String(stdout).trim().split(/\s+/).pop());
+        if (err || !Number.isInteger(pid) || pid <= 0) return reject(err ?? new Error('WMI did not return a pid'));
+        resolve(pid);
+      }
+    );
+  });
+}
+
+/**
+ * Spawns `python <args>` from the repo root without a console window, independent of the dashboard process
+ * (on Windows through WMI, see spawnViaWmi; if that fails, or elsewhere, a detached child).
+ */
+export async function spawnDetached(args: string[], logFile?: string): Promise<number> {
+  if (process.platform === 'win32') {
+    try {
+      return await spawnViaWmi(args, logFile);
+    } catch (err) {
+      console.warn('WMI launch failed, falling back to a plain spawn:', err);
+    }
+  }
+  return spawnPlain(args, logFile);
 }
 
 /**

@@ -25,7 +25,11 @@ DEFAULTS = {
     "dailyEmailCap": 12,
     "autoSend": {"enabled": True, "minScore": 85, "requireVerified": True},
     "paused": False,
+    "emailWriting": "ai",  # "ai": outreach_writer writes each email; "template": the saved template / default
 }
+EMAIL_WRITING_MODES = ("ai", "template")
+AI_SOURCES = ("ai", "repaired")
+AI_REVIEW_FIRST = 10  # AI-written emails are only auto-sent after the user has sent this many of them
 
 
 def to_oid(value):
@@ -56,6 +60,8 @@ def normalize(settings):
             s[key] = max(0, int(s[key]))
         except (TypeError, ValueError):
             s[key] = DEFAULTS[key]
+    if s.get("emailWriting") not in EMAIL_WRITING_MODES:
+        s["emailWriting"] = DEFAULTS["emailWriting"]
     sources = [str(x).lower().strip() for x in (s.get("sources") or [])]
     sources = [x for x in sources if x in VALID_SOURCES]
     s["sources"] = sources or list(DEFAULTS["sources"])
@@ -224,13 +230,33 @@ def email_is_verified(item):
     return bool(item.get("emailVerified")) and (not label or label == "verified")
 
 
-def auto_send_decision(item, settings, now_local=None, sent_today=0, recently_contacted=False, manual_run=False):
+def is_ai_draft(item):
+    return ((item or {}).get("draft") or {}).get("source") in AI_SOURCES
+
+
+def ai_reviewed_count(user_id, db=None):
+    """AI-written emails (draft.source ai/repaired) this user has sent: they reviewed or approved each one."""
+    db = db if db is not None else get_db()
+    if db is None:
+        return 0
+    return db[QUEUE].count_documents({"userId": to_oid(user_id), "status": "sent",
+                                      "draft.source": {"$in": list(AI_SOURCES)}})
+
+
+def ai_review_reason(reviewed):
+    return f"AI-written email: review needed ({reviewed}/{AI_REVIEW_FIRST} reviewed)"
+
+
+def auto_send_decision(item, settings, now_local=None, sent_today=0, recently_contacted=False, manual_run=False,
+                       ai_reviewed=None):
     """
     Returns (auto_send, reason). The docs/automation.md rule: auto-send enabled AND score >= minScore AND a
     verified email (always; requireVerified no longer turns this off) AND automation not paused AND automation
     enabled (not needed inside a run the user started, manual_run: such runs go ahead while automation is off,
     like the worker's manual runs) AND inside active hours AND under the daily cap AND no email to the company
-    in the last 30 days. `reason` names the first check that failed.
+    in the last 30 days AND, for an AI-written draft, at least AI_REVIEW_FIRST AI emails already sent by the user
+    (`ai_reviewed`, see ai_reviewed_count; None skips the check, outreach.check_send_allowed repeats it at send
+    time). `reason` names the first check that failed.
     """
     auto = (settings or {}).get("autoSend") or {}
     if not item.get("contactEmail"):
@@ -261,4 +287,6 @@ def auto_send_decision(item, settings, now_local=None, sent_today=0, recently_co
         return False, f"Daily email cap reached ({sent_today}/{cap})"
     if recently_contacted:
         return False, f"Already emailed this company in the last {DEDUPE_DAYS} days"
+    if ai_reviewed is not None and is_ai_draft(item) and ai_reviewed < AI_REVIEW_FIRST:
+        return False, ai_review_reason(ai_reviewed)
     return True, ""

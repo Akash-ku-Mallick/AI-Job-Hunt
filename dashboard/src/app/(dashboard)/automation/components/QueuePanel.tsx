@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BadgeCheck, Check, ExternalLink, Inbox, Loader2, Mail, Pencil, Send, X } from "lucide-react";
+import { BadgeCheck, Check, ExternalLink, Inbox, Loader2, Mail, Pencil, Send, Sparkles, X } from "lucide-react";
 import toast from "react-hot-toast";
 import { Pagination } from "@/components/Pagination";
 import {
@@ -135,10 +135,12 @@ function QueueRow({ item, onEditDraft }: { item: AutomationQueueItem; onEditDraf
 
   const open = item.status === "pending_email" || item.status === "pending_approval" || item.status === "failed";
   const canSend = item.status === "pending_approval";
+  const canRewrite = item.status === "pending_email" || item.status === "pending_approval";
+  const source = item.draft?.source;
   const canSkip = open || item.status === "approved";
 
   const act = async (
-    payload: { action: "send"; email?: string } | { action: "skip" } | { action: "set_email"; email: string },
+    payload: { action: "send"; email?: string } | { action: "skip" } | { action: "set_email"; email: string } | { action: "rewrite" },
     success: string
   ) => {
     try {
@@ -176,6 +178,18 @@ function QueueRow({ item, onEditDraft }: { item: AutomationQueueItem; onEditDraf
           {item.company}
           {item.location ? ` · ${item.location}` : ""}
         </p>
+        {source && (
+          <span
+            className={`inline-block mt-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${
+              source === "ai" || source === "repaired"
+                ? "bg-violet-500/10 text-violet-300 border-violet-500/30"
+                : "bg-slate-800 text-slate-400 border-slate-700"
+            }`}
+            title={item.draft?.archetype ? `Style: ${item.draft.archetype}` : undefined}
+          >
+            {source === "ai" || source === "repaired" ? "AI-written" : "Template"}
+          </span>
+        )}
       </div>
 
       <div className="lg:col-span-1">
@@ -262,6 +276,16 @@ function QueueRow({ item, onEditDraft }: { item: AutomationQueueItem; onEditDraf
             className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 cursor-pointer"
           >
             <Pencil size={12} /> Draft
+          </button>
+        )}
+        {canRewrite && (
+          <button
+            onClick={() => act({ action: "rewrite" }, "Draft rewritten")}
+            disabled={isLoading}
+            title="Write a fresh draft with AI"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-violet-600/15 text-violet-300 border border-violet-500/30 hover:bg-violet-600/25 disabled:opacity-50 cursor-pointer"
+          >
+            {isLoading ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />} Rewrite with AI
           </button>
         )}
         {canSkip && (
