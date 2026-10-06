@@ -1,6 +1,8 @@
 import os
 import json
 import re
+import time
+import threading
 from datetime import datetime
 from pymongo import MongoClient, errors
 from dotenv import load_dotenv
@@ -15,27 +17,88 @@ MONGO_URI = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
 DB_NAME = os.getenv("MONGODB_DB_NAME", "job_hunt_db")
 
 _client = None
+_client_lock = threading.Lock()
+_last_failure = 0.0
+_RECONNECT_BACKOFF_S = 5.0   # don't hammer an unreachable server on every call
+_PROBE_TIMEOUT_MS = 6000     # quick "is the server reachable at all" check (offline detection)
+
+# Atlas replica sets have short blips / primary elections (a few seconds). The long-lived client
+# must wait them out instead of failing fast, so selection timeout is generous.
+_CLIENT_OPTIONS = dict(
+    serverSelectionTimeoutMS=15000,
+    connectTimeoutMS=10000,
+    socketTimeoutMS=45000,
+    maxIdleTimeMS=60000,
+    retryWrites=True,
+    retryReads=True,
+)
+
+TRANSIENT_ERRORS = (errors.AutoReconnect, errors.ServerSelectionTimeoutError, errors.NetworkTimeout)
+
+
+def _probe(uri):
+    """Fast reachability check with a short timeout; returns True/False."""
+    probe = None
+    try:
+        probe = MongoClient(uri, serverSelectionTimeoutMS=_PROBE_TIMEOUT_MS, connectTimeoutMS=_PROBE_TIMEOUT_MS)
+        probe.admin.command('ping')
+        return True
+    except Exception:
+        return False
+    finally:
+        if probe is not None:
+            try:
+                probe.close()
+            except Exception:
+                pass
+
 
 def get_mongo_client():
-    global _client
-    if _client is None:
+    """Returns the process-wide MongoClient, or None if the server is unreachable.
+    A failed connection is NOT cached forever: it is retried after a short backoff."""
+    global _client, _last_failure
+    if _client is not None:
+        return _client
+    with _client_lock:
+        if _client is not None:
+            return _client
+        if _last_failure and (time.time() - _last_failure) < _RECONNECT_BACKOFF_S:
+            return None
         try:
-            _client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=2000)
-            # Test connection
-            _client.admin.command('ping')
-        except errors.ConnectionFailure:
+            if not _probe(MONGO_URI):
+                _last_failure = time.time()
+                return None
+            _client = MongoClient(MONGO_URI, **_CLIENT_OPTIONS)
+            _last_failure = 0.0
+        except Exception:
             _client = None
+            _last_failure = time.time()
     return _client
 
+
 def is_connected():
-    client = get_mongo_client()
-    return client is not None
+    return get_mongo_client() is not None
+
 
 def get_db():
     client = get_mongo_client()
     if client is not None:
         return client[DB_NAME]
     return None
+
+
+def with_retry(fn, attempts=3, base_delay=1):
+    """Run fn() and retry on transient Mongo errors (AutoReconnect, ServerSelectionTimeout,
+    NetworkTimeout) with exponential backoff. Re-raises the last error."""
+    last = None
+    for i in range(max(1, attempts)):
+        try:
+            return fn()
+        except TRANSIENT_ERRORS as e:
+            last = e
+            if i < attempts - 1:
+                time.sleep(base_delay * (2 ** i))
+    raise last
 
 def get_primary_user_id(db=None):
     """Retrieves the primary user ObjectId from users collection."""

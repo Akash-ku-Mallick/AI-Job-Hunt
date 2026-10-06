@@ -47,7 +47,11 @@ function createClientPromise(): Promise<MongoClient> {
   const uri = getMongoUri();
   const client = new MongoClient(uri, {
     serverSelectionTimeoutMS: 15000, // 15 seconds allows for cold TLS handshake & DNS SRV lookups
-    connectTimeoutMS: 15000
+    connectTimeoutMS: 15000,
+    socketTimeoutMS: 45000,
+    maxIdleTimeMS: 60000,
+    retryWrites: true,
+    retryReads: true
   });
 
   return client.connect().then(
@@ -59,6 +63,7 @@ function createClientPromise(): Promise<MongoClient> {
       global._lastMongoError = err;
       // Clear cached promise on failure so next request retries instead of being stuck permanently
       global._mongoClientPromise = undefined;
+      client.close().catch(() => {});
       throw err;
     }
   );
