@@ -63,6 +63,37 @@ NAME_STOP = {"us", "our", "the", "team", "email", "mail", "phone", "number", "de
              "naukri", "indeed", "apply", "job", "jobs", "careers", "please", "kindly", "this", "that", "pvt",
              "ltd", "technologies", "solutions", "services", "india", "confidential", "partner", "specialist",
              "mr", "ms", "mrs", "dr", "share", "send", "call", "contact", "immediate", "joiners", "joiner"}
+# Job / department / common words that are never a person's name (checked on every token and on the whole name).
+NOT_A_NAME = NAME_STOP | {
+    "business", "development", "operations", "operation", "sales", "marketing", "engineering", "engineer", "software",
+    "product", "finance", "accounts", "account", "admin", "administration", "management", "support", "customer",
+    "service", "technical", "technology", "digital", "data", "analytics", "design", "research", "legal", "people",
+    "culture", "staff", "staffing", "employee", "employees", "candidate", "candidates", "applicant", "applicants",
+    "api", "apis", "platform", "cloud", "global", "general", "group", "office", "branch", "desk", "center", "centre",
+    "career", "careers", "work", "team", "teams", "member", "members", "officer", "analyst", "consultant", "developer",
+    "intern", "internship", "fresher", "freshers", "remote", "hybrid", "onsite", "location", "salary", "benefits",
+    "experience", "skills", "requirements", "responsibilities", "role", "position", "opening", "openings", "vacancy",
+    "interested", "candidates", "interview", "screening", "referral", "referrals", "other", "any", "all", "more",
+    "details", "below", "above", "link", "website", "site", "page", "portal", "form", "id", "ids", "co", "inc",
+    "llc", "limited", "private", "corp", "corporation", "enterprise", "enterprises", "systems", "labs", "ai",
+    "tech", "infotech", "consulting", "consultancy", "agency", "network", "networks", "software", "startup",
+    "growth", "revenue", "strategy", "success", "delivery", "program", "project", "projects", "executive",
+    "hrbp", "ta", "vp", "ceo", "cto", "coo", "cfo", "founder", "cofounder", "co-founder", "president", "chief"}
+
+
+def is_plausible_person_name(name, company=""):
+    """True only when `name` looks like a real person: capitalised alphabetic tokens, none a job/department/common word
+    or part of the company name, and not a single short generic word."""
+    toks = [t.strip(".,:;") for t in re.split(r"\s+", (name or "").strip()) if t.strip(".,:;")]
+    if not toks or len(toks) > 4:
+        return False
+    comp = {t for t in re.split(r"[^a-z0-9]+", (company or "").lower()) if len(t) >= 2}
+    for t in toks:
+        if not re.match(r"^[A-Z][a-zA-Z']+$", t) or len(t) < 2:
+            return False
+        if t.lower() in NOT_A_NAME or t.lower() in comp:
+            return False
+    return True
 
 TEXT_FIELDS = ("Description", "description", "JobDescription", "text", "Text", "rawText")
 EMAIL_FIELDS = ("ContactEmail", "contactEmail", "recruiterEmail", "RecruiterEmail", "posterEmail", "hrEmail", "HREmail")
@@ -144,7 +175,7 @@ def clean_person_name(raw):
     out = []
     for tok in re.split(r'\s+', (raw or "").strip()):
         t = tok.strip(".,:;")
-        if not t or t.lower() in NAME_STOP or not re.match(r"^[A-Z][a-zA-Z']+$", t):
+        if not t or t.lower() in NOT_A_NAME or not re.match(r"^[A-Z][a-zA-Z']+$", t):
             break
         out.append(t)
     return " ".join(out[:3])
@@ -211,6 +242,8 @@ def find_names(text):
     for rx, how in ((NAME_LABEL_RE, "contact label in job post"), (NAME_PHRASE_RE, "phrase in job post")):
         for m in rx.finditer(text):
             name = clean_person_name(m.group(1))
+            if rx is NAME_PHRASE_RE and len(name.split()) < 2:
+                continue  # "whatsapp Business API" etc.: a phrase match needs first + last name
             if name and name not in [n for n, _, _ in out]:
                 out.append((name, "", how))
     return out
@@ -291,12 +324,13 @@ def extract_post_contact(job, own_emails=(), known_domain=None):
 
     name = title = ""
     field_name, nkey = _first(job, NAME_FIELDS)
-    if field_name and clean_person_name(field_name):
+    if field_name and is_plausible_person_name(clean_person_name(field_name), company):
         name = clean_person_name(field_name)
         title, _ = _first(job, TITLE_FIELDS)
         evidence.append(f"name from job field {nkey}")
     else:
         names = find_names(text)
+        names = [n for n in names if is_plausible_person_name(n[0], company)]
         if names and email and len(names) > 1:  # prefer the person whose first name is in the email address
             local = email.split("@")[0]
             names.sort(key=lambda n: 0 if n[0].split()[0].lower() in local else 1)
@@ -306,7 +340,7 @@ def extract_post_contact(job, own_emails=(), known_domain=None):
     first, last = split_name(name)
     if not name and email:
         first, last = name_from_email(email)
-        if first:
+        if first and is_plausible_person_name(f"{first} {last}", company):
             name = f"{first} {last}"
             evidence.append("name inferred from the email address")
 

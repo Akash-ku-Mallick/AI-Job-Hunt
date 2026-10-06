@@ -289,7 +289,7 @@ def test_role_ranking():
         contact(db, "Rec", "Delhi", "Technical Recruiter", email="rec.delhi@acmelabs.com", location="Delhi"),
         contact(db, "Rec", "Pune", "Talent Acquisition Specialist", email="rec.pune@acmelabs.com", location="Pune, India"),
         contact(db, "HR", "Recruiter", "Recruiting / Hiring Team"),                       # placeholder without email
-        contact(db, "Bad", "Mail", "HR Manager", email="bad.mail@acmelabs.com", verificationStatus="undeliverable",
+        contact(db, "Bad", "Bounce", "HR Manager", email="bad.bounce@acmelabs.com", verificationStatus="undeliverable",
                 smtpStatus="550 5.1.1 user unknown", verifiedAt=older),
     ]
     ranked = C.rank_contacts(docs, "pune")
@@ -300,7 +300,7 @@ def test_role_ranking():
     assert [d["lastName"] for d, _, _, _ in ranked][:3] == ["New", "Old", "Delhi"]    # verified boost, newest check first
     assert C.is_placeholder(docs[4]) and not C.has_real_name(docs[4])
     # people without a usable address (candidates for a pattern-built email): the rejected one, never the placeholder
-    assert [d["lastName"] for d, _, _, _ in C.rank_contacts(docs, "pune", with_email=False)] == ["Mail"]
+    assert [d["lastName"] for d, _, _, _ in C.rank_contacts(docs, "pune", with_email=False)] == ["Bounce"]
     assert C.job_city({"Location": "Bangalore, Karnataka"}) == "bengaluru"
 
 
@@ -1536,6 +1536,28 @@ def test_mx_lookup_timeout_is_unverifiable_not_invalid():
             assert not verify.has_mx(d)
     finally:
         dns.resolver.Resolver.resolve = real
+
+
+def test_generic_words_are_never_a_person_name():
+    from hr_finder.extract import is_plausible_person_name
+    from hr_finder.result import contact_view, person_view
+    recrew = ("Nice-to-have: experience with travel APIs, WhatsApp Business API, early-stage startup experience. "
+              "Contact: Hiring Team. Reach out to Business Development. Posted by Recrew AI")
+    for desc in (recrew, "Call WhatsApp Business now", "HR: Talent Acquisition", "Contact person: Sales Team",
+                 "Hiring Manager: Operations", "Connect with Marketing", "recruiter - Recrew"):
+        p = extract_post_contact(job(desc, company="Recrew AI"))
+        assert p["name"] is None and p["firstName"] is None, (desc, p["name"])
+    p = extract_post_contact(job("Recruiter: Priya Sharma, mail priya@x.com", company="Recrew AI"))
+    assert p["name"] == "Priya Sharma"
+    for bad in ("Business", "Hiring", "Team", "HR", "Talent", "Recruitment", "Manager", "Development", "Sales",
+                "Business Development", "Priya", "", "recrew ai"):
+        assert (bad == "Priya") or not is_plausible_person_name(bad, "Recrew AI"), bad
+    assert not is_plausible_person_name("Recrew Smith", "Recrew AI")
+    assert is_plausible_person_name("Priya Sharma", "Recrew AI")
+    # a bad stored / supplied name does not propagate
+    assert contact_view({"firstName": "Business", "lastName": "", "proEmail": "a@b.com"})["name"] is None
+    assert person_view({"firstName": "Business", "lastName": ""})["name"] is None
+    assert person_view({"firstName": "Priya", "lastName": "Sharma"})["name"] == "Priya Sharma"
 
 
 def _run_all():

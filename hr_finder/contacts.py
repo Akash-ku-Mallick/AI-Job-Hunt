@@ -177,7 +177,9 @@ def is_placeholder(doc):
 
 
 def has_real_name(doc):
-    return not is_placeholder(doc) and len(name_token(doc.get("firstName"))) >= 2 and _s(doc.get("firstName")).lower() != "hr"
+    from .extract import is_plausible_person_name
+    full = " ".join(x for x in (_s(doc.get("firstName")), _s(doc.get("lastName"))) if x)
+    return not is_placeholder(doc) and is_plausible_person_name(full) and len(name_token(doc.get("firstName"))) >= 2 and _s(doc.get("firstName")).lower() != "hr"
 
 
 def contact_title(doc):

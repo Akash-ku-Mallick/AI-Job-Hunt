@@ -45,6 +45,9 @@ def contact_view(doc, email=None):
 def person_view(person, email=None):
     """A person that is not (yet) a stored contact -> result.contact."""
     first, last = _v(person.get("firstName")), _v(person.get("lastName"))
+    from .extract import is_plausible_person_name
+    if not is_plausible_person_name(" ".join(x for x in (first, last) if x)):
+        first = last = None  # a bad name never reaches the draft ("Hi Business,")
     return {"name": " ".join(x for x in (first, last) if x) or None, "firstName": first,
             "title": _title(person.get("title")), "email": email, "phone": _v(person.get("phone")),
             "linkedinUrl": _v(person.get("linkedinUrl")),
