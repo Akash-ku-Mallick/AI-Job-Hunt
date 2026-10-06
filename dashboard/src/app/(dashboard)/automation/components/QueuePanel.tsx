@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { BadgeCheck, Check, ExternalLink, Inbox, Loader2, Mail, Pencil, Send, Sparkles, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { BadgeCheck, Check, ExternalLink, Inbox, Loader2, Mail, Pencil, RefreshCw, Search, Send, Sparkles, X } from "lucide-react";
 import toast from "react-hot-toast";
 import { Pagination } from "@/components/Pagination";
 import {
@@ -9,6 +9,7 @@ import {
   AutomationQueueItem,
   AutomationQueueStatus,
   useGetAutomationQueueQuery,
+  useResolveRecruiterResultsMutation,
   useUpdateAutomationQueueItemMutation,
 } from "@/lib/store/api/automationApi";
 import { formatDateTime, getErrorMessage } from "./format";
@@ -31,17 +32,42 @@ function scoreClass(score: number | null) {
   return "bg-rose-500/10 text-rose-300 border-rose-500/30";
 }
 
-export default function QueuePanel({ counts }: { counts?: Partial<Record<AutomationQueueStatus, number>> }) {
+const REFETCH_AFTER_MS = 6000;
+
+export default function QueuePanel({
+  counts,
+  workerOnline,
+}: {
+  counts?: Partial<Record<AutomationQueueStatus, number>>;
+  workerOnline?: boolean;
+}) {
   const [status, setStatus] = useState<AutomationQueueStatus>("pending_approval");
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
   const [editing, setEditing] = useState<AutomationQueueItem | null>(null);
 
-  const { data, isLoading, isFetching, isError } = useGetAutomationQueueQuery(
+  const { data, isLoading, isFetching, isError, refetch } = useGetAutomationQueueQuery(
     { status, page, limit },
     { pollingInterval: AUTOMATION_QUEUE_POLL_MS, refetchOnFocus: true }
   );
   const items = data?.items || [];
+  const [resolveResults, { isLoading: resolving }] = useResolveRecruiterResultsMutation();
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+  const needsEmail = counts?.pending_email ?? 0;
+
+  const checkResults = async () => {
+    try {
+      await resolveResults().unwrap();
+      toast.success("Checking recruiter results - the queue refreshes in a few seconds");
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => refetch(), REFETCH_AFTER_MS);
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Could not check recruiter results"));
+    }
+  };
 
   return (
     <section className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-5 sm:p-6 shadow-xl space-y-5">
@@ -53,7 +79,19 @@ export default function QueuePanel({ counts }: { counts?: Partial<Record<Automat
           <h2 className="text-lg font-bold text-white tracking-tight">Outreach queue</h2>
           <p className="text-xs text-slate-400">Jobs that were not sent automatically. Sending here hands the email to the worker.</p>
         </div>
-        {isFetching && !isLoading && <Loader2 size={14} className="ml-auto animate-spin text-slate-500" />}
+        <div className="ml-auto flex items-center gap-2">
+          {needsEmail > 0 && !workerOnline && (
+            <button
+              onClick={checkResults}
+              disabled={resolving}
+              title="The worker is offline: apply finished recruiter searches to the queue now"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+            >
+              {resolving ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />} Check recruiter results
+            </button>
+          )}
+          {isFetching && !isLoading && <Loader2 size={14} className="animate-spin text-slate-500" />}
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-1.5">
@@ -137,10 +175,11 @@ function QueueRow({ item, onEditDraft }: { item: AutomationQueueItem; onEditDraf
   const canSend = item.status === "pending_approval";
   const canRewrite = item.status === "pending_email" || item.status === "pending_approval";
   const source = item.draft?.source;
+  const canResearch = item.status === "pending_email";
   const canSkip = open || item.status === "approved";
 
   const act = async (
-    payload: { action: "send"; email?: string } | { action: "skip" } | { action: "set_email"; email: string } | { action: "rewrite" },
+    payload: { action: "send"; email?: string } | { action: "skip" } | { action: "set_email"; email: string } | { action: "rewrite" } | { action: "research" },
     success: string
   ) => {
     try {
@@ -286,6 +325,16 @@ function QueueRow({ item, onEditDraft }: { item: AutomationQueueItem; onEditDraf
             className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-violet-600/15 text-violet-300 border border-violet-500/30 hover:bg-violet-600/25 disabled:opacity-50 cursor-pointer"
           >
             {isLoading ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />} Rewrite with AI
+          </button>
+        )}
+        {canResearch && (
+          <button
+            onClick={() => act({ action: "research" }, "Searching again - use Check recruiter results in a minute or two")}
+            disabled={isLoading}
+            title="Start a new recruiter search for this job"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+          >
+            <Search size={12} /> Search again
           </button>
         )}
         {canSkip && (

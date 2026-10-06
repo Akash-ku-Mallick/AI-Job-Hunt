@@ -4,6 +4,8 @@ Job-hunt automation worker (see docs/automation.md).
     python automation_worker.py                 # run forever for every user with automation enabled
     python automation_worker.py --once          # one run for each enabled user, then exit
     python automation_worker.py --once --user-id <id> --dry-run
+    python automation_worker.py --resolve-only [--user-id <id>]   # apply finished recruiter searches once, then exit
+    python automation_worker.py --research-item <queue item id> --user-id <id>   # "Search again", then exit
     python automation_worker.py --once --user-id <id> --run-id <automation_runs id> [--sources linkedin naukri]
 
 --dry-run never scrapes, never sends email or Telegram messages and writes nothing to MongoDB except its
@@ -280,6 +282,14 @@ class Worker:
             return
         runner.resolve_finder_tasks(self.db, notifier_for=self.bot, only_user=self.only_user)
 
+    def resolve_once(self):
+        """One resolve_finder_tasks pass (--resolve-only, and the end of a --once run). Returns the items updated."""
+        if self.dry_run:
+            return 0
+        n = runner.resolve_finder_tasks(self.db, notifier_for=self.bot, only_user=self.only_user)
+        log.info("Recruiter results: %s queue item(s) updated.", n)
+        return n
+
     def run_due(self, user_id):
         s = st.load_settings(user_id, self.db)
         if not s.get("enabled") or s.get("paused") or not st.in_active_hours(s):
@@ -409,6 +419,9 @@ class Worker:
                     self._safe(lambda: runner.fail_run(self.run_id, f"Run crashed: {type(e).__name__}: {e}", self.db))
                 raise
             log.info("Run for %s finished: %s", uid, result)
+        # The run's own background searches are still going; results that finished meanwhile (earlier runs,
+        # "Search again") are applied now, the rest by the next resolve.
+        self._safe(self.resolve_once)
 
 
 def install_crash_logging():
@@ -440,6 +453,10 @@ def main():
                         help="With --once --user-id: use this automation_runs document id for the run")
     parser.add_argument("--sources", nargs="*", default=None,
                         help="With --once: one-run override of settings.sources")
+    parser.add_argument("--resolve-only", action="store_true",
+                        help="Apply finished recruiter searches to the queue once (no run), then exit")
+    parser.add_argument("--research-item", default=None, metavar="QUEUE_ID",
+                        help="Start a new recruiter search for this pending_email queue item (needs --user-id), then exit")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
     setup_logging(args.verbose)
@@ -451,6 +468,15 @@ def main():
         from bson import ObjectId
         if not ObjectId.is_valid(args.run_id):
             log.error("--run-id must be a 24-character hex id.")
+            return 1
+
+    if args.research_item and not args.user_id:
+        log.error("--research-item needs --user-id.")
+        return 1
+    if args.research_item:
+        from bson import ObjectId
+        if not ObjectId.is_valid(args.research_item):
+            log.error("--research-item must be a 24-character hex id.")
             return 1
 
     if args.dry_run:
@@ -467,6 +493,17 @@ def main():
     elif adb.get_db() is None:
         log.error("MongoDB is not reachable.")
         return 1
+
+    if args.research_item:
+        result = runner.research_item(args.research_item, adb.get_db(), user_id=args.user_id)
+        log.info("Search again for %s: %s", args.research_item, result)
+        return 0 if result.get("ok") else 1
+    if args.resolve_only:
+        if args.dry_run:
+            log.info("--resolve-only has nothing to do in a dry run.")
+            return 0
+        Worker(only_user=args.user_id).resolve_once()
+        return 0
 
     # A one-off run for a given run document (MCP) does not take the worker lock: it never polls Telegram or
     # sends approved items, and .automation_run.lock already keeps two runs from overlapping.

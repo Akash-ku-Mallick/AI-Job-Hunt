@@ -138,7 +138,8 @@ export type AutomationQueueAction =
   | { action: 'skip' }
   | { action: 'set_email'; email: string }
   | { action: 'edit_draft'; subject: string; body: string }
-  | { action: 'rewrite' };
+  | { action: 'rewrite' }
+  | { action: 'research' };
 
 /** Poll intervals (ms) used by the automation page. */
 export const AUTOMATION_STATUS_POLL_MS = 15_000;
@@ -195,6 +196,10 @@ export const automationApi = baseApi.injectEndpoints({
       invalidatesTags: ['AutomationStatus', 'AutomationSettings'],
     }),
 
+    resolveRecruiterResults: builder.mutation<{ success: boolean; message: string }, void>({
+      query: () => ({ url: '/automation/resolve', method: 'POST' }),
+    }),
+
     getAutomationQueue: builder.query<
       AutomationQueueResponse,
       { status?: AutomationQueueStatus; page?: number; limit?: number } | void
@@ -227,6 +232,7 @@ export const {
   useSendAutomationCommandMutation,
   useStartAutomationWorkerMutation,
   useStopAutomationWorkerMutation,
+  useResolveRecruiterResultsMutation,
   useGetAutomationQueueQuery,
   useUpdateAutomationQueueItemMutation,
 } = automationApi;

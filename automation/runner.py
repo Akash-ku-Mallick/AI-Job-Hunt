@@ -729,3 +729,44 @@ def resolve_finder_tasks(db=None, notifier_for=None, only_user=None, get_task=No
         if notifier and (not cur or cur != new or item.get("emailLabel") != mapped["emailLabel"]):
             notifier.new_item(saved)
     return updated
+
+
+def research_item(item_id, db=None, user_id=None, background="process"):
+    """"Search again" for a pending_email item whose recruiter search found nothing or never finished: starts a new
+    hr_finder search for its job, ignoring the 24 h dedupe (a task that is stuck is never reused either), and
+    records the new task on the item (finderTaskId, finderTaskDone False) so resolve_finder_tasks applies its
+    result. The finder's own caps apply (web search, SMTP checks, Apollo only when its daily cap allows). When the
+    finder already has an address it is saved right away (pending_approval, never auto-sent from here).
+    Returns {"ok": bool, "message": str}."""
+    db = db if db is not None else get_db()
+    item = q.get_item(item_id, db)
+    if not item or (user_id is not None and item.get("userId") != st.to_oid(user_id)):
+        return {"ok": False, "message": "Queue item not found"}
+    if item.get("status") != "pending_email":
+        return {"ok": False, "message": f"Cannot search again for an item with status \"{item.get('status')}\""}
+    ref = item.get("jobRef")
+    job = db["jobs"].find_one({"userId": item["userId"], "ReferenceURL": ref}) or db["jobs"].find_one({"ReferenceURL": ref}) or {}
+    job = dict(job, ReferenceURL=ref, Title=job.get("Title") or item.get("title"),
+               Company=job.get("Company") or item.get("company"), Location=job.get("Location") or item.get("location"))
+    from hr_finder import tasks as finder_tasks
+    with finder_tasks.force_new():
+        mapped = contacts.find_contact(job["Company"], None, job, db, user_id=item["userId"], dry_run=False,
+                                       background=background)
+    read = {"status": "pending_email", "contactEmail": item.get("contactEmail")}
+    if mapped and mapped.get("taskId") and not mapped.get("email"):
+        res = db[st.QUEUE].update_one(dict(read, _id=item["_id"]), {"$set": {
+            "finderTaskId": mapped["taskId"], "finderTaskDone": False, "reason": "Searching again for a recruiter…",
+            "updatedAt": datetime.utcnow()}})
+        if not getattr(res, "matched_count", 0):
+            return {"ok": False, "message": "The item changed in the meantime"}
+        return {"ok": True, "message": "Search started", "taskId": mapped["taskId"]}
+    if mapped and mapped.get("email"):
+        saved = q.set_status(item["_id"], "pending_approval", db, expect=read, contactEmail=mapped["email"],
+                             finderEmail=mapped["email"], emailVerified=mapped["verified"],
+                             emailLabel=mapped["emailLabel"], contactReason=mapped["reason"],
+                             finderPass=mapped["pass"], finderTaskId=mapped.get("taskId"),
+                             finderTaskDone=not mapped.get("taskId"), reason="Recruiter email found")
+        return {"ok": bool(saved), "message": "Recruiter email found" if saved else "The item changed in the meantime"}
+    db[st.QUEUE].update_one(dict(read, _id=item["_id"]), {"$set": {
+        "reason": "No recruiter email found", "updatedAt": datetime.utcnow()}})
+    return {"ok": True, "message": "No recruiter email found"}

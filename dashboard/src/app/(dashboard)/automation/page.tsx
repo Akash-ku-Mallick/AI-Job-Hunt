@@ -54,7 +54,7 @@ export default function AutomationPage() {
             <SettingsForm />
           </div>
           <div className="xl:col-span-7">
-            <QueuePanel counts={status?.queueCounts} />
+            <QueuePanel counts={status?.queueCounts} workerOnline={!!status?.workerOnline} />
           </div>
         </div>
       </div>

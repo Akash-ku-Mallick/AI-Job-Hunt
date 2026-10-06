@@ -187,7 +187,8 @@ filter by the signed-in user's `userId`.
 | `POST /api/automation/worker` | Starts the long-running worker detached, without a console window (same as `scripts\start_automation_worker.bat`). On Windows (also for the one-off run) the process is created through WMI (`Win32_Process.Create`, output appended to the log via `cmd /c`), so it is not in the dashboard's process tree: restarting `next dev` does not kill it. The returned pid is that cmd.exe's (it lives as long as python); python writes its own pid when it starts. If WMI fails, a plain detached spawn is used. 409 while the heartbeat is fresh or `.automation_worker.lock` is held by a live process. The page shows "Start worker" while the worker is offline. |
 | `DELETE /api/automation/worker` | Stops the worker. Not running: 200 `{stopped: false, message: "Worker is not running"}`. Otherwise inserts a `stop` command, sets `cancelRequested` on the user's active runs, and waits up to ~75 s for the worker pid (from `.automation_worker.lock`, and the heartbeat while fresh) to exit. If it is still alive, `taskkill /PID <pid> /T /F` kills that recorded tree only, the stop command is closed (`worker force-stopped`), still-active runs become `cancelled` ("stopped by user") and the heartbeat is marked stale. Returns `{stopped, forced, message}`. The page shows "Stop worker" (with a confirm) while the worker is online. |
 | `GET /api/automation/queue?status=&page=&limit=` | Newest first; without `status`, `sent` and `skipped` are excluded. |
-| `PATCH /api/automation/queue/:id` | `{action: "send" \| "skip" \| "set_email" \| "edit_draft" \| "rewrite", email?, subject?, body?}`. `send` only sets `approved` (from `pending_approval`, or from `pending_email` when `email` is given). `set_email` sets `contactEmail`, `emailVerified: false`, `pending_approval`. |
+| `PATCH /api/automation/queue/:id` | `{action: "send" \| "skip" \| "set_email" \| "edit_draft" \| "rewrite" \| "research", email?, subject?, body?}`. `send` only sets `approved` (from `pending_approval`, or from `pending_email` when `email` is given). `set_email` sets `contactEmail`, `emailVerified: false`, `pending_approval`. |
+| `POST /api/automation/resolve` | Spawns `automation_worker.py --resolve-only --user-id <id>` detached and returns (the dashboard refetches the queue a few seconds later). Shown as "Check recruiter results" in the queue panel when the worker is offline and items are in `pending_email`. |
 
 - `todaySent` = queue items with `status: "sent"` and `sentAt` today (local time) only. Every email
   the worker sends, auto-sent ones included, is a queue item with `status: "sent"` and `sentAt`;
@@ -286,12 +287,30 @@ heartbeat "stopped", log line "Stopped by user."). It waits at most 60 s for the
 Telegram, sending approved items) and Resume continues scheduling. Stop ends the process: nothing runs, polls or sends
 until you press Start worker again; the `paused` setting is not changed.
 
+## Recruiter results without the long-running worker
+
+Background search results are applied by `resolve_finder_tasks`, normally every ~20 s inside the worker. With the
+worker stopped:
+
+- `automation_worker.py --resolve-only [--user-id <id>]` runs that step once and exits (same rules: compare-and-set,
+  auto-send only when every rule passes, so nothing is sent while automation is paused; a task still queued/running
+  after 30 min counts as finished without a result, so items stuck behind a dead process are released). Logs to
+  `logs/automation_worker.log`; it does not take the worker lock.
+- A `--once` run calls it at the end of the run.
+- **Search again** (`PATCH /api/automation/queue/:id {action: "research"}`, `pending_email` items only, refused while
+  a search younger than 30 min is still running) spawns `automation_worker.py --research-item <id> --user-id <id>`.
+  It starts a new hr_finder search that ignores the 24 h dedupe (`hr_finder.tasks.force_new()`; the replaced task is
+  retired) and stores the new `finderTaskId` on the item (`finderTaskDone: false`); apply the result with
+  `--resolve-only`. hr_finder's own caps still apply (web search, SMTP checks, Apollo only when allowed). Dedupe
+  never reuses a task that has been queued/running longer than `STUCK_MINUTES` (30).
+
 ## Running the worker
 
 ```
 scripts\start_automation_worker.bat                  # foreground, Ctrl+C to stop
 venv\Scripts\python.exe automation_worker.py --once  # one run for each enabled user
 venv\Scripts\python.exe automation_worker.py --once --dry-run --user-id <id>
+venv\Scripts\python.exe automation_worker.py --resolve-only --user-id <id>   # apply finished recruiter searches
 ```
 
 `--dry-run` reads settings and jobs but never scrapes, never runs jd_parser, never sends email or

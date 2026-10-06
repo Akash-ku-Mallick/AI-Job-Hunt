@@ -5,6 +5,8 @@ import sys
 import threading
 import time
 import traceback
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import timedelta
 
 from . import contacts as C
@@ -15,6 +17,8 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEDUPE_HOURS = 24
 PASS3_LLM_TIMEOUT = 8.0
 MAX_CANDIDATES = 4
+STUCK_MINUTES = 30  # a task still queued/running this long after its last update is dead (its process is gone)
+_force = ContextVar("hr_finder_force_new_task", default=False)
 
 _lock = threading.Lock()
 _recent = {}  # dedupeKey -> (monotonic ts, task id)
@@ -30,6 +34,16 @@ def _db(db=None):
 def clear_recent():
     with _lock:
         _recent.clear()
+
+
+@contextmanager
+def force_new():
+    """Inside this block queue() ignores the 24 h dedupe and always starts a fresh task ("search again")."""
+    token = _force.set(True)
+    try:
+        yield
+    finally:
+        _force.reset(token)
 
 
 def job_snapshot(job):
@@ -57,13 +71,24 @@ def _launch_process(task_id):
                      env=dict(os.environ, PYTHONIOENCODING="utf-8"), **kwargs)
 
 
-def queue(db, uid, job, company, norm, what, payload, mode="process"):
+def queue(db, uid, job, company, norm, what, payload, mode="process", force=False):
     """
     Create the task unless one exists for (user, company, email-or-"search") in the last 24 h, then start it.
-    -> {"state", "taskId", "what"}. One round trip for a new task.
+    A task stuck queued/running past STUCK_MINUTES is never reused; force (or force_new()) starts a new task
+    even when a live one exists. -> {"state", "taskId", "what"}. One round trip for a new task.
     """
     key = f"{uid}|{norm or (company or '').lower()}|{payload.get('email') or 'search'}"
     now = C.utcnow()
+    force = force or _force.get()
+    # Retire what must not be reused: dead tasks (stuck), and every task of this key when forced. Their dedupeKey
+    # changes so the lookups below no longer find them; the documents stay for the queue items that point at them.
+    retire = {"dedupeKey": key}
+    if not force:
+        retire.update(state={"$in": ["queued", "running"]}, updatedAt={"$lt": now - timedelta(minutes=STUCK_MINUTES)})
+    if force or db[store.TASKS].find_one(retire, {"_id": 1}):  # a read first: the common path writes nothing extra
+        db[store.TASKS].update_many(retire, {"$set": {"dedupeKey": f"{key}|retired"}})
+        with _lock:
+            _recent.pop(key, None)
     with _lock:
         hit = _recent.get(key)
         known_id = hit[1] if hit and time.monotonic() - hit[0] < DEDUPE_HOURS * 3600 else None

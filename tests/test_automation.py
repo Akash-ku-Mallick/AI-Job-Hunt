@@ -1164,6 +1164,114 @@ def test_stop_command_cancels_the_run_then_shuts_the_worker_down():
         automation_worker.STOP_WAIT_SECONDS = saved
 
 
+def _pending_email_item(db, ref, task_id, company="Gamma", created=None):
+    q.upsert_item(USER, ref, {"title": "Dev", "company": company, "status": "pending_email", "score": 70,
+                              "finderTaskId": task_id, "finderTaskDone": False,
+                              "reason": "Searching for a recruiter…"}, db)
+    item = db["automation_queue"].find_one({"jobRef": ref})
+    if created:
+        db["automation_queue"].update_one({"_id": item["_id"]}, {"$set": {"createdAt": created}})
+    return item["_id"]
+
+
+def test_resolve_only_applies_finished_and_timed_out_searches():
+    import automation_worker
+    import hr_finder
+    db = fresh_db()
+    done_id = _pending_email_item(db, "https://jobs/r1", "task-done")
+    stuck_id = _pending_email_item(db, "https://jobs/r2", "task-stuck", company="Jobgether",
+                                   created=datetime.utcnow() - timedelta(hours=3))
+    tasks = {"task-done": {"state": "done", "what": ["search"], "error": None, "updatedAt": datetime.utcnow(),
+                           "result": finder_result("hr@gamma.io", "likely", "Gita")},
+             "task-stuck": {"state": "running", "what": ["search"], "result": None, "error": None,
+                            "updatedAt": datetime.utcnow() - timedelta(hours=3)}}
+    original = hr_finder.get_task
+    hr_finder.get_task = lambda tid: tasks[str(tid)]
+    try:
+        sent = []
+        _patch_smtp(sent)
+        # a worker that never started: only resolve_once runs; --resolve-only maps to exactly this
+        assert automation_worker.Worker(only_user=USER).resolve_once() == 2
+        assert automation_worker.Worker(dry_run=True).resolve_once() == 0
+    finally:
+        hr_finder.get_task = original
+    done = db["automation_queue"].find_one({"_id": done_id})
+    assert done["status"] == "pending_approval" and done["contactEmail"] == "hr@gamma.io" and done["finderTaskDone"]
+    stuck = db["automation_queue"].find_one({"_id": stuck_id})
+    assert stuck["status"] == "pending_email" and stuck["finderTaskDone"] is True
+    assert stuck["reason"] == "Recruiter search did not finish"
+    assert sent == []  # nothing auto-sends: likely (not verified) address
+
+
+def test_once_run_resolves_finder_results_at_the_end():
+    import automation_worker
+    fresh_db()
+    calls = []
+    original = runner.run_for_user, runner.resolve_finder_tasks
+    runner.run_for_user = lambda uid, **kw: {"status": "ok"}
+    runner.resolve_finder_tasks = lambda db, **kw: calls.append(kw) or 0
+    try:
+        automation_worker.Worker(only_user=USER).run_once()
+    finally:
+        runner.run_for_user, runner.resolve_finder_tasks = original
+    assert len(calls) == 1 and calls[0]["only_user"] == USER
+
+
+def test_finder_task_dedupe_skips_stuck_tasks_and_force_starts_a_new_one():
+    from hr_finder import tasks as ft
+    db = FakeDB()
+    started = []
+    ft._launch_process = lambda tid: started.append(tid)
+    ft.clear_recent()
+    job = {"ReferenceURL": "https://jobs/x", "Title": "Dev", "Company": "Delta"}
+    args = (db, USER, job, "Delta", "delta", ["search"], {"job": job})
+    first = ft.queue(*args)
+    assert first["state"] == "queued" and len(started) == 1
+    again = ft.queue(*args)  # within 24 h: same task, nothing new started
+    assert again["taskId"] == first["taskId"] and len(started) == 1
+    # the task's process died: it is stuck "queued" long past the timeout and must not be reused
+    old = datetime.utcnow() - timedelta(minutes=ft.STUCK_MINUTES + 5)
+    db["hr_finder_tasks"].update_one({"_id": ObjectId(first["taskId"])}, {"$set": {"updatedAt": old}})
+    ft.clear_recent()
+    third = ft.queue(*args)
+    assert third["taskId"] != first["taskId"] and len(started) == 2
+    # a live task is reused until the caller asks for a new search explicitly
+    assert ft.queue(*args)["taskId"] == third["taskId"] and len(started) == 2
+    with ft.force_new():
+        forced = ft.queue(*args)
+    assert forced["taskId"] not in (first["taskId"], third["taskId"]) and len(started) == 3
+    assert ft.queue(*args)["taskId"] == forced["taskId"]  # later normal lookups follow the new task
+    ft.clear_recent()
+
+
+def test_research_item_requeues_a_search_and_records_the_task():
+    db = fresh_db()
+    forced = []
+
+    def finder(job, user_id, persist, background):
+        from hr_finder import tasks as ft
+        forced.append((job.get("Company"), ft._force.get(), persist, background))
+        return finder_result(None, None, state="queued", task="new-task")
+
+    contacts._find_recruiter = finder
+    item_id = _pending_email_item(db, "https://jobs/r3", "old-task", company="Epsilon")
+    out = runner.research_item(item_id, db, user_id=USER)
+    assert out["ok"] and forced == [("Epsilon", True, True, "process")], (out, forced)
+    item = db["automation_queue"].find_one({"_id": item_id})
+    assert item["finderTaskId"] == "new-task" and item["finderTaskDone"] is False
+    assert item["status"] == "pending_email"
+    # only pending_email items, and only the owner's
+    db["automation_queue"].update_one({"_id": item_id}, {"$set": {"status": "pending_approval"}})
+    assert not runner.research_item(item_id, db, user_id=USER)["ok"]
+    assert not runner.research_item(item_id, db, user_id=ObjectId())["ok"]
+    # the finder had an address after all: saved for approval, nothing sent
+    db["automation_queue"].update_one({"_id": item_id}, {"$set": {"status": "pending_email"}})
+    contacts._find_recruiter = lambda *a, **k: finder_result("hr@epsilon.io", "likely", "Eli")
+    assert runner.research_item(item_id, db, user_id=USER)["ok"]
+    item = db["automation_queue"].find_one({"_id": item_id})
+    assert item["status"] == "pending_approval" and item["contactEmail"] == "hr@epsilon.io"
+
+
 def _run_all():
     failures = 0
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
