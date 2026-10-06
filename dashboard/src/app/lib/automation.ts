@@ -21,7 +21,7 @@ export const QUEUE_STATUSES = [
 ] as const;
 export type QueueStatus = (typeof QUEUE_STATUSES)[number];
 
-export const AUTOMATION_COMMANDS = ['run', 'pause', 'resume'] as const;
+export const AUTOMATION_COMMANDS = ['run', 'pause', 'resume', 'stop'] as const;
 export type AutomationCommand = (typeof AUTOMATION_COMMANDS)[number];
 
 export const HEARTBEAT_STALE_MS = 2 * 60 * 1000;
@@ -255,12 +255,43 @@ function readText(file: string): string {
 }
 
 /** Heartbeat age: the worker counts as online when it was updated less than HEARTBEAT_STALE_MS ago. */
-export async function readWorkerState(db: Db): Promise<{ online: boolean; heartbeatAt: Date | null }> {
+export async function readWorkerState(
+  db: Db
+): Promise<{ online: boolean; heartbeatAt: Date | null; pid: number | null }> {
   const hb = await db
-    .collection<{ _id: string; updatedAt?: Date }>('automation_heartbeat')
+    .collection<{ _id: string; updatedAt?: Date; pid?: number }>('automation_heartbeat')
     .findOne({ _id: 'worker' });
   const heartbeatAt = hb?.updatedAt ? new Date(hb.updatedAt) : null;
-  return { online: !!heartbeatAt && Date.now() - heartbeatAt.getTime() < HEARTBEAT_STALE_MS, heartbeatAt };
+  return {
+    online: !!heartbeatAt && Date.now() - heartbeatAt.getTime() < HEARTBEAT_STALE_MS,
+    heartbeatAt,
+    pid: typeof hb?.pid === 'number' ? hb.pid : null,
+  };
+}
+
+/** Pid the worker wrote into .automation_worker.lock (its own python process), or null. */
+export function readWorkerLockPid(): number | null {
+  const n = Number(readText(path.join(projectRoot, '.automation_worker.lock')).trim());
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/** Force-kills exactly this process and its children (Windows: taskkill /T /F). Resolves true when it did not fail. */
+export function killProcessTree(pid: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (!Number.isInteger(pid) || pid <= 0) return resolve(false);
+    if (process.platform === 'win32') {
+      execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 15_000 }, (err) =>
+        resolve(!err)
+      );
+      return;
+    }
+    try {
+      process.kill(pid, 'SIGKILL');
+      resolve(true);
+    } catch {
+      resolve(false);
+    }
+  });
 }
 
 /**

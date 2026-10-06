@@ -9,7 +9,7 @@ export type AutomationQueueStatus =
   | 'sent'
   | 'skipped'
   | 'failed';
-export type AutomationCommand = 'run' | 'pause' | 'resume';
+export type AutomationCommand = 'run' | 'pause' | 'resume' | 'stop';
 
 export interface AutomationRunSummary {
   scraped?: number;
@@ -187,6 +187,14 @@ export const automationApi = baseApi.injectEndpoints({
       invalidatesTags: ['AutomationStatus'],
     }),
 
+    stopAutomationWorker: builder.mutation<
+      { success: boolean; stopped: boolean; forced?: boolean; message: string },
+      void
+    >({
+      query: () => ({ url: '/automation/worker', method: 'DELETE' }),
+      invalidatesTags: ['AutomationStatus', 'AutomationSettings'],
+    }),
+
     getAutomationQueue: builder.query<
       AutomationQueueResponse,
       { status?: AutomationQueueStatus; page?: number; limit?: number } | void
@@ -218,6 +226,7 @@ export const {
   useUpdateAutomationSettingsMutation,
   useSendAutomationCommandMutation,
   useStartAutomationWorkerMutation,
+  useStopAutomationWorkerMutation,
   useGetAutomationQueueQuery,
   useUpdateAutomationQueueItemMutation,
 } = automationApi;

@@ -43,6 +43,7 @@ SCHEDULE_EVERY = 30
 USERS_EVERY = 60
 FINDER_EVERY = 20
 STALE_SENDING = timedelta(minutes=10)
+STOP_WAIT_SECONDS = 60   # "stop" command: how long the current step may take before the worker exits anyway
 
 log = logging.getLogger("automation")
 
@@ -104,6 +105,7 @@ class Worker:
         self.pending_runs = []   # [(user_id, trigger, {run_id, sources, source})]
         self.notifier = MultiNotifier(self)
         self.users = []
+        self.stopping_since = None   # monotonic time a "stop" command was consumed; None while not stopping
 
     @property
     def db(self):
@@ -139,6 +141,14 @@ class Worker:
             {"$set": {"updatedAt": datetime.utcnow(), "pid": os.getpid(), "version": VERSION,
                       "users": [str(u) for u in self.users],
                       "running": bool(self.run_thread and self.run_thread.is_alive())}},
+            upsert=True)
+
+    def final_heartbeat(self):
+        """Last heartbeat on a graceful stop: marked stopped and already stale, so the dashboard shows offline."""
+        self.db["automation_heartbeat"].update_one(
+            {"_id": "worker"},
+            {"$set": {"updatedAt": datetime(1970, 1, 1), "stoppedAt": datetime.utcnow(), "stopped": True,
+                      "pid": os.getpid(), "version": VERSION, "running": False}},
             upsert=True)
 
     def reset_stale_sending(self):
@@ -211,11 +221,42 @@ class Worker:
                     n = runner.request_cancel(uid, self.db)
                     if n:
                         log.info("Pause: asked %s active run(s) for %s to stop.", n, uid)
+            elif name == "stop":
+                result = self.begin_stop(uid)
             else:
                 result = f"unknown command {name}"
             log.info("Command %s for %s from %s: %s", name, uid, cmd.get("source"), result)
             self.db["automation_commands"].update_one(
                 {"_id": cmd["_id"]}, {"$set": dict(extra, consumedAt=datetime.utcnow(), result=result)})
+
+    def begin_stop(self, user_id):
+        """`stop` command: cancel this worker's active run (it ends after its current step), drop the queued runs,
+        and shut down once the run has finished (or after STOP_WAIT_SECONDS). See check_stopping."""
+        if self.stopping_since is not None:
+            return "already stopping"
+        self.stopping_since = time.monotonic()
+        for uid in {st.to_oid(user_id), self.active_user} - {None}:
+            n = runner.request_cancel(uid, self.db)
+            if n:
+                log.info("Stop: asked %s active run(s) for %s to stop.", n, uid)
+        pending, self.pending_runs = self.pending_runs, []
+        for _, _, opts in pending:
+            if opts.get("run_id") is not None and not self.dry_run:
+                self._safe(lambda: runner.fail_run(opts["run_id"], "Worker stopped by user", self.db,
+                                                   status="cancelled", neverStarted=True))
+        return "stopping"
+
+    def check_stopping(self):
+        """Called every loop turn. Once a stop was requested and the run is done (or the wait ran out), sets
+        self.stop so run_forever shuts down gracefully. Returns True when it did."""
+        if self.stopping_since is None or self.stop.is_set():
+            return False
+        running = bool(self.run_thread and self.run_thread.is_alive())
+        if running and time.monotonic() - self.stopping_since < STOP_WAIT_SECONDS:
+            return False
+        log.info("Stopped by user.")
+        self.stop.set()
+        return True
 
     def send_approved(self):
         flt = {"status": "approved"}
@@ -271,6 +312,8 @@ class Worker:
         return True
 
     def start_next_run(self):
+        if self.stopping_since is not None:
+            return
         if self.run_thread and self.run_thread.is_alive():
             return
         if not self.pending_runs:
@@ -333,10 +376,12 @@ class Worker:
                 last["sched"] = now
                 self._safe(self.schedule_runs)
             self._safe(self.start_next_run)
+            self._safe(self.check_stopping)
             self.stop.wait(1)
         log.info("Stopping; waiting for the current run to finish its step...")
         if self.run_thread and self.run_thread.is_alive():
             self.run_thread.join(timeout=15)
+        self._safe(self.final_heartbeat)
         log.info("Automation worker stopped.")
 
     def run_once(self):

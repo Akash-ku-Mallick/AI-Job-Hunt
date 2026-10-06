@@ -28,7 +28,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}));
     const command: string = typeof body?.command === 'string' ? body.command : 'run';
-    if (!(AUTOMATION_COMMANDS as readonly string[]).includes(command)) {
+    if (command === 'stop' || !(AUTOMATION_COMMANDS as readonly string[]).includes(command)) {
       return NextResponse.json({ error: 'command must be run, pause or resume' }, { status: 400 });
     }
 

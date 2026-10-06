@@ -1120,6 +1120,50 @@ def test_stale_run_lock_from_a_dead_pid_does_not_block():
     assert PidLock(path).acquire()
 
 
+def test_stop_command_cancels_the_run_then_shuts_the_worker_down():
+    import automation_worker
+    import threading
+    db = fresh_db()
+    run_id = runner.create_run_doc(USER, db, trigger="manual", source="dashboard")
+    db["automation_runs"].update_one({"_id": run_id}, {"$set": {"status": "running"}})
+    queued = runner.create_run_doc(USER, db, trigger="manual", source="dashboard")
+    worker = automation_worker.Worker()
+    release = threading.Event()
+    worker.run_thread = threading.Thread(target=release.wait, daemon=True)  # stands in for the run's current step
+    worker.run_thread.start()
+    worker.active_user = USER
+    worker.pending_runs = [(USER, "manual", {"run_id": queued})]
+    cmd = db["automation_commands"].insert_one({"userId": USER, "command": "stop", "source": "dashboard",
+                                                "createdAt": datetime.utcnow(), "consumedAt": None}).inserted_id
+    worker.poll_commands()
+    assert db["automation_commands"].find_one({"_id": cmd})["result"] == "stopping"
+    assert db["automation_runs"].find_one({"_id": run_id})["cancelRequested"] is True
+    assert db["automation_runs"].find_one({"_id": queued})["status"] == "cancelled"
+    assert worker.pending_runs == [] and not worker.stop.is_set()
+    worker.request_run(USER, "schedule")
+    worker.start_next_run()  # nothing new starts while stopping
+    assert worker.run_thread.is_alive() and worker.check_stopping() is False  # waits for the current step
+    release.set()
+    worker.run_thread.join(2)
+    assert worker.check_stopping() is True and worker.stop.is_set()
+    worker.final_heartbeat()
+    hb = db["automation_heartbeat"].find_one({"_id": "worker"})
+    assert hb["stopped"] is True and hb["running"] is False
+    assert datetime.utcnow() - hb["updatedAt"] > timedelta(minutes=2)  # dashboard shows offline right away
+    # a run that never ends: the wait is bounded
+    w2 = automation_worker.Worker()
+    w2.run_thread = threading.Thread(target=threading.Event().wait, daemon=True)
+    w2.run_thread.start()
+    w2.begin_stop(USER)
+    assert w2.begin_stop(USER) == "already stopping" and not w2.check_stopping()
+    saved = automation_worker.STOP_WAIT_SECONDS
+    automation_worker.STOP_WAIT_SECONDS = 0
+    try:
+        assert w2.check_stopping() is True
+    finally:
+        automation_worker.STOP_WAIT_SECONDS = saved
+
+
 def _run_all():
     failures = 0
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]

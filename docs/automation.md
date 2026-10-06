@@ -140,7 +140,8 @@ source on a CAPTCHA instead of waiting for a person.
 ### `automation_heartbeat`
 
 A single document `{_id: "worker", updatedAt, pid, version}`, updated every ~30 s. The
-dashboard shows "worker offline" when `updatedAt` is older than 2 minutes.
+dashboard shows "worker offline" when `updatedAt` is older than 2 minutes. On a graceful stop the worker writes a
+final heartbeat with `stopped: true` and `updatedAt` set to 1970, so the dashboard shows offline at once.
 
 ## Login detection
 
@@ -184,6 +185,7 @@ filter by the signed-in user's `userId`.
 | `GET /api/automation/status` | Settings, `workerOnline` (heartbeat < 2 min), `lastRun` (the latest run that actually ran: not `queued`/`skipped`/`expired`/`neverStarted`, so an abandoned duplicate never hides the real run's status and errors), `todaySent`, `queueCounts`, `authRequired`. |
 | `POST /api/automation/run` | `run` while a run is active: nothing is queued (`alreadyRunning: true`, "A run is already in progress"). `run` with the worker online: inserts `automation_commands` `{command: "run", source: "dashboard"}`. `run` with the worker offline: starts a one-off run on this PC (creates the run document, spawns `automation_worker.py --once --user-id <id> --run-id <run id>` detached, log `logs/automation_run_<id>.log`; no command is left behind and unconsumed `run` commands are closed) unless a scrape/run holds the machine (409). `pause`/`resume` insert a command and set `automation_settings.paused` immediately; `pause` also sets `cancelRequested` on active runs. |
 | `POST /api/automation/worker` | Starts the long-running worker detached, without a console window (same as `scripts\start_automation_worker.bat`). On Windows (also for the one-off run) the process is created through WMI (`Win32_Process.Create`, output appended to the log via `cmd /c`), so it is not in the dashboard's process tree: restarting `next dev` does not kill it. The returned pid is that cmd.exe's (it lives as long as python); python writes its own pid when it starts. If WMI fails, a plain detached spawn is used. 409 while the heartbeat is fresh or `.automation_worker.lock` is held by a live process. The page shows "Start worker" while the worker is offline. |
+| `DELETE /api/automation/worker` | Stops the worker. Not running: 200 `{stopped: false, message: "Worker is not running"}`. Otherwise inserts a `stop` command, sets `cancelRequested` on the user's active runs, and waits up to ~75 s for the worker pid (from `.automation_worker.lock`, and the heartbeat while fresh) to exit. If it is still alive, `taskkill /PID <pid> /T /F` kills that recorded tree only, the stop command is closed (`worker force-stopped`), still-active runs become `cancelled` ("stopped by user") and the heartbeat is marked stale. Returns `{stopped, forced, message}`. The page shows "Stop worker" (with a confirm) while the worker is online. |
 | `GET /api/automation/queue?status=&page=&limit=` | Newest first; without `status`, `sent` and `skipped` are excluded. |
 | `PATCH /api/automation/queue/:id` | `{action: "send" \| "skip" \| "set_email" \| "edit_draft" \| "rewrite", email?, subject?, body?}`. `send` only sets `approved` (from `pending_approval`, or from `pending_email` when `email` is given). `set_email` sets `contactEmail`, `emailVerified: false`, `pending_approval`. |
 
@@ -270,6 +272,19 @@ filter by the signed-in user's `userId`.
   `.automation_run.lock` keeps the dead pid until the next run takes it over (`PidLock` treats a lock whose pid is
   gone, or an empty one, as stale and removes it; covered by a test). The jobs it had not queued are picked
   up by the next run (backlog above).
+
+## Stopping the worker
+
+The dashboard starts the worker with no console, so Ctrl+C cannot reach it. Use **Stop worker** on the Automation page
+(`DELETE /api/automation/worker`). It sends the worker a `stop` command (polled every ~10 s, expires after 15 min like
+the others): the worker cancels its active run, which ends as `cancelled` after its current step (the scraper tree is
+killed), drops queued runs, starts nothing new, then shuts down like the signal handler does (locks released, final
+heartbeat "stopped", log line "Stopped by user."). It waits at most 60 s for the current step; the dashboard waits
+~75 s and then force-kills the worker's process tree. A worker started from a console still stops with Ctrl+C.
+
+**Pause vs Stop**: Pause sets `paused` and cancels the active run, but the worker process keeps running (heartbeat,
+Telegram, sending approved items) and Resume continues scheduling. Stop ends the process: nothing runs, polls or sends
+until you press Start worker again; the `paused` setting is not changed.
 
 ## Running the worker
 

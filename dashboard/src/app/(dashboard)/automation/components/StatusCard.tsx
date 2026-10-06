@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, Clock, Mail, Pause, Play, Power, RefreshCw, Server, Terminal } from "lucide-react";
+import { Activity, Clock, Mail, Pause, Play, Power, RefreshCw, Server, Square, Terminal } from "lucide-react";
 import toast from "react-hot-toast";
 import {
   AutomationStatusResponse,
@@ -8,6 +8,7 @@ import {
   isRunActive,
   useSendAutomationCommandMutation,
   useStartAutomationWorkerMutation,
+  useStopAutomationWorkerMutation,
 } from "@/lib/store/api/automationApi";
 import { formatDateTime, formatRelative, getErrorMessage } from "./format";
 
@@ -39,6 +40,8 @@ export default function StatusCard({
 }) {
   const [sendCommand, { isLoading: isSending }] = useSendAutomationCommandMutation();
   const [startWorker, { isLoading: isStartingWorker }] = useStartAutomationWorkerMutation();
+
+  const [stopWorker, { isLoading: isStoppingWorker }] = useStopAutomationWorkerMutation();
 
   const settings = status?.settings;
   const lastRun = status?.lastRun;
@@ -82,6 +85,17 @@ export default function StatusCard({
       toast.success(res.message);
     } catch (err) {
       toast.error(getErrorMessage(err, "Could not start the worker"));
+    }
+  };
+
+  const haltWorker = async () => {
+    if (!window.confirm("Stop the automation worker? A run in progress is cancelled after its current step.")) return;
+    try {
+      const res = await stopWorker().unwrap();
+      if (res.stopped) toast.success(res.message);
+      else toast(res.message);
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Could not stop the worker"));
     }
   };
 
@@ -140,6 +154,16 @@ export default function StatusCard({
               className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-amber-600/20 text-amber-300 border border-amber-500/40 hover:bg-amber-600/30 disabled:opacity-50 transition-colors cursor-pointer"
             >
               <Pause size={14} /> Pause
+            </button>
+          )}
+          {status?.workerOnline && (
+            <button
+              onClick={haltWorker}
+              disabled={isStoppingWorker}
+              title="Shut the worker process down (Pause only stops runs)"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-rose-600/20 text-rose-300 border border-rose-500/40 hover:bg-rose-600/30 disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              <Square size={14} /> {isStoppingWorker ? "Stopping..." : "Stop worker"}
             </button>
           )}
           <button
