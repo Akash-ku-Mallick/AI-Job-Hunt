@@ -146,11 +146,18 @@ def word_count(text):
     return len(re.findall(r"\b[\w'’+#&-]+\b", text or ""))
 
 
-def first_name(full_name):
+def first_name(full_name, company=""):
     """Recruiter first name when it looks like a real given name, else ''."""
     parts = _s(full_name).split()
     if not parts:
         return ""
+    # Same rule as hr_finder: a stored name like "Business" (from "WhatsApp Business API") is not a person
+    try:
+        from hr_finder.extract import is_plausible_person_name
+        if not is_plausible_person_name(_s(full_name).title(), company):  # "priya sharma" is fine
+            return ""
+    except ImportError:
+        pass
     cand = parts[0].strip(".,;:()")
     if not re.fullmatch(r"[A-Za-z][A-Za-z'\-]{1,19}", cand):
         return ""
@@ -170,7 +177,7 @@ def company_ok(company):
 
 
 def pick_greeting(recruiter, company, rng):
-    first = first_name((recruiter or {}).get("name", ""))
+    first = first_name((recruiter or {}).get("name", ""), company)
     if first:
         return rng.choice([f"Hi {first},", f"Hello {first},", f"Hi {first} -"][:2]), first
     if company_ok(company):
@@ -439,7 +446,7 @@ def template_message(kind, job, candidate, recruiter, research, previous, greeti
     if kind == "email":
         try:
             import groq_client
-            first = first_name((recruiter or {}).get("name", ""))
+            first = first_name((recruiter or {}).get("name", ""), company)
             res = groq_client.generate_outreach_email(
                 _s(candidate.get("resumeContext")), title, company or "your company", _s(job.get("description")),
                 company_detail=_s(research) or "", hiring_manager_name=first or None, profile_config=candidate,
