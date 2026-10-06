@@ -8,7 +8,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime
 from bs4 import BeautifulSoup
-from .base import BaseScraperProvider
+from .base import BaseScraperProvider, ScraperError
 from .dates import to_iso_date
 from .utils import run_cmd, collapse_repeated_phrase, antibot_pause, is_unattended, pause_max_seconds, BROWSER_CMD_TIMEOUT
 
@@ -210,7 +210,7 @@ def is_challenge_page(html_content):
     the page has no job results.
     """
     if not (html_content or "").strip():
-        return True
+        return False  # an empty page is a browser/network failure, not a CAPTCHA
     if _JUST_A_MOMENT_TITLE.search(html_content):
         return True
     lower = html_content.lower()
@@ -262,24 +262,93 @@ class IndeedProvider(BaseScraperProvider):
     name = "Indeed Jobs"
     description = "Stealth extraction of job postings from Indeed with full description & canonical link resolution"
 
+    SESSION_ID = "indeed-session"
+    BLANK_URL = "https://example.com"
+
+    @staticmethod
+    def _min_page_gap():
+        """Minimum seconds between two Indeed page loads (env INDEED_PAGE_GAP_SECONDS, default 3)."""
+        try:
+            return max(3.0, float(os.environ.get("INDEED_PAGE_GAP_SECONDS", "3")))
+        except ValueError:
+            return 3.0
+
+    def _throttle(self):
+        wait = self._min_page_gap() - (time.time() - getattr(self, "_last_load", 0.0))
+        if wait > 0:
+            time.sleep(wait)
+        self._last_load = time.time()
+
+    def _cmd(self, args, timeout=BROWSER_CMD_TIMEOUT):
+        return run_cmd([self._browser_act_path] + args, timeout=timeout, label="Indeed Provider")
+
+    @staticmethod
+    def _out(res):
+        return ((res.stdout or "") + " " + (res.stderr or "")).strip()
+
+    def _open_session(self):
+        """Opens a browser-act session on the existing browser (light page first). True on success."""
+        res = self._cmd(["browser", "list"], timeout=30)
+        m = re.search(r'id=([a-zA-Z0-9_]+)', res.stdout or "")
+        if not m:
+            print("[Indeed Provider] No browser-act browser found; using stealth-extract.")
+            return False
+        self._cmd(["session", "close", self.SESSION_ID], timeout=30)  # drop a stale session
+        res = self._cmd(["browser", "open", m.group(1), self.BLANK_URL, "--session", self.SESSION_ID, "--headed"])
+        if res.returncode != 0:
+            print(f"[Indeed Provider] Could not open a browser session ({self._out(res)[:200]}); using stealth-extract.")
+            return False
+        self._session_open = True
+        return True
+
+    def _close_session(self):
+        if getattr(self, "_session_open", False):
+            self._cmd(["session", "close", self.SESSION_ID], timeout=30)
+            self._session_open = False
+
     def _extract_html(self, browser_act_path, url):
-        result = run_cmd([browser_act_path, "stealth-extract", url, "--content-type", "html"],
-                         timeout=BROWSER_CMD_TIMEOUT, label="Indeed Provider")
-        return result.stdout or ""
+        """Rendered HTML of url ('' on failure), via the browser session, with stealth-extract as fallback."""
+        self._browser_act_path = browser_act_path
+        self._throttle()
+        if getattr(self, "_session_open", False):
+            res = self._cmd(["--session", self.SESSION_ID, "navigate", url])
+            if res.returncode != 0:
+                out = self._out(res)
+                if "230301" in out or "no active session" in out.lower():
+                    print("[Indeed Provider] Browser session lost; using stealth-extract.")
+                    self._session_open = False
+                elif "210222" in out:
+                    print("[Indeed Provider] Navigation is slow (Error 210222); waiting for the page to finish loading...")
+                else:
+                    print(f"[Indeed Provider] Warning: navigate returned {res.returncode}: {out[:200]}")
+            if getattr(self, "_session_open", False):
+                self._cmd(["--session", self.SESSION_ID, "wait", "stable", "--timeout", "30000"], timeout=60)
+                res = self._cmd(["--session", self.SESSION_ID, "get", "html"])
+                return res.stdout or ""
+        res = self._cmd(["stealth-extract", url, "--content-type", "html"])
+        if not (res.stdout or "").strip() and (res.stderr or "").strip():
+            print(f"[Indeed Provider] stealth-extract failed: {res.stderr.strip()[:250]}")
+        return res.stdout or ""
 
     def _fetch_page(self, browser_act_path, url, allow_pause=True):
         """
-        Fetches one search page, pausing for a manual CAPTCHA solve if needed (first page only).
-        Returns None when the page is unusable (challenge not solved, or a later page was blocked).
+        Fetches one search page, pausing for a manual CAPTCHA solve if a real challenge page is served
+        (first page only). Raises ScraperError when the first page comes back empty (browser failure).
+        Returns None when the page is unusable (challenge not solved, or a later page was blocked/empty).
         Returns SIGN_IN_WALL when Indeed asks to sign in to see more pages.
         """
         html_content = self._extract_html(browser_act_path, url)
+        if len((html_content or "").strip()) < 500 and not is_challenge_page(html_content):
+            if allow_pause:
+                raise ScraperError("indeed", "the search page came back empty (browser/network failure, not a CAPTCHA).")
+            print("[Indeed Provider] Later results page came back empty; stopping pagination.")
+            return None
         if is_sign_in_wall(html_content):
             return SIGN_IN_WALL
         if not is_challenge_page(html_content):
             return html_content
         if not allow_pause:
-            print("[Indeed Provider] Later results page was blocked or empty; stopping pagination.")
+            print("[Indeed Provider] Later results page was blocked; stopping pagination.")
             return None
 
         if is_unattended():
@@ -295,7 +364,7 @@ class IndeedProvider(BaseScraperProvider):
 
         print("    -> Retrying extraction...")
         html_content = self._extract_html(browser_act_path, url)
-        if is_challenge_page(html_content):
+        if is_challenge_page(html_content) or not (html_content or "").strip():
             print("[Indeed Provider] Still blocked by an anti-bot challenge after resume; skipping Indeed for this run.")
             return None
         return html_content
@@ -486,6 +555,18 @@ class IndeedProvider(BaseScraperProvider):
                 return False
 
         browser_act_path = get_browser_act_path()
+        if not browser_act_path or not (os.path.exists(browser_act_path) or shutil.which(browser_act_path)):
+            raise ScraperError("indeed", f"browser-act CLI not found at '{browser_act_path}'.")
+        self._browser_act_path = browser_act_path
+        self._session_open = False
+        self._last_load = 0.0
+        self._open_session()
+        try:
+            return self._scrape_pages(url, location, max_jobs, is_blacklisted, browser_act_path)
+        finally:
+            self._close_session()
+
+    def _scrape_pages(self, url, location, max_jobs, is_blacklisted, browser_act_path):
         raw_jobs = []
         seen_keys = set()
         api_key = None
