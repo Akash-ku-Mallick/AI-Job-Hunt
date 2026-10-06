@@ -19,6 +19,35 @@ except ImportError:
 
 _NEW_CARD_KEY_RE = re.compile(r'^job-card-component-ref-(\d+)$')
 
+_GEO_ID_CACHE = {}
+
+
+def resolve_geo_id(location: str):
+    """
+    Looks up LinkedIn's geoId for a location via the public guest typeahead (plain HTTP, no LinkedIn
+    account involved). The new /jobs/search-results/ page drops a free-text `location=` but honours
+    `geoId=`. Cached per process; returns None when it can't be resolved.
+    """
+    key = (location or "").strip().lower()
+    if not key:
+        return None
+    if key in _GEO_ID_CACHE:
+        return _GEO_ID_CACHE[key]
+    geo_id = None
+    try:
+        import urllib.request, urllib.parse
+        url = ("https://www.linkedin.com/jobs-guest/api/typeaheadHits?typeaheadType=GEO&query="
+               + urllib.parse.quote(location.strip()))
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            hits = json.loads(resp.read().decode("utf-8"))
+        if hits:
+            geo_id = str(hits[0].get("id") or "") or None
+    except Exception as e:
+        print(f"[LinkedIn Provider] Could not resolve geoId for '{location}': {e}")
+    _GEO_ID_CACHE[key] = geo_id
+    return geo_id
+
 
 def get_browser_act_path():
     env_path = os.environ.get("BROWSER_ACT_PATH")
@@ -304,6 +333,20 @@ class LinkedInProvider(BaseScraperProvider):
                 "date_raw": time_elem.get_text(strip=True) if time_elem else "",
                 "date_attr": time_elem.get('datetime') if time_elem else None}
 
+    @staticmethod
+    def _work_mode_ok(card_location, work_modes):
+        """
+        The new search page ignores f_WT, so enforce the work mode on the card: its location reads
+        "Gurugram (Hybrid)" / "(Remote)" / "(On-site)", and an unlabelled location is an on-site job.
+        """
+        if not work_modes or not card_location:
+            return True
+        wanted = set(format_f_wt(work_modes).split("%2C"))
+        m = re.search(r'\((on-?site|remote|hybrid)\)', card_location, re.IGNORECASE)
+        label = m.group(1).lower().replace("-", "") if m else "onsite"
+        code = {"onsite": "1", "remote": "2", "hybrid": "3"}[label]
+        return code in wanted
+
     # --- scrape ----------------------------------------------------------------------------------
 
     def scrape(self, config: dict, max_jobs: int = 25) -> list:
@@ -351,7 +394,15 @@ class LinkedInProvider(BaseScraperProvider):
                     print(f"[LinkedIn Provider] [Target {target_idx}/{total_targets}] Using Custom Search URL.")
                 else:
                     wt_query = f"&f_WT={f_wt}" if f_wt else ""
-                    raw_url = f"https://www.linkedin.com/jobs/search/?keywords={keywords}&location={loc}{wt_query}&f_TPR=r86400"
+                    geo_id = resolve_geo_id(location)
+                    geo_query = f"&geoId={geo_id}" if geo_id else ""
+                    if geo_id:
+                        # /jobs/search/ redirects to /jobs/search-results/ and drops location + f_WT; going straight
+                        # to the new page keeps geoId (f_WT is still ignored there, so work mode is filtered on the cards).
+                        raw_url = (f"https://www.linkedin.com/jobs/search-results/?keywords={keywords}{geo_query}"
+                                   f"{wt_query}&f_TPR=r86400&origin=JOB_SEARCH_PAGE_JOB_FILTER")
+                    else:
+                        raw_url = f"https://www.linkedin.com/jobs/search/?keywords={keywords}&location={loc}{wt_query}&f_TPR=r86400"
 
                 base_url = re.sub(r'[&?]start=\d+', '', raw_url)
                 print(f"\n[LinkedIn Provider] >>> [Target {target_idx}/{total_targets}] Location: '{location}' | Role: '{role}' | Work Mode (f_WT): '{f_wt}' <<<")
@@ -440,6 +491,8 @@ class LinkedInProvider(BaseScraperProvider):
                     break
                 info = self._parse_card(card)
                 if not info or not info["title"]:
+                    continue
+                if not self._work_mode_ok(info["location"], target.get("workMode")):
                     continue
                 title = info["title"]
                 company = info["company"] or "Unknown Company"
