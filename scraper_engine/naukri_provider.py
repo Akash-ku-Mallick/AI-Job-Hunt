@@ -7,7 +7,8 @@ import subprocess
 import urllib.parse
 from datetime import datetime, timedelta
 from bs4 import BeautifulSoup
-from .base import BaseScraperProvider
+from .base import BaseScraperProvider, ScraperError
+from .utils import run_cmd
 from .dates import to_iso_date
 
 def get_browser_act_path():
@@ -31,6 +32,19 @@ def get_browser_act_path():
 # Values offered by Naukri's "Freshness" filter (URL param jobAge)
 NAUKRI_FRESHNESS_DAYS = {"1", "3", "7", "15", "30"}
 SEARCH_PAGE_ATTEMPTS = 3
+CARD_SELECTOR = ".srp-jobtuple-wrapper, .cust-job-tuple, [data-job-id]"
+SESSION_ID = "naukri-session"
+BLANK_URL = "https://example.com"
+NO_RESULTS_MARKERS = ("no jobs found", "no results found", "no matching jobs", "we could not find any jobs",
+                      "didn't match any jobs", "did not match any jobs")
+
+
+def _min_page_gap() -> float:
+    """Minimum seconds between two Naukri page loads (env NAUKRI_PAGE_GAP_SECONDS, default 3)."""
+    try:
+        return max(0.0, float(os.environ.get("NAUKRI_PAGE_GAP_SECONDS", "3")))
+    except ValueError:
+        return 3.0
 
 def parse_posted_date(text: str) -> str:
     """
@@ -107,44 +121,108 @@ class NaukriProvider(BaseScraperProvider):
         text = "\n".join(lines)
         return re.sub(r'\n{3,}', "\n\n", text).strip()
 
-    def _fetch_search_cards(self, browser_act_path: str, page_url: str) -> list:
-        """
-        Loads a search results page and returns its job cards.
-        stealth-extract occasionally returns the page before the results render,
-        so an empty result is retried a few times before giving up.
-        """
-        for attempt in range(1, SEARCH_PAGE_ATTEMPTS + 1):
-            try:
-                result = subprocess.run(
-                    [browser_act_path, "stealth-extract", page_url, "--content-type", "html"],
-                    capture_output=True, text=True, check=False, encoding="utf-8", timeout=60
-                )
-                html_content = result.stdout or ""
-            except subprocess.TimeoutExpired:
-                html_content = ""
-                print(f"[Naukri Provider] Timeout fetching search page (attempt {attempt}).")
-            except Exception as e:
-                html_content = ""
-                print(f"[Naukri Provider] Execution error (attempt {attempt}): {e}")
+    # --- page fetching -----------------------------------------------------------------------
 
+    def _throttle(self):
+        gap = _min_page_gap()
+        last = getattr(self, "_last_load", 0.0)
+        wait = gap - (time.time() - last)
+        if wait > 0:
+            time.sleep(wait)
+        self._last_load = time.time()
+
+    def _cmd(self, args, timeout=120):
+        return run_cmd([self._browser_act_path] + args, timeout=timeout, label="Naukri Provider")
+
+    @staticmethod
+    def _out(res) -> str:
+        return ((res.stdout or "") + " " + (res.stderr or "")).strip()
+
+    def _find_browser_id(self):
+        res = self._cmd(["browser", "list"], timeout=30)
+        m = re.search(r'id=([a-zA-Z0-9_]+)', res.stdout or "")
+        return m.group(1) if m else None
+
+    def _open_session(self) -> bool:
+        """Opens a browser-act session on a light page (so a slow Naukri load can't prevent it). True on success."""
+        browser_id = self._find_browser_id()
+        if not browser_id:
+            print("[Naukri Provider] No browser-act browser found; using stealth-extract.")
+            return False
+        self._cmd(["session", "close", SESSION_ID], timeout=30)  # drop a stale session from a crashed run
+        res = self._cmd(["browser", "open", browser_id, BLANK_URL, "--session", SESSION_ID, "--headed"])
+        if res.returncode != 0:
+            print(f"[Naukri Provider] Could not open a browser session ({self._out(res)[:200]}); using stealth-extract.")
+            return False
+        self._session_open = True
+        return True
+
+    def _close_session(self):
+        if getattr(self, "_session_open", False):
+            self._cmd(["session", "close", SESSION_ID], timeout=30)
+            self._session_open = False
+
+    def _fetch_html(self, url: str, wait_selector: str = "") -> str:
+        """Returns the rendered HTML of url ('' on failure), via the browser session or stealth-extract."""
+        self._throttle()
+        if getattr(self, "_session_open", False):
+            res = self._cmd(["--session", SESSION_ID, "navigate", url])
+            if res.returncode != 0:
+                out = self._out(res)
+                if "230301" in out or "no active session" in out.lower():
+                    print("[Naukri Provider] Browser session lost; using stealth-extract.")
+                    self._session_open = False
+                elif "210222" in out:
+                    print("[Naukri Provider] Navigation is slow (Error 210222); waiting for the page to finish loading...")
+                else:
+                    print(f"[Naukri Provider] Warning: navigate returned {res.returncode}: {out[:200]}")
+            if getattr(self, "_session_open", False):
+                self._cmd(["--session", SESSION_ID, "wait", "stable", "--timeout", "30000"], timeout=60)
+                if wait_selector:
+                    self._cmd(["--session", SESSION_ID, "wait", "selector", "--selector", wait_selector,
+                               "--timeout", "15000"], timeout=40)
+                res = self._cmd(["--session", SESSION_ID, "get", "html"])
+                return res.stdout or ""
+        res = self._cmd(["stealth-extract", url, "--content-type", "html"], timeout=60)
+        if not (res.stdout or "").strip() and (res.stderr or "").strip():
+            print(f"[Naukri Provider] stealth-extract failed: {res.stderr.strip()[:250]}")
+        return res.stdout or ""
+
+    def _fetch_search_cards(self, page_url: str) -> list:
+        """
+        Loads a search results page and returns its job cards. An empty result is retried (the results
+        render late); a page that really says "no jobs found" returns [] without retrying. Raises
+        ScraperError when no usable page could be loaded at all (browser failure, anti-bot page,
+        unknown layout) so that is never mistaken for an empty search.
+        """
+        problem = ""
+        for attempt in range(1, SEARCH_PAGE_ATTEMPTS + 1):
+            html_content = self._fetch_html(page_url, CARD_SELECTOR)
             lower_html = html_content.lower()
-            if "verify you are human" in lower_html or "access denied" in lower_html:
+            if len(html_content) < 500:
+                problem = "the page came back empty (browser/network failure)"
+                print(f"[Naukri Provider] Empty response (attempt {attempt}).")
+            elif "srp-jobtuple" not in lower_html and ("verify you are human" in lower_html or "access denied" in lower_html or "captcha" in lower_html):
+                problem = "an anti-bot/CAPTCHA page was served"
                 print(f"[Naukri Provider] Anti-bot challenge encountered (attempt {attempt}).")
-            elif len(html_content) >= 500:
+            else:
                 soup = BeautifulSoup(html_content, 'html.parser')
                 cards = soup.find_all('div', class_=re.compile(r'srp-jobtuple-wrapper|cust-job-tuple'))
                 if not cards:
-                    # Fallback to tuples by data-job-id
                     cards = soup.find_all('div', attrs={"data-job-id": True})
                 if cards:
                     return cards
+                page_text = soup.get_text(" ", strip=True).lower()
+                if any(marker in page_text for marker in NO_RESULTS_MARKERS):
+                    print("[Naukri Provider] Naukri reports no jobs found for this search (the search itself has no results).")
+                    return []
+                problem = "the page loaded but has no job cards and no 'no jobs found' message (layout may have changed)"
                 print(f"[Naukri Provider] Search page rendered without job cards (attempt {attempt}).")
-
             if attempt < SEARCH_PAGE_ATTEMPTS:
                 time.sleep(3 * attempt)
-        return []
+        raise ScraperError("naukri", f"Could not read the search results after {SEARCH_PAGE_ATTEMPTS} attempts: {problem}.")
 
-    def _fetch_full_description(self, browser_act_path: str, job_url: str) -> str:
+    def _fetch_full_description(self, job_url: str) -> str:
         """
         Loads the job detail page and returns the full JD text.
         Returns an empty string on any failure so callers can fall back to the snippet.
@@ -154,19 +232,9 @@ class NaukriProvider(BaseScraperProvider):
         for attempt in range(2):
             if attempt:
                 time.sleep(3)
-            try:
-                result = subprocess.run(
-                    [browser_act_path, "stealth-extract", job_url, "--content-type", "html"],
-                    capture_output=True, text=True, check=False, encoding="utf-8", timeout=60
-                )
-                html_content = result.stdout or ""
-            except Exception as e:
-                print(f"  -> [Naukri] Detail fetch failed ({e}).")
-                continue
-
+            html_content = self._fetch_html(job_url, 'div[class*="dang-inner-html"], section[class*="job-desc-container"]')
             if len(html_content) < 500:
                 continue
-
             soup = BeautifulSoup(html_content, 'html.parser')
             desc_elem = (
                 soup.select_one('div[class*="dang-inner-html"]')
@@ -198,9 +266,18 @@ class NaukriProvider(BaseScraperProvider):
         print(f"[Naukri Provider] Target: max {max_jobs} jobs | Locations: '{config.get('location', 'All')}' | Exp: '{config.get('experience', 'Any')}' yrs")
 
         browser_act_path = get_browser_act_path()
-        if not browser_act_path or not os.path.exists(browser_act_path):
-            print(f"[Naukri Provider] Error: browser-act CLI not found at '{browser_act_path}'.")
-            return []
+        if not browser_act_path or not (os.path.exists(browser_act_path) or shutil.which(browser_act_path)):
+            raise ScraperError("naukri", f"browser-act CLI not found at '{browser_act_path}'.")
+        self._browser_act_path = browser_act_path
+        self._session_open = False
+        self._last_load = 0.0
+        self._open_session()
+        try:
+            return self._scrape_pages(config, max_jobs, base_url)
+        finally:
+            self._close_session()
+
+    def _scrape_pages(self, config: dict, max_jobs: int, base_url: str) -> list:
 
         # Load blacklist from MongoDB if available
         blacklisted_set = set()
@@ -223,9 +300,9 @@ class NaukriProvider(BaseScraperProvider):
             page_url = self._get_page_url(base_url, page)
             print(f"[Naukri Provider] Fetching page {page}/{max_pages}: {page_url}")
 
-            cards = self._fetch_search_cards(browser_act_path, page_url)
+            cards = self._fetch_search_cards(page_url)
             if not cards:
-                print(f"[Naukri Provider] No job cards found on page {page} after {SEARCH_PAGE_ATTEMPTS} attempts.")
+                print(f"[Naukri Provider] No job cards on page {page}; stopping.")
                 break
 
             page_added = 0
@@ -279,7 +356,7 @@ class NaukriProvider(BaseScraperProvider):
                 desc_snippet = desc_elem.get_text(separator=" ", strip=True) if desc_elem else ""
 
                 # Full JD lives only on the detail page; the card snippet is truncated with "..."
-                full_jd = self._fetch_full_description(browser_act_path, clean_ref)
+                full_jd = self._fetch_full_description(clean_ref)
                 if full_jd:
                     print(f"  -> [Naukri] Full JD fetched ({len(full_jd)} chars)")
                 else:
