@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     }
 
     const doc = await db.collection('system_configs').findOne({ key: 'email_refine_prompt' });
-    if (doc && doc.value && doc.value.includes("Output ONLY the updated email body.")) {
+    if (doc && doc.value && (doc.value.includes("Output ONLY the updated email body.") || /5Bix|DICOM|Paragraph 1: Application intent/.test(doc.value))) {
       // Auto-migrate legacy prompt to the structure-preserving one
       await db.collection('system_configs').updateOne(
         { key: 'email_refine_prompt' },

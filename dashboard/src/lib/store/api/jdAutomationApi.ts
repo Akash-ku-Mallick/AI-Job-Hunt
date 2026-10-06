@@ -25,6 +25,30 @@ export interface TailoredResume {
   jdKeys?: string[];
 }
 
+export type OutreachMessageKind = 'email' | 'followup' | 'linkedin_note' | 'inmail' | 'whatsapp';
+
+export interface WriteMessageRequest {
+  kind: OutreachMessageKind;
+  title: string;
+  company: string;
+  description?: string;
+  research?: string;
+  recruiter?: { name?: string; title?: string } | null;
+  previous?: { subject?: string; body?: string; sentAt?: string } | null;
+  /** The draft currently on screen, so a new variant is forced to differ from it */
+  currentDraft?: string;
+}
+
+export interface WriteMessageResponse {
+  success: boolean;
+  subject: string;
+  body: string;
+  archetype: string;
+  pair: { requirement: string; achievement: string };
+  source: 'ai' | 'repaired' | 'template';
+  checks: string[];
+}
+
 export const jdAutomationApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getJdHistory: builder.query<JdAutomationHistoryResponse, void>({
@@ -47,6 +71,14 @@ export const jdAutomationApi = baseApi.injectEndpoints({
     >({
       query: (body) => ({
         url: '/jd-automation/prompt',
+        method: 'POST',
+        body,
+      }),
+    }),
+
+    writeOutreachMessage: builder.mutation<WriteMessageResponse, WriteMessageRequest>({
+      query: (body) => ({
+        url: '/jd-automation/write-message',
         method: 'POST',
         body,
       }),
@@ -96,6 +128,7 @@ export const {
   useAnalyzeJdMutation,
   useRefineEmailPromptMutation,
   useRecordJdOutreachMutation,
+  useWriteOutreachMessageMutation,
   useGenerateTailoredResumeMutation,
   useGetTailoredResumeQuery,
 } = jdAutomationApi;

@@ -39,6 +39,8 @@ export interface IUser {
   github?: string;
   emailConfig?: IUserEmailConfig;
   resume?: IUserResume;
+  // 1-5 samples of the user's own writing; outreach_writer imitates their tone (never their content)
+  writingSamples?: string[];
   // AI-written candidate profile built from the resume at upload time (used for job matching)
   resumeContext?: string;
   resumeContextSource?: 'ai' | 'raw_text';

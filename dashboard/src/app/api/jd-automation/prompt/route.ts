@@ -28,7 +28,7 @@ export async function POST(request: Request) {
 
     // Load profile config to build dynamic footer if needed
     const profilePath = path.join(process.cwd(), '..', 'profile_config.json');
-    let userFooter = "Sincerely,\nAkash Kumar Mallick";
+    let userFooter = "Best regards";
     try {
       if (fs.existsSync(profilePath)) {
         const profile = JSON.parse(fs.readFileSync(profilePath, 'utf8'));
@@ -36,7 +36,7 @@ export async function POST(request: Request) {
         if (profile.name) {
           footerParts.push(`Sincerely,\n${profile.name}`);
         } else {
-          footerParts.push("Sincerely,\nAkash Kumar Mallick");
+          footerParts.push("Best regards");
         }
 
         const contactInfo = [];
@@ -121,8 +121,7 @@ CONSTRAINTS:
 
       // Inject dynamic user signature into prompt rules for email
       systemPrompt = systemPrompt
-        .replace(/{user_signature}/g, userFooter)
-        .replace(/Sincerely,\s*Akash Kumar Mallick/g, userFooter);
+        .replace(/{user_signature}/g, userFooter);
     }
 
     const userMessage = `Candidate's Original Draft:\n${context}\n\nCandidate's Refinement Instruction:\n${prompt}`;

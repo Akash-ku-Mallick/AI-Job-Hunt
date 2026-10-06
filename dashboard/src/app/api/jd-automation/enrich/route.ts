@@ -35,6 +35,10 @@ export async function POST(request: Request) {
       return new Response(JSON.stringify({ error: 'url, referenceUrl, or text is required.' }), { status: 400 });
     }
 
+    if (authCheck.user?.userId) {
+      args.push('--user-id', authCheck.user.userId);
+    }
+
     const encoder = new TextEncoder();
 
     const stream = new ReadableStream({

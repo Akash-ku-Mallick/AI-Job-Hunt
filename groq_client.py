@@ -422,7 +422,7 @@ def generate_cover_letter(cv_text, job_title, job_company, job_description, prof
     if not profile_config:
         profile_config = {}
     
-    p_name = profile_config.get("name", "Akash Kumar Mallick")
+    p_name = (profile_config.get("name") or "")
 
     system_prompt = (
         "You are an expert career coach and copywriter specializing in highly effective cover letters.\n"
@@ -475,30 +475,9 @@ def generate_cover_letter(cv_text, job_title, job_company, job_description, prof
         }
 
 def select_matching_project(company_name, job_title, job_description, company_detail=""):
-    """
-    Selects the candidate's most relevant production project based on company domain,
-    job description keywords, and research insights.
-    """
-    context = f"{company_name} {job_title} {job_description} {company_detail}".lower()
-    
-    # HealthTech / Medical Imaging
-    if any(k in context for k in ["health", "medical", "clinic", "hospital", "patient", "doctor", "pharma", "biotech", "dicom", "radiology", "imaging", "clinical"]):
-        return "Recent work includes a DICOM-based medical imaging and radiological workflow platform connecting hospitals with radiologists, alongside an AI-assisted clinical record management system."
-        
-    # FinTech / Payments / Banking / Investment
-    if any(k in context for k in ["fintech", "finance", "bank", "payment", "kyc", "transaction", "crypto", "equity", "wealth", "investment", "real-estate", "property", "trading"]):
-        return "Recent work includes a fractional real-estate investment platform with automated KYC/payments integration, stakeholder equity dashboards, and compliance-ready transaction workflows."
-        
-    # Real-Time / Collaboration / Chat / PWA
-    if any(k in context for k in ["real-time", "realtime", "websocket", "socket.io", "chat", "messaging", "collaboration", "pwa", "offline"]):
-        return "Recent work includes a high-performance Progressive Web App (PWA) with real-time bidirectional messaging via Socket.io and offline-first state synchronization."
-        
-    # Enterprise AI / Document Retrieval / RAG
-    if any(k in context for k in ["rag", "retrieval", "vector", "embedding", "llm", "ai agent", "genai", "knowledge base", "document"]):
-        return "Recent work includes a custom RAG (Retrieval-Augmented Generation) document retrieval system using Python, vector search, and AWS for intelligent querying."
-        
-    # Default Full-Stack / Cloud Architecture
-    return "Recent work includes leading end-to-end delivery of 8+ production web applications (React/Next.js frontends, NestJS/Node.js microservices, PostgreSQL/MongoDB), including a DICOM medical imaging platform and a KYC-integrated FinTech product."
+    """Kept for compatibility. Candidate projects now come only from the user's own resume profile
+    (outreach_writer picks the matching achievement), so there is no canned project sentence."""
+    return ""
 
 def research_company_detail(company_name, job_title, job_description, web_snippets="", web_results=None, ref_url=None, source_engine=None, model=DEFAULT_MODEL):
     """
@@ -702,7 +681,7 @@ def research_company_detail(company_name, job_title, job_description, web_snippe
         "gcc_profile": fallback_profile
     }
 
-def generate_outreach_email(cv_text, job_title, job_company, job_description, company_detail=None, hiring_manager_name=None, profile_config=None, model=DEFAULT_MODEL):
+def generate_outreach_email(cv_text, job_title, job_company, job_description, company_detail=None, hiring_manager_name=None, profile_config=None, model=DEFAULT_MODEL, allow_research=True):
     """
     Generates a structured outreach email following an authentic, non-presumptive format:
     Subject: [exact role title] — [Candidate Name]
@@ -715,10 +694,10 @@ def generate_outreach_email(cv_text, job_title, job_company, job_description, co
     if not profile_config:
         profile_config = {}
 
-    p_name = profile_config.get("name", "Akash Kumar Mallick")
-    p_phone = profile_config.get("phone", "+91 7978961978")
-    p_linkedin = profile_config.get("linkedin", "https://www.linkedin.com/in/akash-mallick/")
-    p_github = profile_config.get("github", "https://github.com/Akash-ku-Mallick")
+    p_name = (profile_config.get("name") or "").strip()
+    p_phone = (profile_config.get("phone") or "").strip()
+    p_linkedin = (profile_config.get("linkedin") or "").strip()
+    p_github = (profile_config.get("github") or "").strip()
 
     company_research_obj = None
     if isinstance(company_detail, dict):
@@ -726,9 +705,11 @@ def generate_outreach_email(cv_text, job_title, job_company, job_description, co
         company_detail_str = company_detail.get("company_detail", "") or company_detail.get("companyDetail", "")
     elif isinstance(company_detail, str) and company_detail:
         company_detail_str = company_detail
-    else:
+    elif allow_research:
         company_research_obj = research_company_detail(job_company, job_title, job_description, model=model)
         company_detail_str = company_research_obj.get("company_detail", "")
+    else:
+        company_detail_str = ""
 
     # Clean up company_detail to prevent double prefixes & double punctuation
     clean_detail = company_detail_str.strip().rstrip(". ,;")
@@ -749,8 +730,8 @@ def generate_outreach_email(cv_text, job_title, job_company, job_description, co
     # Determine subject title
     subject_title = job_title.strip()
     if not subject_title or subject_title.lower() == "unknown role":
-        subject_title = "Full Stack Developer (React/Next.js/MERN)"
-    subject = f"{subject_title} — {p_name}"
+        subject_title = "your open role"
+    subject = f"{subject_title} - {p_name}" if p_name else subject_title
 
     # Non-presumptive value-add hook tailored to GCC/Foreign expansion if detected
     is_generic = not clean_detail or clean_detail.lower() == f"building innovative full-stack solutions at {job_company}".lower()
@@ -758,18 +739,16 @@ def generate_outreach_email(cv_text, job_title, job_company, job_description, co
     is_gcc = (company_research_obj or {}).get("is_foreign_subsidiary_or_gcc") or gcc_prof.get("is_foreign_subsidiary_or_gcc")
 
     if is_gcc and not is_generic:
-        para1 = f"I'm applying for the {job_title} at {job_company} — saw that your team is expanding engineering operations in India while {clean_detail}. Having architected and delivered comparable production web systems, your team's direction caught my attention — here's how my background directly maps to what you're building."
+        para1 = f"I'm applying for the {job_title} at {job_company} — saw that your team is expanding engineering operations in India while {clean_detail}. Your team's direction caught my attention, and my background maps closely to it."
     elif not is_generic:
-        para1 = f"I'm applying for the {job_title} at {job_company} — saw that you're {clean_detail}. Having architected and delivered comparable production web systems, your team's direction caught my attention — here's how my background directly maps to what you're building."
+        para1 = f"I'm applying for the {job_title} at {job_company} — saw that you're {clean_detail}. Your team's direction caught my attention, and my background maps closely to it."
     else:
-        para1 = f"I'm applying for the {job_title} at {job_company} — your team's work in {subject_title} caught my attention, which lines up closely with the full-stack systems I've been building."
+        para1 = f"I'm applying for the {job_title} at {job_company}. The scope of the role lines up closely with my background."
 
 
-    # Dynamic project matching
-    project_highlight = select_matching_project(job_company, job_title, job_description, clean_detail)
-    para2 = f"Quick context: I joined 5Bix IT Solutions as an intern and was promoted to Lead Frontend Developer within 4 months, where I now lead a team of 3–5 engineers while building full-stack products (React/Next.js frontends, NestJS/Node.js backends, MongoDB/PostgreSQL). {project_highlight}"
+    para2 = f"I have gone through the requirements for the {subject_title} role and can walk you through the closest matches from my experience."
 
-    para3 = "I've attached my resume — happy to share more detail or walk through any of the architecture on a quick call."
+    para3 = "I've attached my resume — happy to share more detail or walk through any of it on a quick call."
 
     contact_parts = []
     if p_phone:
@@ -780,7 +759,7 @@ def generate_outreach_email(cv_text, job_title, job_company, job_description, co
         contact_parts.append(p_github)
     
     contact_line = " | ".join(contact_parts)
-    sign_off = f"Best, {p_name}\n{contact_line}"
+    sign_off = f"Best,\n{p_name}" + (f"\n{contact_line}" if contact_line else "")
 
     body = f"{salutation}\n\n{para1}\n\n{para2}\n\n{para3}\n\n{sign_off}"
 

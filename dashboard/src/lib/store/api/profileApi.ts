@@ -38,6 +38,20 @@ export const profileApi = baseApi.injectEndpoints({
       invalidatesTags: ['User'],
     }),
 
+    getWritingSamples: builder.query<{ samples: string[] }, void>({
+      query: () => '/profile/writing-samples',
+      providesTags: ['User'],
+    }),
+
+    saveWritingSamples: builder.mutation<{ success: boolean; samples: string[] }, { samples: string[] }>({
+      query: (body) => ({
+        url: '/profile/writing-samples',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['User'],
+    }),
+
     uploadResume: builder.mutation<
       { success: boolean; message: string; resume: IUserResume; resumeContext?: string; resumeContextUpdatedAt?: string },
       FormData
@@ -71,6 +85,8 @@ export const profileApi = baseApi.injectEndpoints({
 export const {
   useGetProfileQuery,
   useUpdateProfileMutation,
+  useGetWritingSamplesQuery,
+  useSaveWritingSamplesMutation,
   useUploadResumeMutation,
   useDeleteResumeMutation,
   useExtractProfileFromPdfMutation,

@@ -1,0 +1,598 @@
+"""
+AI outreach-message writer.
+
+write_message() writes one outreach message (cold email, follow-up, LinkedIn note, InMail or WhatsApp) for a
+specific job from the candidate's own resume profile. One LLM call picks the job's strongest requirement and
+the candidate achievement that matches it; a deterministic checker then rejects clichés, invented facts,
+wrong lengths and near-duplicates. A failed check gets one repair call, then falls back to the saved
+template (source = "template"). Every result carries `source` ("ai" | "repaired" | "template") so the
+automation queue can count AI-written emails.
+
+No candidate identity lives in this file: everything comes from the `candidate` argument.
+
+CLI (used by the dashboard through runPythonJson):
+    python outreach_writer.py --kind email --user-id <id> --job-file job.json
+job.json: {title, company, description, research?, recruiter?: {name, title}, previous?: {subject, body, sentAt},
+           recentDrafts?: [str], currentDraft?: str}
+"""
+import argparse
+import json
+import random
+import re
+import sys
+
+KINDS = ("email", "followup", "linkedin_note", "inmail", "whatsapp")
+
+WRITER_MODEL = "openai/gpt-oss-120b"
+REPAIR_MODEL = "openai/gpt-oss-20b"
+TEMPERATURE = 0.8
+MAX_TOKENS = 1600
+LLM_TIMEOUT = 60
+DUPLICATE_JACCARD = 0.6
+
+# (min_words, max_words, max_chars) of the core text, i.e. without greeting and sign-off
+LIMITS = {
+    "email": (70, 160, None),
+    "followup": (25, 80, None),
+    "linkedin_note": (12, 70, 300),   # 300 chars apply to the whole note including the greeting
+    "inmail": (50, 120, None),
+    "whatsapp": (20, 60, None),
+}
+
+BANNED_PATTERNS = [
+    r"hope (this|you).{0,40}(finds?|well)",
+    r"reaching out",
+    r"reach out",
+    r"i am writing to",
+    r"i'm writing to",
+    r"passionate",
+    r"synerg",
+    r"esteemed",
+    r"kindly",
+    r"to whom it may concern",
+    r"i would love the opportunity",
+    r"i'd love the opportunity",
+    r"career opportunities",
+    r"dynamic team",
+    r"fast-paced",
+    r"team player",
+    r"results-driven",
+    r"leverage my",
+    r"valuable asset",
+    r"thank you for your time and consideration",
+    r"looking forward to hearing from you",
+    r"\bdelve\b",
+    r"\bthrilled\b",
+    r"\bexcited to\b",
+]
+
+# name -> instruction, per kind
+ARCHETYPES = {
+    "email": {
+        "direct": "Direct: about 60-80 words. Two plain sentences on why you fit the role (hook pair), then one small ask.",
+        "story_led": "Story-led: open with the one achievement from the hook pair as a two-sentence mini story, then tie it to the role.",
+        "question_led": "Question-led: open with one specific question about a problem the role/team is solving (from the job description or research), then answer it with the hook pair.",
+        "results_first": "Results-first: open with the concrete result from the hook pair, then say which requirement it answers and ask for a short conversation.",
+    },
+    "followup": {
+        "new_angle": "Bring one NEW relevant point not used in the previous message (a different achievement or requirement) and ask if it is useful.",
+        "short_nudge": "Very short nudge: two sentences. Refer to the earlier note in a few words and restate the single strongest reason in fresh words.",
+        "question_followup": "Ask one specific question about the role or team that shows you read the job description, referencing the earlier note briefly.",
+        "easy_out": "Make it easy: mention the earlier note, offer to send anything useful, and say it is fine if the timing is off.",
+    },
+    "linkedin_note": {
+        "direct": "One sentence on the application and one on the best-fit achievement.",
+        "curious": "Open with a short specific curiosity about the team's work, then one line of relevant proof.",
+        "results_first": "Open with the concrete result, then name the role.",
+    },
+    "inmail": {
+        "direct": "Direct: role, best-fit achievement, one ask.",
+        "story_led": "Story-led: open with the achievement in one or two sentences, connect it to the role.",
+        "question_led": "Question-led: open with a specific question about the team's problem, answer with the hook pair.",
+        "results_first": "Results-first: lead with the result, then the role, then one ask.",
+    },
+    "whatsapp": {
+        "casual_direct": "Casual and direct, like a message to a busy person: who you are, the role, one proof point.",
+        "results_first": "Open with the concrete result in one line, then the role.",
+        "question_led": "Open with a quick specific question about the role, then one proof point.",
+    },
+}
+
+OPENER_STYLES = {
+    "company_work": "Open with something specific about the company's product or work (only from the job description or research).",
+    "requirement": "Open with one concrete requirement from the job description and what you did about it.",
+    "achievement": "Open with the achievement itself.",
+    "intent": "Open by stating plainly which role you applied for or are interested in.",
+    "question": "Open with a short, specific question.",
+}
+
+KIND_RULES = {
+    "email": "Cold email to a recruiter/hiring manager. Core text 70-160 words (target the archetype's length). End with one specific low-pressure ask. Mention the resume is attached only if natural.",
+    "followup": "Follow-up email, at most 80 words. Different angle from the previous message, referencing it in a few words. No copy-pasted sentences. Not guilt-tripping.",
+    "linkedin_note": "LinkedIn connection note. HARD LIMIT: the whole note including greeting must be at most 300 characters. No links.",
+    "inmail": "LinkedIn InMail / direct message, at most 120 words, with a short subject.",
+    "whatsapp": "WhatsApp message, at most 60 words, conversational, no subject. Light formatting only.",
+}
+
+NON_NAMES = {
+    "hr", "team", "recruiter", "recruitment", "hiring", "talent", "manager", "admin", "info", "careers", "career",
+    "jobs", "job", "contact", "support", "hello", "mail", "office", "sales", "staff", "people", "human", "resources",
+    "acquisition", "unknown", "there", "sir", "madam", "mr", "mrs", "ms", "dr", "noreply", "no-reply", "apply",
+    "applications", "work", "cto", "ceo", "founder", "head", "lead", "director", "company", "linkedin",
+}
+
+PROPER_NOUN_WHITELIST = {
+    "i", "i'm", "i've", "i'd", "i'll", "hi", "hello", "hey", "thanks", "thank", "best", "regards", "cheers",
+    "sincerely", "linkedin", "whatsapp", "cv", "resume", "ps", "monday", "tuesday", "wednesday", "thursday",
+    "friday", "saturday", "sunday", "english", "hindi", "ok", "also", "since", "if", "would", "could", "happy",
+    "glad", "quick", "api", "apis", "ui", "ux", "ci", "cd", "sql", "html", "css", "http", "rest", "sdk", "cto", "ceo",
+    "hr", "ai", "ml", "qa", "saas", "b2b", "b2c", "seo", "kpi", "ios", "pdf", "json", "oop", "just", "meanwhile", "given", "your", "my", "the", "a", "an", "is", "are", "was", "were",
+}
+
+SIGNATURE_KINDS = {"email": "full", "followup": "full", "inmail": "name", "whatsapp": "name", "linkedin_note": "none"}
+
+
+# --- small helpers --------------------------------------------------------------------------------------
+
+def _s(value):
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _words(text):
+    return re.findall(r"[A-Za-z0-9'’&+#.-]+", text or "")
+
+
+def word_count(text):
+    return len(re.findall(r"\b[\w'’+#&-]+\b", text or ""))
+
+
+def first_name(full_name):
+    """Recruiter first name when it looks like a real given name, else ''."""
+    parts = _s(full_name).split()
+    if not parts:
+        return ""
+    cand = parts[0].strip(".,;:()")
+    if not re.fullmatch(r"[A-Za-z][A-Za-z'\-]{1,19}", cand):
+        return ""
+    low = cand.lower()
+    if low in NON_NAMES or "@" in full_name.split()[0]:
+        return ""
+    if cand.isupper() and len(cand) > 1:
+        return ""
+    if not re.search(r"[aeiouyAEIOUY]", cand):   # "Hr", "Ctr" etc.
+        return ""
+    return cand[0].upper() + cand[1:]
+
+
+def company_ok(company):
+    c = _s(company)
+    return bool(c) and c.lower() not in ("unknown", "unknown company", "target company", "company", "n/a")
+
+
+def pick_greeting(recruiter, company, rng):
+    first = first_name((recruiter or {}).get("name", ""))
+    if first:
+        return rng.choice([f"Hi {first},", f"Hello {first},", f"Hi {first} -"][:2]), first
+    if company_ok(company):
+        return rng.choice([f"Hi {company} team,", f"Hello {company} team,", f"Hi there,"]), ""
+    return rng.choice(["Hi there,", "Hello,"]), ""
+
+
+def tokens_set(text):
+    return set(re.findall(r"[a-z0-9]+", (text or "").lower()))
+
+
+def jaccard(a, b):
+    ta, tb = tokens_set(a), tokens_set(b)
+    if not ta or not tb:
+        return 0.0
+    return len(ta & tb) / len(ta | tb)
+
+
+def _numbers(text):
+    text = re.sub(r"\b\d+\s*-?\s*min(?:ute)?s?\b", " ", text or "", flags=re.I)   # "15-minute call" is a suggestion, not a fact
+    return {n.replace(",", "").rstrip(".") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", text)}
+
+
+def _corpus_words(text):
+    out = set()
+    for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9&+#.\-']*", text or ""):
+        w = re.sub(r"(?:'s|’s)$", "", w).strip(".-'").lower()
+        if w:
+            out.add(w)
+            out.update(re.findall(r"[a-z0-9]+", w))
+    return out
+
+
+# --- deterministic checker -----------------------------------------------------------------------------
+
+def check_message(kind, core, subject, greeting, full_body, corpus, recent_drafts=None):
+    """Return a list of human-readable failure reasons (empty list = pass). No LLM involved."""
+    problems = []
+    text = core or ""
+    both = f"{subject or ''}\n{text}"
+
+    for pat in BANNED_PATTERNS:
+        m = re.search(pat, both, flags=re.I)
+        if m:
+            problems.append(f"banned phrase: '{m.group(0).strip()}'")
+    if both.count("—") > 1:
+        problems.append("too many em dashes (use at most one)")
+
+    lo, hi, max_chars = LIMITS[kind]
+    wc = word_count(text)
+    if wc < lo:
+        problems.append(f"too short: {wc} words (min {lo})")
+    if wc > hi:
+        problems.append(f"too long: {wc} words (max {hi})")
+    if max_chars and len(full_body) > max_chars:
+        problems.append(f"too long: {len(full_body)} characters (max {max_chars})")
+    if kind in ("email", "followup", "inmail") and not _s(subject):
+        problems.append("missing subject")
+    if subject and len(subject) > 100:
+        problems.append("subject too long")
+
+    # every number must exist in the candidate profile / job / research
+    known_numbers = _numbers(corpus)
+    for n in sorted(_numbers(text) - known_numbers):
+        problems.append(f"number not in resume/job/research: {n}")
+
+    # capitalised names mid-sentence (employers, products, projects) must exist in the sources
+    known_words = _corpus_words(corpus)
+    seen = set()
+    for sentence in re.split(r"[.!?\n]+", text):
+        ws = _words(sentence)
+        for w in ws[1:]:
+            bare = re.sub(r"(?:'s|’s)$", "", w).strip(".-'&")
+            low = bare.lower()
+            if not bare or low in seen or not bare[0].isupper() or low in PROPER_NOUN_WHITELIST:
+                continue
+            if len(bare) <= 2:
+                continue
+            if low in known_words or any(part in known_words for part in re.findall(r"[a-z0-9]+", low)):
+                continue
+            seen.add(low)
+            problems.append(f"name not in resume/job/research: {bare}")
+
+    # the greeting is computed in code; the model must not address a different person
+    if re.search(r"^\s*(hi|hello|hey|dear)\b", text, flags=re.I):
+        problems.append("message text repeats a greeting")
+
+    # near-duplicates of drafts the user already has
+    for other in recent_drafts or []:
+        if _s(other) and jaccard(text, other) > DUPLICATE_JACCARD:
+            problems.append(f"near-duplicate of an existing draft (similarity {jaccard(text, other):.2f})")
+            break
+    return problems
+
+
+# --- prompt --------------------------------------------------------------------------------------------
+
+STYLE_GUIDE = (
+    "STYLE: write like a sharp, busy human, not a template. Plain words, short sentences, concrete nouns. "
+    "Say what you did and what changed, with real numbers only when they exist in the candidate profile. "
+    "One idea per message, one clear ask. No flattery, no filler, no exclamation marks, at most one em dash. "
+    "Never use: 'I hope this message finds you well', 'I hope you are well', 'reaching out', 'reach out', "
+    "'I am writing to', 'passionate', 'synergy', 'esteemed organization', 'kindly', 'to whom it may concern', "
+    "'I would love the opportunity', 'excited to', 'thrilled', 'dynamic team', 'fast-paced', 'team player', "
+    "'leverage', 'delve', 'career opportunities'."
+)
+
+TRUTH_RULES = (
+    "TRUTH: use ONLY facts present in CANDIDATE PROFILE, JOB, RESEARCH or PREVIOUS MESSAGE. Never invent or "
+    "round numbers, employers, projects, technologies, degrees or results. Do not claim you used a technology "
+    "unless the profile says so. If the profile has no fitting achievement, speak honestly about the closest "
+    "real experience."
+)
+
+
+def build_messages(kind, job, candidate, recruiter, research, previous, samples, archetype, opener, greeting, rng_note=""):
+    arche_text = ARCHETYPES[kind][archetype]
+    opener_text = OPENER_STYLES[opener]
+    lo, hi, max_chars = LIMITS[kind]
+    system = (
+        "You write outreach messages for a job seeker. You are given the job, the candidate's profile built "
+        "from their resume, and optional recruiter details, company research and the candidate's own writing samples.\n\n"
+        "PROCESS (do this silently, then output JSON):\n"
+        "1. Pick the job's top 2-3 requirements from the description.\n"
+        "2. For each, find a concrete achievement that literally exists in the CANDIDATE PROFILE.\n"
+        "3. Choose the ONE strongest (requirement, achievement) pair as the hook of the message.\n"
+        "4. Use the research hook (if given) and the recruiter's role (if given) to make it specific to them.\n\n"
+        f"{TRUTH_RULES}\n{STYLE_GUIDE}\n\n"
+        f"KIND: {KIND_RULES[kind]}\n"
+        f"ARCHETYPE for this message: {arche_text}\n"
+        f"OPENER for this message: {opener_text}\n"
+        f"The greeting line '{greeting}' and the sign-off are added automatically: do NOT write a greeting or sign-off, "
+        "and do not write the candidate's name or contact details.\n\n"
+        'Return ONLY JSON: {"requirements": [..top 2-3 requirements..], "pair": {"requirement": "...", '
+        '"achievement": "the achievement in the profile\'s own words"}, '
+        f'"subject": "{"" if kind in ("whatsapp", "linkedin_note") else "specific subject, under 8 words, no clickbait"}", '
+        '"message": "the message text without greeting or sign-off"}'
+    )
+    parts = [
+        f"JOB TITLE: {_s(job.get('title'))}",
+        f"COMPANY: {_s(job.get('company'))}",
+        f"JOB DESCRIPTION:\n{_s(job.get('description'))[:3500]}",
+        f"CANDIDATE PROFILE:\n{_s(candidate.get('resumeContext'))[:6000] or '(no profile available: stay general and make no specific claims)'}",
+    ]
+    if _s(research):
+        parts.append(f"RESEARCH (company hook):\n{_s(research)[:1200]}")
+    if recruiter and (_s(recruiter.get("name")) or _s(recruiter.get("title"))):
+        parts.append(f"RECRUITER: {_s(recruiter.get('name'))} ({_s(recruiter.get('title'))})")
+    if kind == "followup" and previous:
+        parts.append(
+            "PREVIOUS MESSAGE (already sent; use a DIFFERENT angle, reference it in a few words, do not reuse its sentences):\n"
+            f"Subject: {_s(previous.get('subject'))}\n{_s(previous.get('body'))[:1500]}"
+            + (f"\nSent: {previous.get('sentAt')}" if previous.get("sentAt") else "")
+        )
+    if samples:
+        joined = "\n\n".join(f"Sample {i + 1}:\n{s[:900]}" for i, s in enumerate(samples))
+        parts.append(
+            "CANDIDATE WRITING SAMPLES (imitate the tone, rhythm and formality only; never copy phrases, facts or structure):\n"
+            + joined
+        )
+    limit_line = f"LENGTH: message text {lo}-{hi} words" + (f"; whole note incl. greeting <= {max_chars} characters" if max_chars else "")
+    parts.append(limit_line)
+    if rng_note:
+        parts.append(rng_note)
+    return [{"role": "system", "content": system}, {"role": "user", "content": "\n\n".join(parts)}]
+
+
+def _repair_messages(base_messages, previous_json, problems):
+    fixes = "\n".join(f"- {p}" for p in problems)
+    return base_messages + [
+        {"role": "assistant", "content": previous_json},
+        {"role": "user", "content": (
+            "That draft failed these checks:\n" + fixes +
+            "\nRewrite it so every check passes. Keep to facts in the candidate profile. "
+            "Return the same JSON shape (requirements, pair, subject, message)."
+        )},
+    ]
+
+
+# --- LLM plumbing --------------------------------------------------------------------------------------
+
+def _default_llm(messages, model, **kw):
+    import groq_client
+    return groq_client.call_ai_chat(
+        messages, format_json=True, temperature=kw.get("temperature", TEMPERATURE), timeout=LLM_TIMEOUT,
+        model=model, max_tokens=MAX_TOKENS, reasoning_effort="low",
+    )
+
+
+def _parse(raw):
+    try:
+        import groq_client
+        data = groq_client.safe_parse_json(raw)
+    except Exception:
+        data = None
+    if data is None:
+        try:
+            data = json.loads(raw)
+        except Exception:
+            m = re.search(r"\{.*\}", raw or "", flags=re.S)
+            data = json.loads(m.group(0)) if m else None
+    if isinstance(data, list) and data:
+        data = data[0]
+    if not isinstance(data, dict):
+        raise ValueError("model did not return a JSON object")
+    return data
+
+
+def _norm(t):
+    for bad, good in (("‑", "-"), ("‐", "-"), (" ", " "), (" ", " "), ("’", "'"),
+                      ("“", '"'), ("”", '"')):
+        t = t.replace(bad, good)
+    return t
+
+
+def _clean_core(text, greeting_first=""):
+    t = _s(text).replace("\r\n", "\n")
+    t = _norm(t)
+    lines = t.split("\n")
+    # drop a greeting / sign-off the model added despite the instruction
+    if lines and re.match(r"^\s*(hi|hello|hey|dear)\b[^\n]{0,60}[,:\-]?\s*$", lines[0], flags=re.I):
+        lines = lines[1:]
+    while lines and re.match(r"^\s*(best|regards|best regards|thanks|thank you|cheers|sincerely|warm regards)[,!.]?\s*$", lines[-1], flags=re.I):
+        lines = lines[:-1]
+    t = "\n".join(lines).strip()
+    return t
+
+
+def _signature(kind, candidate):
+    name = _s(candidate.get("name"))
+    mode = SIGNATURE_KINDS[kind]
+    if mode == "none":
+        return ""
+    if mode == "name":
+        return name
+    contact = " | ".join(x for x in (_s(candidate.get("phone")), _s(candidate.get("linkedin")), _s(candidate.get("github"))) if x)
+    sig = f"Best,\n{name}" if name else "Best,"
+    return sig + (f"\n{contact}" if contact else "")
+
+
+def assemble(kind, greeting, core, candidate):
+    sig = _signature(kind, candidate)
+    body = f"{greeting}\n\n{core}" if kind != "linkedin_note" else f"{greeting} {core}"
+    if sig:
+        body += f"\n\n{sig}"
+    return body
+
+
+def _subject_for(kind, model_subject, job, previous):
+    if kind == "followup":
+        prev = _s((previous or {}).get("subject"))
+        if prev:
+            return prev if prev.lower().startswith("re:") else f"Re: {prev}"
+        return f"Following up: {_s(job.get('title'))}".strip()
+    if kind in ("whatsapp", "linkedin_note"):
+        return ""
+    return _norm(_s(model_subject)).strip('"')
+
+
+# --- template fallback ---------------------------------------------------------------------------------
+
+def template_message(kind, job, candidate, recruiter, research, previous, greeting):
+    title, company = _s(job.get("title")) or "the open role", _s(job.get("company"))
+    at = f" at {company}" if company_ok(company) else ""
+    name = _s(candidate.get("name"))
+    if kind == "email":
+        try:
+            import groq_client
+            first = first_name((recruiter or {}).get("name", ""))
+            res = groq_client.generate_outreach_email(
+                _s(candidate.get("resumeContext")), title, company or "your company", _s(job.get("description")),
+                company_detail=_s(research) or "", hiring_manager_name=first or None, profile_config=candidate,
+                allow_research=False,
+            )
+            return res["subject"], res["body"]
+        except Exception:
+            pass
+    if kind == "followup":
+        subj = _subject_for("followup", "", job, previous)
+        core = f"Following up on my note about the {title} role{at}. I am still very interested and happy to share anything that would help you evaluate my profile."
+        return subj, assemble(kind, greeting, core, candidate)
+    if kind == "linkedin_note":
+        core = f"I applied for the {title} role{at} and would like to connect." + (f" - {name}" if name else "")
+        return "", assemble(kind, greeting, core, candidate)
+    if kind == "inmail":
+        core = f"I applied for the {title} role{at}. My background lines up with the requirements and I would be glad to share details."
+        return f"{title}{at}", assemble(kind, greeting, core, candidate)
+    if kind == "whatsapp":
+        core = f"I applied for the {title} role{at}. Happy to send my resume and answer any questions."
+        return "", assemble(kind, greeting, core, candidate)
+    core = f"I am applying for the {title} role{at}. My background matches the requirements and I can share more detail on request."
+    return f"{title}{at}" + (f" - {name}" if name else ""), assemble("email", greeting, core, candidate)
+
+
+# --- public API ----------------------------------------------------------------------------------------
+
+def write_message(kind, job, candidate, recruiter=None, research="", previous=None, samples=None,
+                  recent_drafts=None, rng=None, llm=None):
+    """Write one outreach message. See module docstring. `llm(messages, model)` is injectable for tests."""
+    if kind not in KINDS:
+        raise ValueError(f"kind must be one of {KINDS}")
+    rng = rng or random.Random()
+    llm = llm or _default_llm
+    job = job or {}
+    candidate = candidate or {}
+    recent = [d for d in (recent_drafts or []) if _s(d)]
+    if kind == "followup" and previous and _s(previous.get("body")):
+        recent = recent + [previous["body"]]
+
+    archetype = rng.choice(list(ARCHETYPES[kind].keys()))
+    opener = rng.choice(list(OPENER_STYLES.keys()))
+    greeting, _first = pick_greeting(recruiter, job.get("company"), rng)
+    usable_samples = [s.strip() for s in (samples or []) if isinstance(s, str) and len(s.strip()) > 30]
+    chosen = rng.sample(usable_samples, min(2, len(usable_samples))) if usable_samples else []
+
+    corpus = "\n".join([
+        _s(candidate.get("resumeContext")), _s(job.get("title")), _s(job.get("company")), _s(job.get("description")),
+        _s(research), _s((recruiter or {}).get("name")), _s((recruiter or {}).get("title")),
+        _s((previous or {}).get("body")), _s((previous or {}).get("subject")),
+    ])
+    messages = build_messages(kind, job, candidate, recruiter, research, previous, chosen, archetype, opener, greeting)
+
+    checks = []
+    data = None
+    raw = ""
+    source = "ai"
+    result = None
+    for attempt in (0, 1):
+        try:
+            if attempt == 0:
+                raw = llm(messages, WRITER_MODEL)
+            else:
+                raw = llm(_repair_messages(messages, raw or "{}", checks), REPAIR_MODEL)
+            data = _parse(raw)
+        except Exception as e:
+            checks = [f"llm error: {str(e)[:160]}"]
+            break
+        core = _clean_core(data.get("message") or data.get("body"), _first)
+        subject = _subject_for(kind, data.get("subject"), job, previous)
+        body = assemble(kind, greeting, core, candidate)
+        problems = check_message(kind, core, subject, greeting, body, corpus, recent)
+        pair = data.get("pair") if isinstance(data.get("pair"), dict) else {}
+        pair = {"requirement": _s(pair.get("requirement")), "achievement": _s(pair.get("achievement"))}
+        if _s(candidate.get("resumeContext")) and pair["achievement"]:
+            ach = [w for w in re.findall(r"[a-z]{4,}", pair["achievement"].lower())]
+            known = tokens_set(candidate.get("resumeContext"))
+            if ach and sum(1 for w in ach if w in known) / len(ach) < 0.4:
+                problems.append("hook achievement is not grounded in the resume profile")
+        if not problems:
+            source = "ai" if attempt == 0 else "repaired"
+            result = {"subject": subject, "body": body, "archetype": archetype, "pair": pair, "source": source,
+                      "checks": ([] if attempt == 0 else ["repaired: " + "; ".join(checks)])}
+            break
+        checks = problems
+
+    if result is None:
+        subject, body = template_message(kind, job, candidate, recruiter, research, previous, greeting)
+        result = {"subject": subject, "body": body, "archetype": "template", "pair": {"requirement": "", "achievement": ""},
+                  "source": "template", "checks": checks or ["no AI output"]}
+    if kind in ("whatsapp", "linkedin_note"):
+        result["subject"] = ""
+    return result
+
+
+# --- CLI -----------------------------------------------------------------------------------------------
+
+def load_candidate(user_doc):
+    u = user_doc or {}
+    return {
+        "name": _s(u.get("name")), "email": _s(u.get("email")), "phone": _s(u.get("phone")),
+        "linkedin": _s(u.get("linkedin")), "github": _s(u.get("github")),
+        "resumeContext": _s(u.get("resumeContext")),
+    }
+
+
+def load_user(user_id, db=None):
+    from bson import ObjectId
+    if db is None:
+        from mongo_client import get_db
+        db = get_db()
+    if db is None:
+        return None
+    try:
+        oid = ObjectId(str(user_id))
+    except Exception:
+        oid = user_id
+    return db["users"].find_one({"_id": oid})
+
+
+def main(argv=None):
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+        except Exception:
+            pass
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--kind", required=True, choices=KINDS)
+    ap.add_argument("--user-id", required=True)
+    ap.add_argument("--job-file", required=True)
+    args = ap.parse_args(argv)
+    try:
+        with open(args.job_file, "r", encoding="utf-8") as f:
+            jf = json.load(f)
+        user = load_user(args.user_id)
+        if not user:
+            print(json.dumps({"success": False, "error": "User not found"}))
+            return 1
+        recent = list(jf.get("recentDrafts") or [])
+        if _s(jf.get("currentDraft")):
+            recent.append(jf["currentDraft"])
+        res = write_message(
+            args.kind,
+            {"title": jf.get("title", ""), "company": jf.get("company", ""), "description": jf.get("description", "")},
+            load_candidate(user), recruiter=jf.get("recruiter"), research=jf.get("research", ""),
+            previous=jf.get("previous"), samples=user.get("writingSamples") or [], recent_drafts=recent,
+        )
+        print(json.dumps({"success": True, **res}))
+        return 0
+    except Exception as e:
+        print(json.dumps({"success": False, "error": str(e)}))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -493,10 +493,36 @@ def fetch_web_search_results(query):
         print(f"DuckDuckGo search error: {e}", file=sys.stderr)
     return []
 
+def load_outreach_identity(user_id, db, profile_config):
+    """Candidate dict + writing samples for outreach drafts: the given user's DB record (resumeContext, links,
+    writingSamples), else the primary user, else profile_config.json. Never hardcoded values."""
+    user = None
+    if db is not None:
+        try:
+            from bson import ObjectId
+            if user_id:
+                user = db["users"].find_one({"_id": ObjectId(str(user_id))})
+            if not user and mongo_client:
+                pid = mongo_client.get_primary_user_id(db)
+                user = db["users"].find_one({"_id": pid}) if pid else None
+        except Exception as e:
+            print(f"Could not load user for outreach: {e}", file=sys.stderr)
+    pc = profile_config or {}
+    u = user or {}
+    pick = lambda k: (u.get(k) or pc.get(k) or "")
+    candidate = {
+        "name": pick("name"), "email": pick("email"), "phone": pick("phone"),
+        "linkedin": pick("linkedin"), "github": pick("github"),
+        "resumeContext": u.get("resumeContext") or "",
+    }
+    return candidate, list(u.get("writingSamples") or [])
+
+
 def main():
     parser = argparse.ArgumentParser(description="JD to Apply Automation Parser")
     parser.add_argument("--url", type=str, default=None, help="URL of the Job Description")
     parser.add_argument("--text", type=str, default=None, help="Raw pasted Job Description text")
+    parser.add_argument("--user-id", type=str, default=None, help="User whose profile and writing samples drive the outreach drafts (default: primary user)")
     parser.add_argument("--fast", action="store_true", help="Fast mode: instant heuristic extraction without blocking on heavy LLMs")
     args = parser.parse_args()
 
@@ -618,7 +644,7 @@ def main():
                 "companyDetail": f"Technology opportunities at {fast_comp}",
                 "companyResearch": fast_company_research,
                 "gcc_profile": fast_data.get("gcc_profile"),
-                "emailDraft": {"subject": f"{fast_title} Application — Akash Kumar Mallick", "body": ""},
+                "emailDraft": {"subject": fast_title, "body": ""},
                 "whatsappDraft": ""
             }
             print(json.dumps(make_serializable(fast_result)))
@@ -742,11 +768,16 @@ def main():
         email_draft = {"subject": "", "body": ""}
         whatsapp_draft = ""
         
-        p_name = profile_config.get("name", "Akash Kumar Mallick")
-        p_email = profile_config.get("email")
-        p_phone = profile_config.get("phone", "+91 7978961978")
-        p_linkedin = profile_config.get("linkedin", "https://www.linkedin.com/in/akash-mallick/")
-        p_github = profile_config.get("github", "https://github.com/Akash-ku-Mallick")
+        outreach_candidate, outreach_samples = load_outreach_identity(args.user_id, db, profile_config)
+        p_name = outreach_candidate["name"]
+        p_email = outreach_candidate["email"]
+        p_phone = outreach_candidate["phone"]
+        p_linkedin = outreach_candidate["linkedin"]
+        p_github = outreach_candidate["github"]
+        outreach_job = {"title": title, "company": company if company_known else "", "description": description}
+        outreach_research = company_detail if company_detail and not company_detail.lower().startswith("building innovative") else ""
+        if not outreach_candidate["resumeContext"]:
+            outreach_candidate["resumeContext"] = cv_text or ""
 
         if cv_text and groq_client:
             # Score job against CV
@@ -761,20 +792,16 @@ def main():
                     "interview_prep_topics": []
                 }
             
-            # Generate Outreach Email Draft following strict user structure
+            # Outreach email: written by the AI from this user's resume profile and writing samples
+            # (outreach_writer falls back to the saved template when checks fail)
             try:
-                email_res = groq_client.generate_outreach_email(
-                    cv_text, title, company, description, 
-                    company_detail=company_research or company_detail, 
-                    hiring_manager_name=None, 
-                    profile_config=profile_config, 
-                    model=model
-                )
+                import outreach_writer
+                email_res = outreach_writer.write_message(
+                    "email", outreach_job, outreach_candidate, research=outreach_research, samples=outreach_samples)
                 email_draft["subject"] = email_res["subject"]
                 email_draft["body"] = email_res["body"]
-                company_detail = email_res.get("company_detail", company_detail)
-                if email_res.get("company_research"):
-                    company_research = email_res["company_research"]
+                email_draft["source"] = email_res["source"]
+                email_draft["archetype"] = email_res["archetype"]
             except Exception as e:
                 print(f"Error generating outreach email: {e}", file=sys.stderr)
 
@@ -788,15 +815,15 @@ def main():
             clean_comp_detail = clean_comp_detail[16:].strip().rstrip(". ,;")
 
         if not email_draft["subject"]:
-            email_draft["subject"] = f"{title} — {p_name}"
+            email_draft["subject"] = f"{title} - {p_name}" if p_name else title
         if not email_draft["body"]:
-            sal = f"Hi {company} Team,"
-            p1 = f"I'm applying for the {title} at {company} — saw that you're {clean_comp_detail}. Having built and scaled comparable production web systems, your team's direction caught my attention — here's how my background directly maps to what you're building."
-            p2 = "Quick context: I joined 5Bix IT Solutions as an intern and was promoted to Lead Frontend Developer within 4 months, and I now lead a team of 3–5 engineers while building full-stack products (React/Next.js frontends, NestJS/Node.js backends, MongoDB/PostgreSQL) across healthtech, fintech, and edtech. Recent work includes a DICOM-based medical imaging platform and a KYC/payments-integrated fintech product."
-            p3 = "I've attached my resume — happy to share more detail or walk through any of the projects on a quick call."
+            sal = f"Hi {company} Team," if company_known else "Hi there,"
+            p1 = f"I'm applying for the {title} role" + (f" at {company}" if company_known else "") + ". The requirements line up closely with my background."
+            p2 = "I've attached my resume and I'm happy to walk through the most relevant projects on a quick call."
             c_line = " | ".join([x for x in [p_phone, p_linkedin, p_github] if x])
-            so = f"Best, {p_name}\n{c_line}"
-            email_draft["body"] = f"{sal}\n\n{p1}\n\n{p2}\n\n{p3}\n\n{so}"
+            so = f"Best,\n{p_name}" + (f"\n{c_line}" if c_line else "")
+            email_draft["body"] = f"{sal}\n\n{p1}\n\n{p2}\n\n{so}"
+            email_draft["source"] = "template"
 
         # Normalize score_data
         if isinstance(score_data, list):
@@ -846,16 +873,15 @@ def main():
 
         cv_evaluated = bool(cv_text and score_val > 0)
 
-        # Generate WhatsApp Pitch Draft
-        wa_parts = [
-            f"Hi! I am applying for the *{title}* position at *{company}*.",
-            f"My CV match rating for this role is *{score_val or 85}%* based on my background in software development.",
-            "I would love to share my CV / resume with you for review. Let me know if we can connect!",
-            f"Best regards,\n*{p_name}*"
-        ]
-        if p_linkedin:
-            wa_parts.append(f"LinkedIn: {p_linkedin}")
-        whatsapp_draft = "\n\n".join(wa_parts)
+        # WhatsApp pitch draft: AI-written, template fallback inside outreach_writer
+        try:
+            import outreach_writer
+            wa_res = outreach_writer.write_message(
+                "whatsapp", outreach_job, outreach_candidate, research=outreach_research, samples=outreach_samples)
+            whatsapp_draft = wa_res["body"]
+        except Exception as e:
+            print(f"Error generating WhatsApp draft: {e}", file=sys.stderr)
+            whatsapp_draft = f"Hi! I applied for the {title} role" + (f" at {company}" if company_known else "") + f". Happy to share my resume.\n{p_name}"
 
         # Step 5: Save/Sync JD to jobs database and JSON
         gcc_prof = company_research.get("gcc_profile") if isinstance(company_research, dict) else None

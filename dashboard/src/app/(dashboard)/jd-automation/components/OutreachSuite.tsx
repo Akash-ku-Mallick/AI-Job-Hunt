@@ -34,6 +34,7 @@ import { useSendPhoneOutreachMutation } from "@/lib/store/api/outreachApi";
 import {
   useGenerateTailoredResumeMutation,
   useGetTailoredResumeQuery,
+  useWriteOutreachMessageMutation,
   TailoredResume,
 } from "@/lib/store/api/jdAutomationApi";
 
@@ -53,6 +54,8 @@ export default function OutreachSuite({
   const reduxInitialUrl = useAppSelector((state) => state.jdAutomation.initialJdUrl);
   const [activeTab, setActiveTab] = useState<"email" | "whatsapp" | "linkedin">("email");
 
+  const [writeMessage, { isLoading: writingMessage }] = useWriteOutreachMessageMutation();
+  const [writingKind, setWritingKind] = useState<"email" | "whatsapp" | null>(null);
   const [sendOutreachEmail] = useSendOutreachEmailMutation();
   const [sendPhoneOutreach] = useSendPhoneOutreachMutation();
 
@@ -245,6 +248,38 @@ export default function OutreachSuite({
       const message = err?.data?.error || err.message || "Failed to generate tailored resume.";
       setTailoredResumeError(message);
       toast.error(message);
+    }
+  };
+
+  const handleNewVariant = async (kind: "email" | "whatsapp") => {
+    setWritingKind(kind);
+    try {
+      const res = await writeMessage({
+        kind,
+        title: result.job?.Title || "",
+        company: result.job?.Company || "",
+        description: result.job?.Description || "",
+        research: result.companyDetail || result.job?.companyDetail || "",
+        recruiter: selectedContact
+          ? { name: `${selectedContact.firstName || ""} ${selectedContact.lastName || ""}`.trim(), title: selectedContact.job_title || "" }
+          : null,
+        currentDraft: kind === "email" ? emailBody : whatsappBody,
+      }).unwrap();
+      if (kind === "email") {
+        if (res.subject) setEmailSubject(res.subject);
+        setEmailBody(res.body);
+      } else {
+        setWhatsappBody(res.body);
+      }
+      if (res.source === "template") {
+        toast("AI could not produce a clean draft, used the saved template.", { icon: "ℹ️" });
+      } else {
+        toast.success("New variant written.");
+      }
+    } catch (err) {
+      toast.error((err as { data?: { error?: string } })?.data?.error || "Failed to write the message.");
+    } finally {
+      setWritingKind(null);
     }
   };
 
@@ -639,9 +674,18 @@ export default function OutreachSuite({
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
                   <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Email Content Body</label>
+                  <button
+                    type="button"
+                    onClick={() => handleNewVariant("email")}
+                    disabled={writingMessage}
+                    className="text-[11px] font-bold text-amber-400 hover:text-amber-300 disabled:opacity-50 flex items-center gap-1 transition-all cursor-pointer"
+                  >
+                    {writingMessage && writingKind === "email" ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw size={11} />}
+                    New variant
+                  </button>
                   {isEmailEnriching && (
                     <span className="text-[10px] font-mono text-amber-400 flex items-center gap-1 animate-pulse">
-                      <Sparkles size={11} className="animate-spin" /> Drafting tailored pitch with Ollama...
+                      <Sparkles size={11} className="animate-spin" /> Drafting tailored pitch...
                     </span>
                   )}
                 </div>
@@ -949,9 +993,18 @@ export default function OutreachSuite({
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">WhatsApp Pitch Text</label>
+                <button
+                  type="button"
+                  onClick={() => handleNewVariant("whatsapp")}
+                  disabled={writingMessage}
+                  className="text-[11px] font-bold text-emerald-400 hover:text-emerald-300 disabled:opacity-50 flex items-center gap-1 transition-all cursor-pointer"
+                >
+                  {writingMessage && writingKind === "whatsapp" ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles size={11} />}
+                  Write with AI / New variant
+                </button>
                 {isWhatsappEnriching && (
                   <span className="text-[10px] font-mono text-emerald-400 flex items-center gap-1 animate-pulse">
-                    <Sparkles size={11} className="animate-spin" /> Drafting WhatsApp message with Ollama...
+                    <Sparkles size={11} className="animate-spin" /> Drafting WhatsApp message...
                   </span>
                 )}
               </div>

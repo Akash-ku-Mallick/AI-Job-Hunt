@@ -20,7 +20,8 @@ const LinkedinIcon = ({ className = "w-4 h-4" }: { className?: string }) => (
 );
 import { toast } from "react-hot-toast";
 import { ParseResponse, HRContact } from "../types";
-import { useRecordJdOutreachMutation, useRefineEmailPromptMutation } from "@/lib/store/api/jdAutomationApi";
+import { useRecordJdOutreachMutation, useRefineEmailPromptMutation, useWriteOutreachMessageMutation } from "@/lib/store/api/jdAutomationApi";
+import { useGetProfileQuery } from "@/lib/store/api/profileApi";
 
 interface JdLinkedinOutreachTabProps {
   result: ParseResponse;
@@ -38,17 +39,20 @@ export default function JdLinkedinOutreachTab({
   const [linkedinUrl, setLinkedinUrl] = useState(defaultUrl);
   const [mode, setMode] = useState<"note" | "inmail">("note");
   
-  // Default LinkedIn pitch construct
-  const candidateName = "Akash Kumar Mallick";
+  // Plain starting text (saved-template mode). "Write with AI" replaces it with an AI-written message.
+  const { data: profile } = useGetProfileQuery();
+  const candidateName = profile?.name || "";
   const defaultNotePitch = result.linkedinDraft || 
-    `Hi ${selectedContact?.firstName || "there"}, I noticed your work at ${job?.Company || "your team"} and applied for the ${job?.Title || "role"}. As a full-stack engineer leading React/Next.js & Node.js projects, I'd love to connect! - ${candidateName}`;
+    `Hi ${selectedContact?.firstName || "there"}, I applied for the ${job?.Title || "role"} role at ${job?.Company || "your company"} and would like to connect.${candidateName ? ` - ${candidateName}` : ""}`;
 
-  const defaultInmailPitch = `Hi ${selectedContact?.firstName || "Hiring Team"},\n\nI recently submitted my application for the ${job?.Title || "Role"} position at ${job?.Company || "your company"}.\n\nI lead a team of full-stack engineers building React/Next.js frontends and Node.js backends. Given your team's focus, I believe my background aligns very closely.\n\nI'd welcome the chance to briefly connect or share a few project demos.\n\nBest regards,\n${candidateName}`;
+  const defaultInmailPitch = `Hi ${selectedContact?.firstName || "there"},\n\nI applied for the ${job?.Title || "role"} role at ${job?.Company || "your company"} and my background lines up with the requirements.\n\nI would be glad to share details or a few project examples.\n\nBest,\n${candidateName}`;
 
   const [pitchText, setPitchText] = useState(mode === "note" ? defaultNotePitch : defaultInmailPitch);
   const [refinePrompt, setRefinePrompt] = useState("");
   const [refining, setRefining] = useState(false);
 
+  const [writeMessage, { isLoading: writing }] = useWriteOutreachMessageMutation();
+  const [writtenOnce, setWrittenOnce] = useState(false);
   const [recordOutreach, { isLoading: loggingOutreach }] = useRecordJdOutreachMutation();
   const [refinePromptApi] = useRefineEmailPromptMutation();
 
@@ -166,6 +170,31 @@ export default function JdLinkedinOutreachTab({
     }
   };
 
+  const handleWriteWithAI = async () => {
+    try {
+      const res = await writeMessage({
+        kind: mode === "note" ? "linkedin_note" : "inmail",
+        title: job?.Title || "",
+        company: job?.Company || "",
+        description: job?.Description || "",
+        research: result.companyDetail || job?.companyDetail || "",
+        recruiter: selectedContact
+          ? { name: `${selectedContact.firstName || ""} ${selectedContact.lastName || ""}`.trim(), title: selectedContact.job_title || "" }
+          : null,
+        currentDraft: pitchText,
+      }).unwrap();
+      setPitchText(res.body);
+      setWrittenOnce(true);
+      if (res.source === "template") {
+        toast("AI could not produce a clean draft, used the saved template.", { icon: "ℹ️" });
+      } else {
+        toast.success("New draft written.");
+      }
+    } catch (err) {
+      toast.error((err as { data?: { error?: string } })?.data?.error || "Failed to write the message.");
+    }
+  };
+
   const handleCopyPitch = () => {
     if (!pitchText) return;
     navigator.clipboard.writeText(pitchText);
@@ -278,7 +307,16 @@ export default function JdLinkedinOutreachTab({
         </div>
 
         {/* Character Count Badge */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={handleWriteWithAI}
+            disabled={writing}
+            className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition-all cursor-pointer"
+          >
+            {writing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles size={13} />}
+            <span>{writtenOnce ? "New variant" : "Write with AI"}</span>
+          </button>
           <span
             className={`text-xs font-mono font-bold ${
               isOverCharLimit ? "text-rose-400" : "text-slate-400"

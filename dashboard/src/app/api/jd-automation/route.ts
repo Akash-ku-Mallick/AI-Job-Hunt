@@ -10,6 +10,7 @@ export async function POST(request: Request) {
 
   try {
     const { url, text, mode = 'fast' } = await request.json();
+    const userId = authCheck.user?.userId;
 
     const rootDir = path.join(process.cwd(), '..');
     const scriptPath = path.join(rootDir, 'jd_parser.py');
@@ -32,6 +33,10 @@ export async function POST(request: Request) {
     }
     if (!text && !url) {
       return NextResponse.json({ error: 'Either url or text is required.' }, { status: 400 });
+    }
+
+    if (userId) {
+      args.push('--user-id', userId);
     }
 
     if (mode === 'fast') {

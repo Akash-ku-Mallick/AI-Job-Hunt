@@ -5,6 +5,7 @@ import NaukriConfigurator from '@/components/ui/NaukriConfigurator';
 import TemplateConfigurator from '@/components/ui/TemplateConfigurator';
 import AIPromptConfigurator from '@/components/ui/AIPromptConfigurator';
 import OffersTracker from '@/components/ui/OffersTracker';
+import WritingSamplesConfigurator from '@/components/ui/WritingSamplesConfigurator';
 import { Settings2 } from 'lucide-react';
 import PageHeader from '@/components/ui/PageHeader';
 
@@ -26,6 +27,8 @@ export default function ConfigsPage() {
           <NaukriConfigurator />
           <AIPromptConfigurator />
         </div>
+
+        <WritingSamplesConfigurator />
 
         <TemplateConfigurator />
 
