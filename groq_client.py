@@ -415,9 +415,11 @@ def generate_tailored_cv(cv_text, job_title, job_company, job_description, profi
         print(f"Error calling AI API for '{job_title}' CV generation: {e}", file=sys.stderr)
         raise
 
-def generate_cover_letter(cv_text, job_title, job_company, job_description, profile_config=None, model=DEFAULT_MODEL):
+def generate_cover_letter(cv_text, job_title, job_company, job_description, profile_config=None, model=DEFAULT_MODEL,
+                          raise_on_error=False):
     """
-    Calls the Ollama API to generate a highly tailored cover letter.
+    Calls the AI to generate a highly tailored cover letter.
+    raise_on_error=True raises instead of returning the generic 3-line fallback letter.
     """
     if not profile_config:
         profile_config = {}
@@ -458,10 +460,16 @@ def generate_cover_letter(cv_text, job_title, job_company, job_description, prof
         content = call_ai_chat([
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_message}
-        ], format_json=True, temperature=0.0, timeout=20, fallback_model=model)
-        return json.loads(content)
+        ], format_json=True, temperature=0.3, timeout=60, fallback_model=model,
+            max_tokens=3000, reasoning_effort="medium")
+        data = safe_parse_json(content)
+        if not data or not data.get("paragraphs"):
+            raise ValueError("Model returned no parsable cover letter JSON")
+        return data
     except Exception as e:
         print(f"Error calling AI API for '{job_title}' Cover Letter generation: {e}", file=sys.stderr)
+        if raise_on_error:
+            raise
 
         # Fallback
         return {

@@ -415,7 +415,8 @@ def generate_application_docs(company_name: str, job_title: str, job_description
             groq_client.generate_tailored_cv(cv_text, job_title, company_name, job_description, profile_config=profile),
             profile)
         cover_letter = groq_client.generate_cover_letter(cv_text, job_title, company_name, job_description,
-                                                         profile_config=profile)
+                                                         profile_config=profile, raise_on_error=True)
+        cover_letter.setdefault("subject", f"Application for {job_title} - {company_name}")
 
         # Output folder
         out_folder_name = sanitize_folder_name(company_name, job_title)
@@ -429,8 +430,8 @@ def generate_application_docs(company_name: str, job_title: str, job_description
 
         doc_generator.generate_cv_docx(tailored_cv, cv_docx)
         doc_generator.generate_cv_pdf(tailored_cv, cv_pdf)
-        doc_generator.generate_cl_docx(cover_letter, cl_docx)
-        doc_generator.generate_cl_pdf(cover_letter, cl_pdf)
+        doc_generator.generate_cl_docx(cover_letter, cl_docx, profile)
+        doc_generator.generate_cl_pdf(cover_letter, cl_pdf, profile)
 
         return json.dumps({
             "success": True,

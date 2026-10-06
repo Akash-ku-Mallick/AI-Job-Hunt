@@ -1,3 +1,4 @@
+from datetime import datetime
 import os
 import docx
 from docx.shared import Pt, Inches, RGBColor
@@ -264,6 +265,9 @@ def generate_cv_docx(cv_data, filepath):
 
 # --- PDF CV Generation ---
 def generate_cv_pdf(cv_data, filepath):
+    # Characters the PDF font (cp1252) cannot draw would render as black squares
+    from tailor_resume import pdf_safe
+    cv_data = pdf_safe(cv_data)
     # Setup document with 0.5-inch margins for neat single-page layout
     doc = SimpleDocTemplate(
         filepath,
@@ -487,12 +491,12 @@ def generate_cv_pdf(cv_data, filepath):
 def generate_cl_docx(cl_data, filepath, profile_config=None):
     if not profile_config:
         profile_config = {}
-    p_name = profile_config.get("name", "Akash Kumar Mallick")
-    p_email = profile_config.get("email", "akashkumarmallick@outlook.com")
-    p_phone = profile_config.get("phone", "+91 7978961978")
-    p_location = profile_config.get("location", "Chandigarh, India")
-    p_linkedin = profile_config.get("linkedin", "linkedin.com/in/akash-mallick")
-    p_github = profile_config.get("github", "github.com/akashkumarmallick")
+    p_name = (profile_config.get("name") or "")
+    p_email = (profile_config.get("email") or "")
+    p_phone = (profile_config.get("phone") or "")
+    p_location = (profile_config.get("location") or "")
+    p_linkedin = (profile_config.get("linkedin") or "")
+    p_github = (profile_config.get("github") or "")
 
     doc = docx.Document()
     
@@ -524,7 +528,7 @@ def generate_cl_docx(cl_data, filepath, profile_config=None):
     # Date
     date_p = doc.add_paragraph()
     date_p.paragraph_format.space_after = Pt(12)
-    date_run = date_p.add_run(cl_data.get("date", "June 4, 2026"))
+    date_run = date_p.add_run(cl_data.get("date") or datetime.now().strftime("%B %d, %Y").replace(" 0", " "))
     date_run.font.name = 'Calibri'
     date_run.font.size = Pt(10.5)
     date_run.font.color.rgb = RGB_TEXT
@@ -543,7 +547,7 @@ def generate_cl_docx(cl_data, filepath, profile_config=None):
     # Subject
     sub_p = doc.add_paragraph()
     sub_p.paragraph_format.space_after = Pt(14)
-    sub_run = sub_p.add_run(cl_data.get("subject", "Application for AI Engineer Position"))
+    sub_run = sub_p.add_run(cl_data.get("subject") or "Application")
     sub_run.font.name = 'Calibri'
     sub_run.font.size = Pt(11)
     sub_run.font.bold = True
@@ -580,14 +584,17 @@ def generate_cl_docx(cl_data, filepath, profile_config=None):
 
 # --- PDF Cover Letter Generation ---
 def generate_cl_pdf(cl_data, filepath, profile_config=None):
+    # Characters the PDF font (cp1252) cannot draw would render as black squares
+    from tailor_resume import pdf_safe
+    cl_data = pdf_safe(cl_data)
     if not profile_config:
         profile_config = {}
-    p_name = profile_config.get("name", "Akash Kumar Mallick")
-    p_email = profile_config.get("email", "akashkumarmallick@outlook.com")
-    p_phone = profile_config.get("phone", "+91 7978961978")
-    p_location = profile_config.get("location", "Chandigarh, India")
-    p_linkedin = profile_config.get("linkedin", "linkedin.com/in/akash-mallick")
-    p_github = profile_config.get("github", "github.com/akashkumarmallick")
+    p_name = (profile_config.get("name") or "")
+    p_email = (profile_config.get("email") or "")
+    p_phone = (profile_config.get("phone") or "")
+    p_location = (profile_config.get("location") or "")
+    p_linkedin = (profile_config.get("linkedin") or "")
+    p_github = (profile_config.get("github") or "")
 
     doc = SimpleDocTemplate(
         filepath,
@@ -679,14 +686,14 @@ def generate_cl_pdf(cl_data, filepath, profile_config=None):
     story.append(Paragraph(contact_html, style_contact))
     
     # 2. Date
-    story.append(Paragraph(cl_data.get("date", "June 4, 2026"), style_meta))
+    story.append(Paragraph(cl_data.get("date") or datetime.now().strftime("%B %d, %Y").replace(" 0", " "), style_meta))
     
     # 3. Recipient
     rec_html = f"{cl_data.get('recipient', 'Hiring Manager')}<br/>{cl_data.get('company', 'Hiring Team')}"
     story.append(Paragraph(rec_html, style_meta))
     
     # 4. Subject
-    story.append(Paragraph(cl_data.get("subject", "Application for AI Engineer Position"), style_subject))
+    story.append(Paragraph(cl_data.get("subject") or "Application", style_subject))
     
     # 5. Salutation
     story.append(Paragraph(cl_data.get("salutation", "Dear Hiring Manager,"), style_salutation))
