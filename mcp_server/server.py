@@ -363,15 +363,17 @@ def verify_email_contact(email: str) -> str:
 
 
 @server.tool()
-def generate_application_docs(company_name: str, job_title: str, job_description: str = "") -> str:
-    """Generate tailored resume and cover letter documents (DOCX and PDF) for a specific job.
-    
+def generate_application_docs(company_name: str, job_title: str, job_description: str = "", user: str = "") -> str:
+    """Generate tailored resume and cover letter documents (DOCX and PDF) for a specific job, from the
+    user's own resume and contact details stored in their account.
+
     Files are generated in the 'outputs/' directory.
-    
+
     Args:
         company_name: Name of the target company.
         job_title: Job title being applied for.
         job_description: Key job description text to tailor the resume and cover letter to.
+        user: Optional user id or email; defaults to the primary user.
     """
     if not company_name or not job_title:
         return json.dumps({"success": False, "error": "Both 'company_name' and 'job_title' are required."})
@@ -385,19 +387,35 @@ def generate_application_docs(company_name: str, job_title: str, job_description
         import doc_generator
         from main import extract_pdf_text, sanitize_folder_name
 
-        cv_text = ""
-        for name in ["my_resume.pdf", "my-cv.pdf", "resume.pdf"]:
-            pdf_path = os.path.join(ROOT_DIR, name)
-            if os.path.exists(pdf_path):
-                cv_text = extract_pdf_text(pdf_path)
-                break
+        from tailor_resume import resolve_cv_text, build_profile_config, normalize_cv_data
+
+        # The user's own resume and contact details from MongoDB (same sources as the dashboard)
+        cv_text, profile = "", {}
+        db = mongo_client.get_db()
+        if db is not None:
+            uid = _automation_user(db, user)
+            user_doc = db["users"].find_one({"_id": uid}) if uid is not None else None
+            if not user_doc:
+                return json.dumps({"success": False, "error": f"User not found: {user or 'primary user'}."})
+            cv_text = resolve_cv_text(user_doc, db)
+            profile = build_profile_config(user_doc)
+        else:
+            # Database unavailable: fall back to the local master resume
+            for name in ["my_resume.pdf", "my-cv.pdf", "resume.pdf"]:
+                pdf_path = os.path.join(ROOT_DIR, name)
+                if os.path.exists(pdf_path):
+                    cv_text = extract_pdf_text(pdf_path)
+                    break
 
         if not cv_text:
-            return json.dumps({"success": False, "error": "Master resume PDF not found in project root."})
+            return json.dumps({"success": False, "error": "No resume found. Upload your resume on the dashboard Profile page."})
 
         # Generate tailored content
-        tailored_cv = groq_client.generate_tailored_cv(cv_text, job_title, company_name, job_description)
-        cover_letter = groq_client.generate_cover_letter(cv_text, job_title, company_name, job_description)
+        tailored_cv = normalize_cv_data(
+            groq_client.generate_tailored_cv(cv_text, job_title, company_name, job_description, profile_config=profile),
+            profile)
+        cover_letter = groq_client.generate_cover_letter(cv_text, job_title, company_name, job_description,
+                                                         profile_config=profile)
 
         # Output folder
         out_folder_name = sanitize_folder_name(company_name, job_title)
@@ -909,8 +927,56 @@ def check_inbox_replies(lookback_hours: int = 48, limit: int = 15) -> str:
 
 
 @server.tool()
-def get_profile_summary() -> str:
-    """Retrieve the candidate's profile configuration, key skills, and master CV information."""
+def get_profile_summary(user: str = "") -> str:
+    """Retrieve the candidate's profile from their account: contact details, resume (and the AI candidate
+    profile built from it), outreach email setup, target roles/locations from their saved searches, and
+    automation settings.
+
+    Args:
+        user: Optional user id or email; defaults to the primary user.
+    """
+    db = mongo_client.get_db()
+    if db is not None:
+        uid = _automation_user(db, user)
+        user_doc = db["users"].find_one({"_id": uid}) if uid is not None else None
+        if not user_doc:
+            return json.dumps({"success": False, "error": f"User not found: {user or 'primary user'}."})
+
+        searches = []
+        providers = (mongo_client.get_user_search_config(uid, db) or {}).get("providers") or {}
+        for source, cfg in providers.items():
+            cfg = cfg or {}
+            for s in (cfg.get("searches") or [cfg]):
+                if s.get("role") or s.get("location"):
+                    searches.append({"source": source, "enabled": cfg.get("isEnabled", True),
+                                     "role": s.get("role", ""), "location": s.get("location", "")})
+
+        resume = user_doc.get("resume") or {}
+        email_cfg = user_doc.get("emailConfig") or {}
+        auto = db["automation_settings"].find_one({"userId": uid}) or {}
+        return json.dumps({
+            "success": True,
+            "source": "mongodb",
+            "userId": str(uid),
+            "profile": {k: user_doc.get(k) or "" for k in ("name", "email", "phone", "location", "linkedin", "github")},
+            "resume": {
+                "uploaded": bool(resume.get("publicId")),
+                "url": resume.get("url") or "",
+                "uploadedAt": serialize_val(resume.get("uploadedAt") or user_doc.get("resumeContextUpdatedAt")),
+                "fullTextStored": bool(user_doc.get("resumeText")),
+            },
+            # AI candidate profile built from the resume at upload (skills, experience, projects)
+            "candidateProfile": user_doc.get("resumeContext") or "",
+            "outreachEmail": {"configured": bool(email_cfg.get("email") and email_cfg.get("password")),
+                              "sender": email_cfg.get("email") or ""},
+            "target_roles": sorted({s["role"] for s in searches if s["role"]}),
+            "location_preferences": sorted({s["location"] for s in searches if s["location"]}),
+            "searches": searches,
+            "automation": {"enabled": bool(auto.get("enabled")), "paused": bool(auto.get("paused")),
+                           "autoSend": (auto.get("autoSend") or {}).get("enabled", False)},
+        }, indent=2, default=str)
+
+    # Database unavailable: local profile_config.json / master resume
     config_path = os.path.join(ROOT_DIR, "profile_config.json")
     profile = {}
     if os.path.exists(config_path):
