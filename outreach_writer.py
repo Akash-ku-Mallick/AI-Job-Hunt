@@ -21,7 +21,7 @@ import random
 import re
 import sys
 
-KINDS = ("email", "followup", "linkedin_note", "inmail", "whatsapp")
+KINDS = ("email", "followup", "linkedin_note", "inmail", "whatsapp", "reply")
 
 WRITER_MODEL = "openai/gpt-oss-120b"
 REPAIR_MODEL = "openai/gpt-oss-20b"
@@ -37,6 +37,7 @@ LIMITS = {
     "linkedin_note": (12, 70, 300),   # 300 chars apply to the whole note including the greeting
     "inmail": (50, 120, None),
     "whatsapp": (20, 60, None),
+    "reply": (15, 120, None),
 }
 
 BANNED_PATTERNS = [
@@ -96,6 +97,10 @@ ARCHETYPES = {
         "results_first": "Open with the concrete result in one line, then the role.",
         "question_led": "Open with a quick specific question about the role, then one proof point.",
     },
+    "reply": {
+        "answer_first": "Answer what they asked or said first, plainly, then one helpful next step.",
+        "next_step": "Thank them in a few words, then propose one concrete next step (a call slot, a document, an answer).",
+    },
 }
 
 OPENER_STYLES = {
@@ -112,6 +117,10 @@ KIND_RULES = {
     "linkedin_note": "LinkedIn connection note. HARD LIMIT: the whole note including greeting must be at most 300 characters. No links.",
     "inmail": "LinkedIn InMail / direct message, at most 120 words, with a short subject.",
     "whatsapp": "WhatsApp message, at most 60 words, conversational, no subject. Light formatting only.",
+    "reply": "Reply in an ongoing email thread to the person's latest message (THEIR REPLY). At most 120 words. Respond to what they actually wrote; never ignore a question. If they declined, accept politely in one or two sentences. Do not repeat the original pitch. "
+             "NEVER state facts that are not in the CANDIDATE PROFILE: notice period, salary, current CTC, joining date, "
+             "availability or time slots, location preference, visa status. Where the answer needs one, write a short "
+             "placeholder in square brackets, e.g. [notice period] or [two time slots], for the candidate to fill in.",
 }
 
 NON_NAMES = {
@@ -129,7 +138,8 @@ PROPER_NOUN_WHITELIST = {
     "hr", "ai", "ml", "qa", "saas", "b2b", "b2c", "seo", "kpi", "ios", "pdf", "json", "oop", "just", "meanwhile", "given", "your", "my", "the", "a", "an", "is", "are", "was", "were",
 }
 
-SIGNATURE_KINDS = {"email": "full", "followup": "full", "inmail": "name", "whatsapp": "name", "linkedin_note": "none"}
+SIGNATURE_KINDS = {"email": "full", "followup": "full", "inmail": "name", "whatsapp": "name", "linkedin_note": "none",
+                   "reply": "full"}
 
 
 # --- small helpers --------------------------------------------------------------------------------------
@@ -234,7 +244,7 @@ def check_message(kind, core, subject, greeting, full_body, corpus, recent_draft
         problems.append(f"too long: {wc} words (max {hi})")
     if max_chars and len(full_body) > max_chars:
         problems.append(f"too long: {len(full_body)} characters (max {max_chars})")
-    if kind in ("email", "followup", "inmail") and not _s(subject):
+    if kind in ("email", "followup", "inmail", "reply") and not _s(subject):
         problems.append("missing subject")
     if subject and len(subject) > 100:
         problems.append("subject too long")
@@ -332,6 +342,13 @@ def build_messages(kind, job, candidate, recruiter, research, previous, samples,
             f"Subject: {_s(previous.get('subject'))}\n{_s(previous.get('body'))[:1500]}"
             + (f"\nSent: {previous.get('sentAt')}" if previous.get("sentAt") else "")
         )
+    if kind == "reply" and previous:
+        if _s(previous.get("ourMessage")):
+            parts.append(f"OUR EARLIER MESSAGE IN THIS THREAD:\n{_s(previous.get('ourMessage'))[:1500]}")
+        parts.append(
+            "THEIR REPLY (the message you are answering):\n"
+            f"Subject: {_s(previous.get('subject'))}\n{_s(previous.get('body'))[:2500]}"
+        )
     if samples:
         joined = "\n\n".join(f"Sample {i + 1}:\n{s[:900]}" for i, s in enumerate(samples))
         parts.append(
@@ -427,7 +444,7 @@ def assemble(kind, greeting, core, candidate):
 
 
 def _subject_for(kind, model_subject, job, previous):
-    if kind == "followup":
+    if kind in ("followup", "reply"):
         prev = _s((previous or {}).get("subject"))
         if prev:
             return prev if prev.lower().startswith("re:") else f"Re: {prev}"
@@ -458,6 +475,10 @@ def template_message(kind, job, candidate, recruiter, research, previous, greeti
     if kind == "followup":
         subj = _subject_for("followup", "", job, previous)
         core = f"Following up on my note about the {title} role{at}. I am still very interested and happy to share anything that would help you evaluate my profile."
+        return subj, assemble(kind, greeting, core, candidate)
+    if kind == "reply":
+        subj = _subject_for("reply", "", job, previous)
+        core = "Thank you for getting back to me. I am happy to share anything that helps, and I can work around your schedule for a short call."
         return subj, assemble(kind, greeting, core, candidate)
     if kind == "linkedin_note":
         core = f"I applied for the {title} role{at} and would like to connect." + (f" - {name}" if name else "")
@@ -496,7 +517,7 @@ def write_message(kind, job, candidate, recruiter=None, research="", previous=No
     corpus = "\n".join([
         _s(candidate.get("resumeContext")), _s(job.get("title")), _s(job.get("company")), _s(job.get("description")),
         _s(research), _s((recruiter or {}).get("name")), _s((recruiter or {}).get("title")),
-        _s((previous or {}).get("body")), _s((previous or {}).get("subject")),
+        _s((previous or {}).get("body")), _s((previous or {}).get("subject")), _s((previous or {}).get("ourMessage")),
     ])
     messages = build_messages(kind, job, candidate, recruiter, research, previous, chosen, archetype, opener, greeting)
 

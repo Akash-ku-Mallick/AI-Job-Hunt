@@ -44,6 +44,9 @@ APPROVED_EVERY = 15
 SCHEDULE_EVERY = 30
 USERS_EVERY = 60
 FINDER_EVERY = 20
+CAMPAIGN_TICK_EVERY = 30      # cold-outreach campaigns (campaigns/): scheduler pass
+CAMPAIGN_SYNC_EVERY = 120     # read replies by IMAP
+CAMPAIGN_RECONCILE_EVERY = 300
 STALE_SENDING = timedelta(minutes=10)
 STOP_WAIT_SECONDS = 60   # "stop" command: how long the current step may take before the worker exits anyway
 
@@ -351,6 +354,33 @@ class Worker:
 
     # --- main loops -------------------------------------------------------------------------------
 
+    def run_campaigns(self):
+        """Cold-outreach campaigns on their own thread (SMTP / IMAP / AI drafts must not delay the main loop).
+        All state is in MongoDB, so this resumes ongoing campaigns after a restart: reconcile first, then ticks."""
+        from campaigns import engine as ce, inbox as ci
+        from campaigns.store import ensure_indexes as campaign_indexes
+        owner = ce.worker_id()
+        self._safe(lambda: campaign_indexes(self.db))
+        self._safe(lambda: log.info("Campaign reconcile at startup: %s", ce.reconcile(self.db)))
+        last = {"tick": 0.0, "sync": 0.0, "rec": time.monotonic()}
+        while not self.stop.is_set():
+            now = time.monotonic()
+            if now - last["sync"] >= CAMPAIGN_SYNC_EVERY:
+                last["sync"] = now
+                self._safe(lambda: ci.sync_all(self.db, owner))
+            if now - last["tick"] >= CAMPAIGN_TICK_EVERY:
+                last["tick"] = now
+
+                def _tick():
+                    out = ce.tick(self.db, owner)
+                    if out:
+                        log.info("Campaign tick: %s", out)
+                self._safe(_tick)
+            if now - last["rec"] >= CAMPAIGN_RECONCILE_EVERY:
+                last["rec"] = now
+                self._safe(lambda: ce.reconcile(self.db))
+            self.stop.wait(2)
+
     def _safe(self, fn):
         try:
             fn()
@@ -365,6 +395,10 @@ class Worker:
         self._safe(self.expire_commands)
         self._safe(self.fail_stale_runs)
         last = {"hb": 0, "cmd": 0, "appr": 0, "sched": 0, "users": 0, "finder": 0}
+        campaign_thread = None
+        if not self.dry_run:
+            campaign_thread = threading.Thread(target=self.run_campaigns, name="campaigns", daemon=True)
+            campaign_thread.start()
         while not self.stop.is_set():
             now = time.monotonic()
             if now - last["users"] >= USERS_EVERY:
@@ -391,6 +425,8 @@ class Worker:
         log.info("Stopping; waiting for the current run to finish its step...")
         if self.run_thread and self.run_thread.is_alive():
             self.run_thread.join(timeout=15)
+        if campaign_thread and campaign_thread.is_alive():
+            campaign_thread.join(timeout=15)
         self._safe(self.final_heartbeat)
         log.info("Automation worker stopped.")
 

@@ -65,6 +65,10 @@ def _match_value(val, present, cond):
                     return False
             elif op == "$options":
                 continue
+            elif op == "$type":
+                types = {"string": str, "date": __import__("datetime").datetime, "objectId": ObjectId, "bool": bool}
+                if not present or not isinstance(val, types.get(arg, object)):
+                    return False
             else:
                 raise NotImplementedError(op)
         return True
@@ -157,7 +161,10 @@ def _apply_update(doc, update, inserting=False):
                         lst.append(x)
         elif op == "$inc":
             for k, v in fields.items():
-                doc[k] = doc.get(k, 0) + v
+                target, parts = doc, k.split(".")
+                for part in parts[:-1]:
+                    target = target.setdefault(part, {})
+                target[parts[-1]] = (target.get(parts[-1]) or 0) + v
         else:
             raise NotImplementedError(op)
 
@@ -168,6 +175,7 @@ class Collection:
         self.db = db
         self.docs = []
         self.unique = []
+        self.partials = []
 
     def _log(self, op):
         if self.db is not None:
@@ -202,11 +210,16 @@ class Collection:
         self._log("create_index")
         if unique:
             self.unique.append([k for k, _ in keys])
+            self.partials.append(kw.get("partialFilterExpression"))  # parallel to self.unique
 
     def _check_unique(self, doc, ignore=None):
-        for keys in self.unique:
+        for keys, partial in zip(self.unique, self.partials):
+            if partial and not matches(doc, partial):
+                continue
             for other in self.docs:
-                if other is not ignore and all(other.get(k) == doc.get(k) for k in keys):
+                if other is ignore or (partial and not matches(other, partial)):
+                    continue
+                if all(_get(other, k)[0] == _get(doc, k)[0] for k in keys):
                     raise DuplicateKeyError(f"{self.name} {keys}")
 
     def insert_one(self, doc):
