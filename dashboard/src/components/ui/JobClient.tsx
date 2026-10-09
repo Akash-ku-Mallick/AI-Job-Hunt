@@ -491,7 +491,7 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
 
             {/* Status Selector */}
             <div className="flex items-center bg-slate-950 rounded-xl p-1 border border-slate-800 text-xs">
-              {["ALL", "FILTERED", "AUTO-APPLIED", "OUTREACH SENT"].map(st => (
+              {["ALL", "FILTERED", "ENRICHED", "AUTO-APPLIED", "OUTREACH SENT"].map(st => (
                 <button
                   key={st}
                   onClick={() => { setStatusFilter(st); setCurrentPage(1); }}
