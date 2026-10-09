@@ -41,8 +41,22 @@ export interface LinkedinConfigData {
   [key: string]: any;
 }
 
+// Indeed takes ONE location per search, so each target is one (role, location) search.
+export interface IndeedSearchTarget {
+  role: string;
+  location: string;
+  workMode?: string;
+  salaryMin?: string;
+  salaryCurrency?: string;
+  salaryPeriod?: string;
+  customInstructions?: string;
+  llmModel?: string;
+}
+
 export interface IndeedConfigData {
   isEnabled?: boolean;
+  searches?: IndeedSearchTarget[];
+  workMode?: string;
   role?: string;
   location?: string;
   fromage?: string;
@@ -147,6 +161,18 @@ export const DEFAULT_SEARCH_CONFIG: UserSearchConfig = {
     },
     indeed: {
       isEnabled: false,
+      searches: [
+        {
+          role: "",
+          location: "",
+          workMode: "Remote",
+          salaryMin: "",
+          salaryCurrency: "INR",
+          salaryPeriod: "Monthly",
+          customInstructions: "",
+          llmModel: "openai/gpt-oss-120b"
+        }
+      ],
       role: "",
       location: "",
       fromage: "1",

@@ -29,6 +29,21 @@ def _parser():
     f.add_argument("--thread", action="store_true", help="run background work on a thread (needs --wait to finish)")
     f.add_argument("--wait", type=float, default=0)
     sub.add_parser("apollo-check")
+    c = sub.add_parser("check", help="deliverability of one address (Verifalia, else our SMTP probe)")
+    c.add_argument("--email", required=True)
+    c.add_argument("--contact-id", help="record the result on this hr_contacts document")
+    c.add_argument("--force", action="store_true", help="ignore a cached Verifalia answer (spends a credit)")
+    c.add_argument("--job-ref", help="also update this job's saved finder result")
+    c.add_argument("--user-id")
+    a = sub.add_parser("add", help="add a recruiter email by hand for a job")
+    a.add_argument("--job-ref", required=True)
+    a.add_argument("--user-id", required=True)
+    a.add_argument("--email", required=True)
+    a.add_argument("--name", default="")
+    a.add_argument("--title", default="")
+    a.add_argument("--linkedin", default="")
+    a.add_argument("--no-check", action="store_true")
+    sub.add_parser("verifalia-status")
     for name in ("task", "status"):
         s = sub.add_parser(name)
         s.add_argument("--id", required=True)
@@ -42,6 +57,18 @@ def _run(args):
         return None
     if args.cmd == "status":
         return get_task(args.id)
+    if args.cmd == "check":
+        from .check import check_email
+        return check_email(args.email, contact_id=args.contact_id, force=args.force, job_ref=args.job_ref,
+                           user_id=args.user_id)
+    if args.cmd == "add":
+        from .manual import add_email
+        return add_email(args.job_ref, args.user_id, args.email, name=args.name, title=args.title,
+                         linkedin_url=args.linkedin, check=not args.no_check)
+    if args.cmd == "verifalia-status":
+        from . import verifalia
+        import mongo_client
+        return {**verifalia.status(mongo_client.get_db()), "balance": verifalia.balance()}
     if args.cmd == "apollo-check":
         from . import apollo
         db = None
@@ -62,6 +89,13 @@ def _run(args):
         return blank("give --job-ref, or --company / --text")
     res = find_recruiter(job, user_id=args.user_id, allow_ai=not args.no_ai, allow_background=not args.no_background,
                          persist=not args.no_persist, background="thread" if args.thread else "process")
+    if args.job_ref and not args.no_persist:  # the dashboard's job card shows it again after a reload
+        try:
+            import mongo_client
+            from . import store
+            store.save_job_result(mongo_client.get_db(), args.user_id, args.job_ref, res)
+        except Exception as e:  # noqa: BLE001
+            print(f"[hr_finder] saving the result on the job failed: {e!r}", file=sys.stderr)
     task_id = res["background"].get("taskId")
     if args.wait > 0 and task_id and res["background"]["state"] in ("queued", "running"):
         deadline = time.monotonic() + args.wait
@@ -89,6 +123,8 @@ def main(argv=None):
             from .result import blank
             if args.cmd == "find":
                 out = blank(f"lookup failed: {type(e).__name__}: {e}"[:200])
+            elif args.cmd in ("check", "add"):
+                out = {"ok": False, "error": f"check failed: {type(e).__name__}: {e}"[:200]}
             elif args.cmd == "apollo-check":
                 out = {"keyPresent": None, "ok": False, "note": f"check failed: {type(e).__name__}"}
             else:

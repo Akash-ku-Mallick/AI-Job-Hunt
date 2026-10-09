@@ -177,7 +177,7 @@ def new_contact_doc(uid, company_name, norm, first, last, email, label, source, 
         "company_name": company_name or "", "company_website": website or "", "normalized_company": norm or "",
         "emailConfidence": {"verified": 95, "likely": 55, "untested": 40, "unverifiable": 40}.get(label, 0),
         "verificationStatus": "unknown", "isCatchAll": False, "emailSent": "No",
-        "status": "HR_SCANNED", "tags": ["HR_SCANNED", {"job_post": "EXTRACTED_FROM_JD", "apollo": "APOLLO"}.get(source, "WEB_SEARCH")],
+        "status": "HR_SCANNED", "tags": ["HR_SCANNED", {"job_post": "EXTRACTED_FROM_JD", "apollo": "APOLLO", "manual": "MANUAL_ENTRY"}.get(source, "WEB_SEARCH")],
         "emailLabel": label, "emailEvidence": list(evidence or []), "contactSource": source,
         "verifiedAt": None, "companyDomain": domain or (C.email_domain(email) if email and not C.is_free_mail(C.email_domain(email)) else None),
         "created_at": now, "updated_at": now,
@@ -185,6 +185,41 @@ def new_contact_doc(uid, company_name, norm, first, last, email, label, source, 
     if uid is not None:
         doc["userId"] = uid
     return doc
+
+
+JOB_FIELD = "recruiterFinder"   # jobs.<field>: the latest finder result, shown on the job card after a reload
+SNAPSHOT_KEYS = ("found", "pass", "contact", "emailLabel", "reason", "evidence", "company", "background", "warnings",
+                 "domainMatchesCompany", "timingsMs", "sources")
+
+
+def save_job_result(db, uid, job_ref, res):
+    """Keep the latest result on the user's job (no extra lookup or credit is needed to show it again)."""
+    if db is None or not job_ref or not isinstance(res, dict):
+        return
+    flt = {"ReferenceURL": job_ref}
+    if uid is not None:
+        flt["userId"] = to_oid(uid)
+    snap = {k: res.get(k) for k in SNAPSHOT_KEYS if k in res}
+    snap["savedAt"] = C.utcnow().isoformat()
+    try:
+        db["jobs"].update_one(flt, {"$set": {JOB_FIELD: snap}})
+    except Exception:  # noqa: BLE001 - showing it again later is a convenience, never a reason to fail
+        pass
+
+
+def update_job_check(db, uid, job_ref, email, label, reason, evidence):
+    """A deliverability check of the saved contact's address updates the saved result."""
+    if db is None or not job_ref:
+        return
+    flt = {"ReferenceURL": job_ref, f"{JOB_FIELD}.contact.email": email}
+    if uid is not None:
+        flt["userId"] = to_oid(uid)
+    try:
+        db["jobs"].update_one(flt, {"$set": {f"{JOB_FIELD}.emailLabel": label, f"{JOB_FIELD}.reason": reason,
+                                             f"{JOB_FIELD}.evidence": list(evidence or []),
+                                             f"{JOB_FIELD}.savedAt": C.utcnow().isoformat()}})
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def find_by_email(db, email):

@@ -351,6 +351,25 @@ def verify_email_contact(email: str) -> str:
     except Exception as e:
         return json.dumps({"success": False, "email": email_clean, "error": str(e)})
 
+    # our probe could not judge it (blocked network / no answer): ask Verifalia (cached 30 days, daily budget)
+    if verification["status"] == "unknown":
+        try:
+            from hr_finder import verify as hv, verifalia
+            if hv.verifalia_enabled():
+                db = get_db() if mongo_client else None
+                vres, why = verifalia.check(email_clean, db=db)
+                if vres:
+                    verification.update({
+                        "status": vres["verificationStatus"] if vres["verificationStatus"] != "unknown" else "unknown",
+                        "deliverable": {"verified": True, "invalid": False}.get(vres["label"]),
+                        "is_catch_all": vres["isCatchAll"] or verification.get("is_catch_all"),
+                        "verifalia": {"classification": vres["classification"], "status": vres["status"],
+                                      "flags": vres["flags"], "cached": bool(vres.get("cached"))}})
+                else:
+                    verification["verifalia"] = {"skipped": why}
+        except Exception as e:  # noqa: BLE001 - the SMTP answer still stands
+            verification["verifalia"] = {"skipped": f"error: {type(e).__name__}"}
+
     if mongo_client and verification["status"] in ("deliverable", "undeliverable"):
         record_email_attempt(email_clean, status="verified" if verification["deliverable"] else "failed",
                              reason=verification.get("reason") or verification.get("smtp_message", ""))

@@ -5,6 +5,7 @@ import {
   LinkedInSearchTarget,
   LinkedinConfigData,
   IndeedConfigData,
+  IndeedSearchTarget,
   HiristConfigData,
   NaukriConfigData,
 } from '@/types/configs';
@@ -15,6 +16,7 @@ export type {
   LinkedInSearchTarget,
   LinkedinConfigData,
   IndeedConfigData,
+  IndeedSearchTarget,
   HiristConfigData,
   NaukriConfigData,
 };

@@ -10,7 +10,7 @@ from datetime import datetime
 from bs4 import BeautifulSoup
 from .base import BaseScraperProvider, ScraperError
 from .dates import to_iso_date
-from .utils import run_cmd, collapse_repeated_phrase, antibot_pause, is_unattended, pause_max_seconds, BROWSER_CMD_TIMEOUT
+from .utils import run_cmd, collapse_repeated_phrase, target_settings, antibot_pause, is_unattended, pause_max_seconds, BROWSER_CMD_TIMEOUT
 
 DEFAULT_INDEED_GRAPHQL_KEY = "4478d7e8947a5d00ef519267aceb40da79a62388a57366b00e5a0c090533c6fd"
 DEFAULT_GRAPHQL_URL = "https://apis.indeed.com/graphql"
@@ -256,6 +256,48 @@ def title_from_card(card):
     for hidden in copy.find_all(class_=re.compile(r'visually-hidden|screen-reader|label')):
         hidden.decompose()
     return collapse_repeated_phrase(copy.get_text(" ", strip=True))
+
+_LOCATION_SPLIT = re.compile(r"\s*(?:,|;|\s/\s)\s*")
+
+def split_locations(value):
+    """'Mohali, Gurugram; Noida / Pune' -> ['Mohali', 'Gurugram', 'Noida', 'Pune'] (trimmed, case-insensitive dedupe)."""
+    out, seen = [], set()
+    for part in _LOCATION_SPLIT.split(value or ""):
+        part = part.strip()
+        if part and part.lower() not in seen:
+            seen.add(part.lower())
+            out.append(part)
+    return out
+
+def indeed_targets(config):
+    """
+    Search targets for an Indeed run: config["searches"] when present, else one target per location in the
+    top-level role/location (Indeed takes a single location per search). Blank fields inherit the top-level
+    values. Duplicate (role, location) pairs are dropped.
+    """
+    base = {k: config.get(k) for k in ("role", "location", "workMode", "salaryMin", "salaryCurrency",
+                                       "salaryPeriod", "customInstructions", "llmModel", "minScore")}
+    searches = [s for s in (config.get("searches") or []) if isinstance(s, dict)]
+    raw = []
+    if searches:
+        for s in searches:
+            t = dict(base)
+            t.update({k: v for k, v in s.items() if v not in (None, "")})
+            raw.append(t)
+    else:
+        raw.append(dict(base))
+    targets, seen = [], set()
+    for t in raw:
+        role = (t.get("role") or "").strip() or "Frontend Engineer"
+        locs = split_locations(t.get("location") or "") or ["Remote"]
+        # a stored target may itself hold "A, B" (hand-edited / legacy); split it the same way
+        for loc in locs:
+            key = (role.lower(), loc.lower())
+            if key in seen:
+                continue
+            seen.add(key)
+            targets.append({**t, "role": role, "location": loc})
+    return targets
 
 class IndeedProvider(BaseScraperProvider):
     provider_id = "indeed"
@@ -518,21 +560,20 @@ class IndeedProvider(BaseScraperProvider):
                 continue
         return jobs
 
-    def scrape(self, config: dict, max_jobs: int = 25) -> list:
-        role = config.get("role", "Frontend Engineer")
-        location = config.get("location", "Remote")
-
-        keywords = urllib.parse.quote(role)
-        loc = urllib.parse.quote(location)
+    def _search_url(self, config, target):
         fromage = config.get("fromage", "1")
         radius = config.get("radius", "50")
+        url = (f"https://in.indeed.com/jobs?q={urllib.parse.quote(target['role'])}&l={urllib.parse.quote(target['location'])}"
+               f"&fromage={fromage}&radius={radius}&from=searchOnDesktopSerp")
+        return with_english_locale(url)
 
+    def scrape(self, config: dict, max_jobs: int = 25) -> list:
+        targets = indeed_targets(config)
         if config.get("customUrl"):
-            url = config.get("customUrl")
-        else:
-            url = f"https://in.indeed.com/jobs?q={keywords}&l={loc}&fromage={fromage}&radius={radius}&from=searchOnDesktopSerp"
-        url = with_english_locale(url)
-        print(f"[Indeed Provider] Prepared search URL: {url}")
+            # a custom URL replaces the first search; other targets still run from their role/location
+            targets[0] = {**targets[0], "_custom_url": config.get("customUrl")}
+        print(f"[Indeed Provider] {len(targets)} search target(s): "
+              + "; ".join(f"{t['role']} @ {t['location']}" for t in targets))
 
         blacklisted_set = set()
         normalize = None
@@ -562,13 +603,45 @@ class IndeedProvider(BaseScraperProvider):
         self._last_load = 0.0
         self._open_session()
         try:
-            return self._scrape_pages(url, location, max_jobs, is_blacklisted, browser_act_path)
+            return self._scrape_targets(config, targets, max_jobs, is_blacklisted, browser_act_path)
         finally:
             self._close_session()
 
-    def _scrape_pages(self, url, location, max_jobs, is_blacklisted, browser_act_path):
+    def _scrape_targets(self, config, targets, max_jobs, is_blacklisted, browser_act_path):
+        raw_jobs, seen_keys = [], set()
+        api_key = graphql_url = None
+        pages_total = 0
+        errors = []
+        for idx, target in enumerate(targets):
+            remaining = max_jobs - len(raw_jobs)
+            if remaining <= 0:
+                break
+            # split what is left evenly over the targets still to run, so the first one cannot use it all
+            budget = max(1, -(-remaining // (len(targets) - idx)))
+            url = target.get("_custom_url") or self._search_url(config, target)
+            print(f"\n[Indeed Provider] >>> [Target {idx + 1}/{len(targets)}] Role: '{target['role']}' | Location: '{target['location']}' (up to {budget} jobs)")
+            print(f"[Indeed Provider] Search URL: {url}")
+            settings = target_settings(target)
+            try:
+                jobs, k, g, pages = self._collect_pages(url, target["location"], budget, is_blacklisted,
+                                                        browser_act_path, seen_keys)
+            except ScraperError as err:
+                print(f"[Indeed Provider] ERROR for '{target['location']}': {err.message}", flush=True)
+                errors.append((target["location"], err.message))
+                continue
+            api_key, graphql_url = api_key or k, graphql_url or g
+            pages_total += pages
+            for j in jobs:
+                j["_target"] = settings
+            raw_jobs.extend(jobs)
+        self.last_pages_fetched = pages_total
+        if errors and not raw_jobs:
+            raise ScraperError("indeed", "; ".join(f"'{loc}': {msg}" for loc, msg in errors))
+        return self._finalize_jobs(raw_jobs, api_key, graphql_url, pages_total)
+
+    def _collect_pages(self, url, location, max_jobs, is_blacklisted, browser_act_path, seen_keys):
+        """Pages of one search -> (raw_jobs, api_key, graphql_url, pages_fetched); job keys are deduped via seen_keys."""
         raw_jobs = []
-        seen_keys = set()
         api_key = None
         graphql_url = None
         pages_fetched = 0
@@ -606,7 +679,7 @@ class IndeedProvider(BaseScraperProvider):
                 graphql_url = graphql_url or page_graphql
                 print(f"[Indeed Provider] Page {attempts}: extracted {len(page_jobs)} new structured jobs from mosaic.")
             else:
-                page_jobs = self._parse_dom(html_content, location, seen_keys, is_blacklisted, remaining, len(raw_jobs))
+                page_jobs = self._parse_dom(html_content, location, seen_keys, is_blacklisted, remaining, len(seen_keys))
                 print(f"[Indeed Provider] Page {attempts}: extracted {len(page_jobs)} new jobs from DOM.")
 
             if not page_jobs:
@@ -616,7 +689,10 @@ class IndeedProvider(BaseScraperProvider):
                 queue.append(with_start_offset(url, next_offset))
                 next_offset += RESULTS_PER_PAGE
 
-        self.last_pages_fetched = pages_fetched
+        return raw_jobs, api_key, graphql_url, pages_fetched
+
+    def _finalize_jobs(self, raw_jobs, api_key, graphql_url, pages_fetched):
+        """Fetches full descriptions for the collected jobs and builds the final job dicts."""
         if not raw_jobs:
             print(f"[Indeed Provider] Completed scraping. Extracted 0 validated jobs ({pages_fetched} page(s) fetched).")
             return []

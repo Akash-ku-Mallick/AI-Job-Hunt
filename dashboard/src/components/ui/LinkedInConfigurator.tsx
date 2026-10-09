@@ -1,7 +1,8 @@
 "use client";
 
+import ConfigCardHeader from "./ConfigCardHeader";
 import React, { useState, useEffect } from "react";
-import { Settings2, Save, X, Plus, Trash2, MapPin, Briefcase, DollarSign, Bot, Sliders, Layers } from "lucide-react";
+import { Settings2, Save, X, Plus, Trash2, MapPin, Bot, Sliders, Layers } from "lucide-react";
 import toast from "react-hot-toast";
 import DarkSelect, { LLM_MODEL_OPTIONS } from "./DarkSelect";
 import {
@@ -33,6 +34,8 @@ const WORK_MODE_OPTIONS: WorkModeOption[] = [
   { value: "3", label: "Hybrid", badgeColor: "bg-purple-500/10 text-purple-400 border-purple-500/20" },
 ];
 
+const DEFAULT_INSTRUCTIONS = "";
+
 const createDefaultTarget = (location = "", role = ""): LinkedInSearchTarget => ({
   location,
   role,
@@ -58,6 +61,14 @@ export default function LinkedInConfigurator() {
   ]);
 
   const [isEditing, setIsEditing] = useState(false);
+  const [expandedTargets, setExpandedTargets] = useState<Set<number>>(new Set());
+  const toggleExpanded = (i: number) =>
+    setExpandedTargets((prev) => {
+      const next = new Set(prev);
+      if (next.has(i)) next.delete(i);
+      else next.add(i);
+      return next;
+    });
   const [editCommon, setEditCommon] = useState(commonConfig);
   const [editTargets, setEditTargets] = useState<LinkedInSearchTarget[]>(targets);
 
@@ -172,25 +183,15 @@ export default function LinkedInConfigurator() {
   return (
     <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 border-b border-slate-800 pb-5">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center shadow-inner">
-            <Settings2 size={22} />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-bold text-white tracking-tight">LinkedIn Multi-Search & AI Rules</h2>
-              <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-[10px] font-semibold uppercase tracking-wider">
-                {targets.length} {targets.length === 1 ? "Location" : "Locations"}
-              </span>
-            </div>
-            <p className="text-xs text-slate-400">
-              Configure search targets across 2–3+ locations. The scraper visits all pages per location before moving to the next.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3 self-start sm:self-center">
+      <ConfigCardHeader
+        icon={<Settings2 size={22} />}
+        iconClassName="bg-indigo-500/10 border-indigo-500/20 text-indigo-400"
+        title="LinkedIn Multi-Search & AI Rules"
+        badge={<span className="px-2.5 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-[10px] font-semibold uppercase tracking-wider whitespace-nowrap">
+            {targets.length} {targets.length === 1 ? "Location" : "Locations"}
+          </span>}
+        description="Configure search targets across 2–3+ locations. The scraper visits all pages per location before moving to the next."
+      >
           {/* Enabled Switch */}
           <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-full border border-slate-800" title="Enable or disable LinkedIn scraper in source selection">
             <span className="text-xs font-semibold text-slate-300">
@@ -221,9 +222,11 @@ export default function LinkedInConfigurator() {
           {!isEditing ? (
             <button
               onClick={() => setIsEditing(true)}
+              title="Edit rules and locations"
+              aria-label="Edit rules and locations"
               className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-full font-semibold text-xs transition-all active:scale-95"
             >
-              Edit Rules & Locations
+              Edit Rules
             </button>
           ) : (
             <div className="flex items-center gap-2">
@@ -243,8 +246,7 @@ export default function LinkedInConfigurator() {
               </button>
             </div>
           )}
-        </div>
-      </div>
+      </ConfigCardHeader>
 
       {/* Common AI Evaluation Settings */}
       <div className="bg-slate-950/50 border border-slate-800/80 rounded-2xl p-4">
@@ -254,25 +256,21 @@ export default function LinkedInConfigurator() {
         </div>
 
         {!isEditing ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="border border-slate-800/60 p-3.5 rounded-xl bg-slate-900/60 flex items-center justify-between">
-              <div>
-                <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Min Score Threshold</p>
-                <h4 className="font-bold text-emerald-400 text-base mt-0.5">{commonConfig.minScore} / 100</h4>
-              </div>
-              <span className="text-xs text-slate-500 font-mono">≥ {commonConfig.minScore}% qualifies</span>
+          <div className="flex flex-wrap gap-2">
+            <div className="flex-1 min-w-[9rem] border border-slate-800/60 px-3 py-2 rounded-xl bg-slate-900/60">
+              <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Min Score</p>
+              <p className="font-bold text-emerald-400 text-sm">{commonConfig.minScore} / 100</p>
             </div>
-
-            <div className="border border-slate-800/60 p-3.5 rounded-xl bg-slate-900/60 flex items-center justify-between">
-              <div>
+            <div className="flex-1 min-w-[9rem] border border-slate-800/60 px-3 py-2 rounded-xl bg-slate-900/60 flex items-center justify-between gap-2">
+              <div className="min-w-0">
                 <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Common AI Model</p>
-                <h4 className="font-bold text-cyan-300 text-base mt-0.5">{commonConfig.llmModel}</h4>
+                <p className="font-bold text-cyan-300 text-sm truncate" title={commonConfig.llmModel}>{commonConfig.llmModel}</p>
               </div>
-              <Bot size={20} className="text-cyan-400/60" />
+              <Bot size={16} className="text-cyan-400/60 shrink-0" />
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4">
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
                 Min Score Threshold (0–100)
@@ -305,7 +303,7 @@ export default function LinkedInConfigurator() {
 
       {/* Search Targets List */}
       <div className="space-y-4">
-        <div className="flex justify-between items-center">
+        <div className="flex flex-wrap gap-2 justify-between items-center">
           <div className="flex items-center gap-2">
             <Layers size={16} className="text-indigo-400" />
             <h3 className="text-xs font-bold text-slate-200 uppercase tracking-wider">
@@ -326,73 +324,67 @@ export default function LinkedInConfigurator() {
 
         {/* View Mode: Targets Cards */}
         {!isEditing ? (
-          <div className="grid grid-cols-1 gap-4">
+          <div className="grid grid-cols-1 gap-2.5">
             {targets.map((target, idx) => {
               const badges = getWorkModeBadges(target.workMode);
+              const sym = target.salaryCurrency === "INR" ? "₹" : "$";
+              const salary = target.salaryMin ? `${sym}${parseInt(target.salaryMin || "0").toLocaleString()} / ${target.salaryPeriod}` : "";
+              const modelDiffers = !!target.llmModel && target.llmModel !== commonConfig.llmModel;
+              const instr = (target.customInstructions || "").trim();
+              const showInstr = !!instr && instr !== DEFAULT_INSTRUCTIONS;
+              const open = expandedTargets.has(idx);
               return (
                 <div
                   key={idx}
-                  className="border border-slate-800/80 rounded-2xl bg-slate-950/60 p-5 space-y-4 hover:border-slate-700/80 transition-colors"
+                  className="border border-slate-800/80 rounded-2xl bg-slate-950/60 px-3.5 py-3 space-y-2 hover:border-slate-700/80 transition-colors min-w-0"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/60 pb-3">
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-6 h-6 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-xs font-bold flex items-center justify-center">
-                        {idx + 1}
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-6 h-6 shrink-0 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-xs font-bold flex items-center justify-center">
+                      {idx + 1}
+                    </span>
+                    <h4 className="font-bold text-white text-sm truncate min-w-0 flex-1" title={target.role}>
+                      {target.role || <span className="text-slate-500 italic font-normal">Role not set</span>}
+                    </h4>
+                    <span className="flex items-center gap-1 text-xs font-semibold text-slate-200 min-w-0 max-w-[45%]" title={target.location}>
+                      <MapPin size={13} className="text-slate-400 shrink-0" />
+                      <span className="truncate">{target.location || <span className="text-slate-500 italic font-normal">Not set</span>}</span>
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    {badges.map((b, bi) => (
+                      <span key={bi} className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${b.badgeColor}`}>
+                        {b.label}
                       </span>
-                      <h4 className="font-bold text-white text-base">{target.role || <span className="text-slate-500 italic font-normal">Role not set</span>}</h4>
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      {badges.map((b, bi) => (
-                        <span
-                          key={bi}
-                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${b.badgeColor}`}
-                        >
-                          {b.label}
-                        </span>
-                      ))}
-                    </div>
+                    ))}
+                    {salary && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-emerald-500/10 text-emerald-400 border-emerald-500/20 max-w-full truncate" title={`Min salary ${salary}`}>
+                        {salary}
+                      </span>
+                    )}
+                    {modelDiffers && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-cyan-500/10 text-cyan-300 border-cyan-500/20 max-w-full truncate" title={`AI model ${target.llmModel}`}>
+                        {target.llmModel}
+                      </span>
+                    )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                    <div className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/40">
-                      <MapPin size={16} className="text-slate-400 shrink-0" />
-                      <div>
-                        <p className="text-[10px] uppercase font-semibold text-slate-500">Location</p>
-                        <p className="font-semibold text-slate-200 truncate">{target.location || <span className="text-slate-500 italic font-normal">Not set</span>}</p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/40">
-                      <DollarSign size={16} className="text-emerald-400 shrink-0" />
-                      <div>
-                        <p className="text-[10px] uppercase font-semibold text-slate-500">Min Salary</p>
-                        <p className="font-semibold text-emerald-400 truncate">
-                          {target.salaryCurrency === "INR" ? "₹" : "$"}{parseInt(target.salaryMin || "0").toLocaleString()} / {target.salaryPeriod}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-900/60 border border-slate-800/40">
-                      <Bot size={16} className="text-cyan-400 shrink-0" />
-                      <div>
-                        <p className="text-[10px] uppercase font-semibold text-slate-500">Target AI Model</p>
-                        <p className="font-semibold text-cyan-300 truncate">{target.llmModel || commonConfig.llmModel}</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {target.customInstructions ? (
-                    <div className="p-3 bg-slate-900/90 border border-slate-800/80 rounded-xl">
-                      <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
-                        Target Evaluation Instructions
+                  {showInstr && (
+                    <div className="flex items-start gap-2 min-w-0">
+                      <p
+                        className={`flex-1 min-w-0 text-[11px] text-slate-400 italic ${open ? "whitespace-pre-wrap break-words" : "truncate"}`}
+                        title={instr}
+                      >
+                        {instr}
                       </p>
-                      <p className="font-mono text-xs text-slate-300 whitespace-pre-wrap leading-relaxed">
-                        {target.customInstructions}
-                      </p>
+                      <button
+                        type="button"
+                        onClick={() => toggleExpanded(idx)}
+                        className="shrink-0 text-[10px] font-semibold text-indigo-400 hover:text-indigo-300"
+                      >
+                        {open ? "less" : "more"}
+                      </button>
                     </div>
-                  ) : (
-                    <p className="text-[11px] text-slate-500 italic">No custom evaluation instructions for this target.</p>
                   )}
                 </div>
               );
@@ -418,7 +410,7 @@ export default function LinkedInConfigurator() {
                   key={idx}
                   className="border border-slate-800 rounded-3xl bg-slate-950/90 p-5 space-y-4 shadow-inner relative"
                 >
-                  <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                  <div className="flex flex-wrap gap-2 items-center justify-between border-b border-slate-800 pb-3">
                     <div className="flex items-center gap-2">
                       <span className="w-6 h-6 rounded-full bg-indigo-600/30 text-indigo-300 border border-indigo-500/40 text-xs font-bold flex items-center justify-center">
                         {idx + 1}
@@ -439,7 +431,7 @@ export default function LinkedInConfigurator() {
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4">
                     {/* Target Role */}
                     <div>
                       <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">

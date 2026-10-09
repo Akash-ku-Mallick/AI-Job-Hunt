@@ -13,6 +13,7 @@ import time
 from datetime import datetime, timedelta  # noqa: F401
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+os.environ["HR_FINDER_NO_VERIFALIA"] = "1"  # never spend Verifalia credits in tests (tests/test_verifalia.py stubs it)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -1359,7 +1360,8 @@ def test_verify_block_detection_and_pattern_support():
     best, _ = verify.verify_candidates(["x.y@other.org"])
     assert best["label"] == "unverifiable" and "not probed again" in best["evidence"] and len(probes) == 1
     verify.reset_state()
-    for mx, name in (("eu-smtp-inbound-1.mimecast.com", "Mimecast"), ("mxa-00123.gslb.pphosted.com", "Proofpoint"), ("mx.zoho.in", None)):
+    for mx, name in (("eu-smtp-inbound-1.mimecast.com", "Mimecast"), ("mxa-00123.gslb.pphosted.com", "Proofpoint"),
+                     ("mx.zoho.in", "Zoho Mail"), ("mx.acme.com", None)):  # Zoho refuses dynamic / residential IPs
         assert verify.provider_of(mx) == name
     # canary answered "no such user" -> the server is honest -> candidates are probed
     verify._mx = lambda d: ["mx.acme.com"]
