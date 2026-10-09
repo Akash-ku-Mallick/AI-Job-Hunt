@@ -1,5 +1,6 @@
 "use client";
 
+import ConfigCardHeader from "./ConfigCardHeader";
 import { useState, useEffect } from "react";
 import { Sparkles, Save, X, Edit2, RotateCcw, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
@@ -63,18 +64,12 @@ export default function AIPromptConfigurator() {
 
   return (
     <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-6">
-      <div className="flex justify-between items-center border-b border-slate-800 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center">
-            <Sparkles size={20} className="animate-pulse" />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold text-white tracking-tight">AI Outreach System Prompt</h2>
-            <p className="text-slate-400 text-xs mt-0.5">Configure system prompts for email drafting and refinements.</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
+      <ConfigCardHeader
+        icon={<Sparkles size={20} className="animate-pulse" />}
+        iconClassName="bg-amber-500/10 border-amber-500/20 text-amber-400"
+        title="AI Outreach System Prompt"
+        description="Configure system prompts for email drafting and refinements."
+      >
           {isEditing ? (
             <>
               <button
@@ -103,8 +98,7 @@ export default function AIPromptConfigurator() {
               Edit
             </button>
           )}
-        </div>
-      </div>
+      </ConfigCardHeader>
 
       <div className="space-y-4">
         <div className="space-y-2">

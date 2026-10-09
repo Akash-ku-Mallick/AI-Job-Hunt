@@ -1,5 +1,6 @@
 "use client";
 
+import ConfigCardHeader from "./ConfigCardHeader";
 import { useState, useEffect } from "react";
 import { Settings2, Save, X, Globe, Sparkles, Sliders } from "lucide-react";
 import toast from "react-hot-toast";
@@ -81,23 +82,15 @@ export default function HiristConfigurator() {
 
   return (
     <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-6">
-      <div className="flex justify-between items-center border-b border-slate-800 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-teal-500/10 border border-teal-500/20 text-teal-400 flex items-center justify-center">
-            <Globe size={20} />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-bold text-white tracking-tight">Hirist.tech Search Config</h2>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-teal-500/10 text-teal-300 border border-teal-500/20">
-                ACTIVE PROVIDER
-              </span>
-            </div>
-            <p className="text-xs text-slate-400">Target high-density Indian tech roles with direct recruiter reach.</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3">
+      <ConfigCardHeader
+        icon={<Globe size={20} />}
+        iconClassName="bg-teal-500/10 border-teal-500/20 text-teal-400"
+        title="Hirist.tech Search Config"
+        badge={<span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-teal-500/10 text-teal-300 border border-teal-500/20 whitespace-nowrap">
+            ACTIVE PROVIDER
+          </span>}
+        description="Target high-density Indian tech roles with direct recruiter reach."
+      >
           {/* isEnabled toggle */}
           <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-full border border-slate-800" title="Enable or disable Hirist scraper across the application">
             <span className="text-xs font-semibold text-slate-300">
@@ -149,13 +142,12 @@ export default function HiristConfigurator() {
               Edit Config
             </button>
           )}
-        </div>
-      </div>
+      </ConfigCardHeader>
 
       <div className="space-y-4">
         {/* Custom URL Field (Priority Override) */}
         <div className="space-y-1.5 bg-slate-950/60 p-4 rounded-2xl border border-slate-800/80">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap gap-2 items-center justify-between">
             <label className="text-xs font-bold text-teal-300 flex items-center gap-1.5">
               <Globe size={13} />
               Hirist Direct Filter / Search URL (Overrides Individual Fields)
@@ -180,7 +172,7 @@ export default function HiristConfigurator() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4">
           {/* Target Role */}
           <div className="space-y-1">
             <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Target Role / Category</label>
@@ -263,7 +255,7 @@ export default function HiristConfigurator() {
         </div>
 
         {/* Second Row: Salary & Threshold */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4">
           <div className="space-y-1">
             <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Min Salary Filter</label>
             {isEditing ? (

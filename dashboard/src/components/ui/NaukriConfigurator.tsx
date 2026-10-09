@@ -1,5 +1,6 @@
 "use client";
 
+import ConfigCardHeader from "./ConfigCardHeader";
 import { useState, useEffect } from "react";
 import { Settings2, Save, X, Globe, Sparkles, Sliders, Briefcase, MapPin, Calendar, DollarSign, Bot, Layers } from "lucide-react";
 import toast from "react-hot-toast";
@@ -96,23 +97,15 @@ export default function NaukriConfigurator() {
 
   return (
     <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-6">
-      <div className="flex justify-between items-center border-b border-slate-800 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center">
-            <Globe size={20} />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-bold text-white tracking-tight">Naukri.com Search Config</h2>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/10 text-amber-300 border border-amber-500/20">
-                MULTI-LOCATION IN ONE QUERY
-              </span>
-            </div>
-            <p className="text-xs text-slate-400">Target multi-city Indian tech roles with single-query efficiency and rich salary/experience filters.</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3">
+      <ConfigCardHeader
+        icon={<Globe size={20} />}
+        iconClassName="bg-amber-500/10 border-amber-500/20 text-amber-400"
+        title="Naukri.com Search Config"
+        badge={<span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/10 text-amber-300 border border-amber-500/20">
+            MULTI-LOCATION IN ONE QUERY
+          </span>}
+        description="Target multi-city Indian tech roles with single-query efficiency and rich salary/experience filters."
+      >
           {/* isEnabled toggle */}
           <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-full border border-slate-800" title="Enable or disable Naukri scraper across the application">
             <span className="text-xs font-semibold text-slate-300">
@@ -164,11 +157,10 @@ export default function NaukriConfigurator() {
               Edit Config
             </button>
           )}
-        </div>
-      </div>
+      </ConfigCardHeader>
 
       <div className="space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4">
           {/* Target Role / Keywords */}
           <div className="space-y-1">
             <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1">
@@ -257,7 +249,7 @@ export default function NaukriConfigurator() {
         </div>
 
         {/* Salary & Work Mode Settings */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4 pt-2">
           {/* Max jobs per run */}
           <div className="space-y-1">
             <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1">
@@ -358,7 +350,7 @@ export default function NaukriConfigurator() {
 
         {/* AI Custom Filtering Instructions & Min Score */}
         <div className="space-y-2 pt-2 border-t border-slate-800/60">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap gap-2 items-center justify-between">
             <label className="text-xs font-bold text-indigo-400 flex items-center gap-1.5">
               <Sparkles size={13} />
               AI Pre-Filter & Qualification Instructions (Tier 2 Evaluation)

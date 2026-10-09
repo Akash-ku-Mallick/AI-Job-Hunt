@@ -55,9 +55,9 @@ export default function OffersTracker() {
     <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-6">
       
       {/* Header and Filters */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-slate-800 pb-4">
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 border-b border-slate-800 pb-4">
         <div>
-          <h2 className="text-lg font-bold text-white tracking-tight flex items-center gap-2">
+          <h2 className="text-lg font-bold text-white tracking-tight flex flex-wrap items-center gap-2">
             Inbox Correspondence Tracker
             <span className="px-2 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-[10px] font-bold text-indigo-400">
               {offers.length} Parsed
@@ -66,7 +66,7 @@ export default function OffersTracker() {
           <p className="text-xs text-slate-400">Review job offers, interview loops, and recruitment updates matched by AI.</p>
         </div>
 
-        <div className="flex items-center gap-2 self-stretch sm:self-auto overflow-x-auto pb-1 sm:pb-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
           <button 
             onClick={() => fetchOffers()}
             className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-xl transition-all active:scale-95 mr-2"
@@ -75,7 +75,7 @@ export default function OffersTracker() {
             <RefreshCw size={14} className={isLoading ? "animate-spin" : ""} />
           </button>
           
-          <div className="bg-slate-950 p-1 border border-slate-800 rounded-2xl flex gap-1 text-[11px] font-semibold shrink-0">
+          <div className="bg-slate-950 p-1 border border-slate-800 rounded-2xl flex flex-wrap gap-1 text-[11px] font-semibold min-w-0">
             <button 
               onClick={() => setFilter("ALL")}
               className={`px-3 py-1.5 rounded-xl transition-all ${filter === "ALL" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-slate-200"}`}
@@ -140,7 +140,7 @@ export default function OffersTracker() {
                 >
                   
                   {/* Subject & Company info */}
-                  <div className="space-y-1.5 flex-1 min-w-0">
+                  <div className="space-y-1.5 flex-1 min-w-0 w-full">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={`px-2.5 py-0.5 border rounded-full text-[10px] font-bold flex items-center gap-1 ${intent.bg}`}>
                         {intent.icon}
@@ -150,7 +150,7 @@ export default function OffersTracker() {
                       <span className="text-[10px] text-slate-500 font-mono">{formattedDate}</span>
                     </div>
 
-                    <h3 className="text-sm font-bold text-white tracking-tight truncate">
+                    <h3 className="text-sm font-bold text-white tracking-tight truncate" title={item.subject}>
                       {item.subject}
                     </h3>
                     
