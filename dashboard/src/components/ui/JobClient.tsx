@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import RecruiterFinder from "@/components/ui/RecruiterFinder";
+import type { FinderResult } from "@/lib/store/api/hrFinderApi";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import {
   Briefcase,
@@ -82,6 +83,8 @@ export interface Job {
   subReason?: string;
   customFeedbackNote?: string;
   restoredAt?: string;
+  /** the latest Recruiter Finder result, saved by the finder (jobs.recruiterFinder) */
+  recruiterFinder?: FinderResult | null;
 }
 
 interface JobClientProps {
@@ -652,7 +655,8 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
           {displayJobs.map((job, idx) => {
             const title = job.Title || job.title || "Untitled Position";
             const company = job.Company || job.company || "Unknown Company";
-            const location = job.Location || job.location || "Location not specified";
+            const rawLocation = String(job.Location || job.location || "").trim();
+            const location = /^(unknown|location not specified|n\/a|-)$/i.test(rawLocation) ? "" : rawLocation;
             const score = typeof job.Score === "number" ? job.Score : 0;
             const refUrl = job.ReferenceURL || job.ReferenceUrl || job.url || "";
             const isLinkedIn = (job.Source || job.source || "").toLowerCase().includes("linkedin") || refUrl.includes("linkedin");
@@ -664,7 +668,7 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
               <div
                 key={job._id || idx}
                 onClick={() => setSelectedJob(job)}
-                className="bg-slate-900/80 hover:bg-slate-900 border border-slate-800/80 hover:border-indigo-500/40 rounded-3xl p-5 shadow-xl transition-all group flex flex-col justify-between cursor-pointer space-y-4 relative overflow-hidden"
+                className="bg-slate-900/80 hover:bg-slate-900 border border-slate-800/80 hover:border-indigo-500/40 rounded-3xl p-5 shadow-xl transition-all group flex flex-col gap-4 h-full min-w-0 cursor-pointer relative overflow-hidden"
               >
                 <div className="space-y-3">
                   {/* Top Meta: Source Tag & Status */}
@@ -692,10 +696,12 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
                       <Building2 size={13} className="text-slate-500 shrink-0" />
                       <span className="truncate">{company}</span>
                     </p>
-                    <p className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5">
-                      <MapPin size={12} className="text-slate-600 shrink-0" />
-                      <span className="truncate">{location}</span>
-                    </p>
+                    {location && (
+                      <p className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5">
+                        <MapPin size={12} className="text-slate-600 shrink-0" />
+                        <span className="truncate" title={location}>{location}</span>
+                      </p>
+                    )}
                   </div>
 
                   {/* Score Indicator */}
@@ -707,52 +713,57 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
                       </span>
                       <span
                         className="font-mono font-bold"
-                        style={{ color: getScoreColor(score) }}
+                        style={score > 0 ? { color: getScoreColor(score) } : undefined}
                       >
-                        {score}%
+                        {score > 0 ? `${score}%` : <span className="text-slate-500 font-medium">Not scored</span>}
                       </span>
                     </div>
                     <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
                       <div
                         className="h-full rounded-full transition-all"
-                        style={{
+                        style={score > 0 ? {
                           width: `${Math.min(100, Math.max(10, score))}%`,
                           backgroundColor: getScoreColor(score)
-                        }}
+                        } : { width: 0 }}
                       />
                     </div>
                   </div>
                 </div>
 
-                {/* Card CTA Actions */}
-                <div className="pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2">
-                  <span className="text-[10px] text-slate-500 font-mono flex items-center gap-1">
+                {viewMode === "active" && refUrl && <RecruiterFinder jobRef={refUrl} saved={job.recruiterFinder ?? null}
+                  job={{ title: job.Title || job.title, company: job.Company || job.company, description: job.Description || job.description }} />}
+
+                {/* Card CTA Actions: pinned to the bottom so footers line up across a row */}
+                <div className="mt-auto pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-x-2 gap-y-2 min-w-0">
+                  <span className="text-[10px] text-slate-500 font-mono flex items-center gap-1 whitespace-nowrap shrink-0">
                     <Calendar size={11} />
                     {datePosted}
                   </span>
 
                   {viewMode === "active" ? (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0 ml-auto">
                       <button
                         onClick={(e) => openDeleteModal(job, e)}
                         className="p-2 rounded-xl bg-slate-950 hover:bg-rose-950/80 text-slate-500 hover:text-rose-300 border border-slate-800 transition-colors cursor-pointer"
                         title="Remove / soft-delete job from feed"
+                        aria-label="Remove job from feed"
                       >
                         <Trash2 size={13} />
                       </button>
 
                       <button
                         onClick={(e) => handleForwardToParser(job, e)}
-                        className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition-all shadow-md shadow-amber-500/10 active:scale-95 shrink-0 cursor-pointer"
-                        title="Forward to JD Automation Suite (archives from active feed)"
+                        className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition-all shadow-md shadow-amber-500/10 active:scale-95 shrink-0 cursor-pointer"
+                        title="Forward to JD Parser (archives from active feed)"
+                        aria-label="Forward to JD Parser"
                       >
                         <Sparkles size={13} />
-                        Forward to JD Parser
+                        <span className="truncate">JD Parser</span>
                         <ArrowRight size={13} />
                       </button>
                     </div>
                   ) : (
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 min-w-0 ml-auto">
                       {job.deletionReason === 'forwarded_to_parser' ? (
                         <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/20 truncate max-w-[130px]" title="Forwarded to parser">
                           Forwarded
@@ -778,7 +789,6 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
                     </div>
                   )}
                 </div>
-                {viewMode === "active" && refUrl && <RecruiterFinder jobRef={refUrl} />}
               </div>
             );
           })}

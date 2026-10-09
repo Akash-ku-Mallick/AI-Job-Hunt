@@ -1,5 +1,6 @@
 import { baseApi } from './baseApi';
 import { JobStatus } from '@/types/jobStatus';
+import type { FinderResult } from './hrFinderApi';
 export { JobStatus } from '@/types/jobStatus';
 
 export interface JobItem {
@@ -38,6 +39,8 @@ export interface JobItem {
   subReason?: string;
   customFeedbackNote?: string;
   restoredAt?: string;
+  /** the latest Recruiter Finder result, saved by the finder (jobs.recruiterFinder) */
+  recruiterFinder?: FinderResult | null;
 }
 
 export interface GetJobsParams {
