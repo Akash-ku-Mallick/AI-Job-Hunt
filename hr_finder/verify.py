@@ -1,4 +1,10 @@
-"""SMTP verification (pass 3 only). Thin layer over email_verifier with honest result classification."""
+"""SMTP verification (pass 3 only). Thin layer over email_verifier with honest result classification.
+
+When our own probe can't decide (the server blocked this network or did not answer), Verifalia gives a second
+opinion from its servers (verifalia.py): at most VERIFALIA_PER_LOOKUP paid checks per lookup, never for a known
+catch-all server (Verifalia would only say "catch-all" too). HR_FINDER_NO_VERIFALIA=1 turns it off (tests).
+"""
+import os
 import random
 import re
 import string
@@ -11,12 +17,14 @@ MX_TIMEOUT = 2.0        # per nameserver
 MX_LIFETIME = 4.0       # whole MX lookup
 MX_CACHE_TTL = 3600.0
 STATUS_FOR_LABEL = {"verified": "deliverable", "invalid": "undeliverable"}
+VERIFALIA_PER_LOOKUP = 2
 BLOCKED_EVIDENCE = "mail server refuses checks from this network"
 # Hosted mail filters that reject RCPT probes from residential / unknown IPs.
 PROVIDERS = (("Outlook / Microsoft 365", re.compile(r"outlook\.com|protection\.outlook|microsoft", re.I)),
              ("Mimecast", re.compile(r"mimecast", re.I)),
              ("Proofpoint", re.compile(r"pphosted|proofpoint|ppe-hosted", re.I)),
-             ("Barracuda", re.compile(r"barracuda", re.I)))
+             ("Barracuda", re.compile(r"barracuda", re.I)),
+             ("Zoho Mail", re.compile(r"(^|\.)zoho\.", re.I)))   # rejects dynamic / residential IPs
 
 _blocked_providers = {}  # provider -> the reply that blocked us (process memory: no second probe to that provider)
 _mx_cache = {}           # domain -> (monotonic ts, [hosts]); definite DNS answers only
@@ -57,7 +65,10 @@ def _mx(domain):
 
 def _probe(email, mx_host):
     import email_verifier
-    return email_verifier.smtp_tickle(email, mx_host, timeout=PROBE_TIMEOUT)
+    code, msg = email_verifier.smtp_tickle(email, mx_host, timeout=PROBE_TIMEOUT)
+    if isinstance(msg, bytes):
+        msg = msg.decode("utf-8", errors="replace")
+    return code, re.sub(r"^b(['\"])(.*)$", r"", str(msg or "").strip(), flags=re.S)
 
 
 def _catch_all(domain, mx_host):
@@ -92,12 +103,80 @@ def _blocked(email, smtp, mx, probes):
     return _result(email, "unverifiable", smtp, mx, evidence=why, probes=probes)
 
 
-def check_address(email):
+def check_address(email, db=None, persist=True):
     """One address -> {email, label (verified|invalid|unverifiable), verificationStatus, isCatchAll, smtpStatus, ...}."""
-    return verify_candidates([email])[0]
+    return verify_candidates([email], db=db, persist=persist)[0]
 
 
-def verify_candidates(emails):
+def verifalia_enabled():
+    if os.environ.get("HR_FINDER_NO_VERIFALIA") == "1":
+        return False
+    from . import verifalia
+    return verifalia.configured()
+
+
+def verify_candidates(emails, db=None, persist=True):
+    """Our SMTP probe first (free); Verifalia only when the probe could not judge the address. Same return value
+    as smtp_candidates."""
+    best, attempts = smtp_candidates(emails)
+    if best.get("label") != "unverifiable" or best.get("isCatchAll") or not verifalia_enabled():
+        return best, attempts
+    return _second_opinion(best, attempts, emails, db, persist)
+
+
+def _second_opinion(best, attempts, emails, db, persist):
+    """
+    Ask Verifalia about the address our probe could not judge, then (for built candidates) the next ones it never
+    rejected, up to VERIFALIA_PER_LOOKUP paid checks. A Verifalia "Deliverable" wins; "Undeliverable" marks that
+    address invalid and moves on; anything else keeps our result with Verifalia's note as evidence.
+    """
+    from . import verifalia
+    if db is None:
+        try:
+            import mongo_client
+            db = mongo_client.get_db()
+        except Exception:  # noqa: BLE001
+            db = None
+    rejected = {a["email"] for a in attempts if a.get("label") == "invalid"}
+    start = emails.index(best["email"]) if best.get("email") in emails else 0
+    queue = [e for e in emails[start:] if e not in rejected]
+    paid, our_note = 0, best.get("evidence") or best.get("smtpStatus")
+    invalid_first = None
+    for e in queue:
+        res, why = verifalia.check(e, db=db, persist=persist)
+        if res is None:
+            if why and persist and not invalid_first:
+                best = dict(best, evidence=f"{best.get('evidence') or 'not confirmed'}; Verifalia not used: {why}")
+            break
+        paid += 0 if res.get("cached") else 1
+        res["evidence"] = f"{res['evidence']} (our SMTP check: {our_note})" if our_note else res["evidence"]
+        if res["label"] == "verified":
+            attempts.append(res)
+            return res, attempts
+        if res["label"] == "invalid":
+            attempts.append(res)
+            invalid_first = invalid_first or res
+            if paid >= VERIFALIA_PER_LOOKUP:
+                break
+            continue
+        # catch-all / unknown: Verifalia can't tell either; nothing to gain from more paid checks
+        if invalid_first is None:
+            best = dict(best, isCatchAll=res["isCatchAll"] or best.get("isCatchAll"),
+                        verificationStatus=res["verificationStatus"] if res["isCatchAll"] else best["verificationStatus"],
+                        evidence=f"{best.get('evidence') or 'not confirmed'}; {res['evidence'].split(' (our SMTP')[0]}",
+                        provider="verifalia")
+        break
+    if invalid_first is not None and invalid_first["email"] == best.get("email"):
+        # the address we would have offered does not exist: say so, never offer it as "unverifiable"
+        unchecked = [e for e in queue if e not in {a["email"] for a in attempts}]
+        if not unchecked:
+            return invalid_first, attempts
+        nxt = unchecked[0]
+        return dict(best, email=nxt, evidence=f"{invalid_first['evidence']}; next candidate {nxt} not confirmed"), attempts
+    return best, attempts
+
+
+def smtp_candidates(emails):
     """
     Probe addresses of ONE domain in order, stopping at the first the server accepts.
     -> (best_result, attempts). `best["probes"]` counts RCPT probes of real candidates only: the catch-all

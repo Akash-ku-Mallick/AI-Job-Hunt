@@ -229,6 +229,8 @@ def contact_score(doc, city="", label=None):
     if city and len(city) >= 3 and city in loc:
         score += 15
     score += {"verified": 25, "untested": 8, "likely": 6, "unverifiable": 4}.get(label, 0)
+    if doc.get("contactSource") == "manual":
+        score += 40  # an address the user typed in beats anything the finder guessed
     return score
 
 

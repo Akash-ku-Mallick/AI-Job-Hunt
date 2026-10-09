@@ -91,6 +91,39 @@ Apollo answers HTTP 403 `API_INACCESSIBLE` ("not included in your Free plan") fo
 plan the source therefore adds nothing; it starts working without code changes once the plan includes API
 access. `organizations/enrich` was not called.
 
+## Verifalia deliverability check (`hr_finder/verifalia.py`)
+
+Our SMTP probe runs from this machine's IP, and Microsoft 365, Mimecast, Proofpoint and others often refuse it,
+so many addresses end up `unverifiable` or `untested`. [Verifalia](https://verifalia.com/developers) checks from
+its own servers.
+
+- **When:** only after our probe could not judge an address (blocked network, no answer, DNS failure), never for a
+  known catch-all server (Verifalia would only say "catch-all" too). Up to 2 paid checks per lookup: a built
+  candidate Verifalia calls dead is marked `invalid` and the next one is tried. Also on demand: **Check
+  deliverability** on a Recruiter Finder result (`POST /api/hr-finder/verify`, `python -m hr_finder.cli check`),
+  and inside the MCP `verify_email_contact` tool when SMTP says "unknown".
+- **Mapping:** Deliverable -> `verified`; Undeliverable -> `invalid`; Risky catch-all -> `unverifiable`;
+  Risky disposable / honeypot / parked -> `invalid`; Unknown -> `unverifiable`. Role accounts and free providers
+  are noted in the evidence.
+- **Budget:** Standard quality (1 credit). The free plan has 25 credits a day; `VERIFALIA_DAILY_CAP` (default
+  25) caps our use per UTC day (`hr_finder_usage`, `verifalia:<day>`). HTTP 402 (no credits) pauses Verifalia
+  until the next UTC day. Read-only lookups (`persist=False`) never spend a credit.
+- **Cache:** every answer is kept 30 days per address in `email_checks` (shared by all users), so an address
+  is never paid for twice; "Check again" on a cached answer forces a new check.
+- **Credentials:** `VERIFALIA_USERNAME` / `VERIFALIA_PASSWORD` (a dedicated Verifalia user with only the
+  email-validations permission). Never logged. `python -m hr_finder.cli verifalia-status` shows today's use and
+  the account balance. Tests set `HR_FINDER_NO_VERIFALIA=1`.
+
+## Saved result and manual emails
+
+- **Saved on the job:** the latest result is kept in `jobs.recruiterFinder` (after a dashboard lookup, a finished
+  background task, a deliverability check of that address, or a manual add), so the job card shows it after a
+  reload without a new lookup or credit. "Find again" reuses stored contacts and earlier checks.
+- **Add email** on the job card (`POST /api/hr-finder/manual`, `python -m hr_finder.cli add --job-ref R
+  --user-id U --email E [--name N] [--title T] [--no-check]`): the address is stored in `hr_contacts` with
+  `contactSource: "manual"` (tag `MANUAL_ENTRY`), ranks first in later lookups for that company, is checked unless
+  `--no-check`, and becomes the job's saved result.
+
 ## Email labels
 
 | Label | Meaning | Auto-send |
@@ -192,6 +225,8 @@ python -m hr_finder.cli find --company "Acme" --title "React Developer" --text "
 python -m hr_finder.cli task --id <taskId>          # run a queued task (internal)
 python -m hr_finder.cli status --id <taskId>        # print the task as JSON
 python -m hr_finder.cli apollo-check                # Apollo key / plan / endpoint status (the key is never printed)
+python -m hr_finder.cli check --email <addr> [--contact-id <id>] [--force]   # deliverability of one address
+python -m hr_finder.cli verifalia-status            # Verifalia use today + balance
 ```
 
 `find`, `status` and `apollo-check` print exactly one single-line JSON object as the last line of stdout; all
@@ -208,6 +243,8 @@ logging goes to stderr. `find` returns at once and leaves pass 3 to the detached
 | `HR_FINDER_TAVILY_CALLS` | 2 | Tavily calls per background run |
 | `HR_FINDER_MODEL` | `llama-3.1-8b-instant` | first Groq model tried in pass 2 |
 | `HR_FINDER_BACKGROUND` | `process` | `process` or `thread` |
+| `VERIFALIA_USERNAME` / `VERIFALIA_PASSWORD` | empty | Verifalia user; empty = Verifalia skipped |
+| `VERIFALIA_DAILY_CAP` | 25 | Verifalia checks per UTC day (free plan allowance) |
 | `GROQ_API_KEY`, `TAVILY_API_KEY` | - | as in the rest of the project |
 
 ## Storage

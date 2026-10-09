@@ -48,6 +48,13 @@ def get_mx_records(domain):
     _MX_CACHE[domain_clean] = mx_hosts
     return mx_hosts
 
+def _text(msg):
+    """smtplib replies are bytes: decode them instead of showing b'...'."""
+    if isinstance(msg, bytes):
+        return msg.decode("utf-8", errors="replace").strip()
+    return str(msg or "").strip()
+
+
 def smtp_tickle(email, mx_host, timeout=2.0):
     """
     Performs silent SMTP handshake ("SMTP Tickling"):
@@ -71,7 +78,7 @@ def smtp_tickle(email, mx_host, timeout=2.0):
                 pass
                 
         if code >= 400:
-            return code, str(msg)
+            return code, _text(msg)
             
         server.helo(VERIFIER_DOMAIN)
         
@@ -93,7 +100,7 @@ def smtp_tickle(email, mx_host, timeout=2.0):
             except Exception:
                 pass
                 
-        resp_str = str(resp_msg) if isinstance(resp_msg, (str, bytes)) else ""
+        resp_str = _text(resp_msg) if isinstance(resp_msg, (str, bytes)) else ""
         return code_rcpt, resp_str
         
     except (socket.timeout, TimeoutError):

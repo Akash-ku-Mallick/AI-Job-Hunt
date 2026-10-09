@@ -154,6 +154,7 @@ def run_task(task_id, db=None):
         res["background"] = {"state": "done", "taskId": str(task_id), "what": task.get("what") or []}
         R.finalize(res)
         _finish(db, task_id, "done", result=res)
+        store.save_job_result(db, task.get("userId"), task.get("jobRef"), res)
     except Exception:  # noqa: BLE001
         try:
             _finish(db, task_id, "failed", error=traceback.format_exc()[-2000:])
@@ -211,6 +212,9 @@ def _save_check(db, doc, fields, evidence, rejected=(), guesses=()):
 
 
 def _evidence_line(best):
+    if best.get("provider") == "verifalia" and best.get("classification"):
+        line = f"Verifalia check {best['verifiedAt'][:10]}: {best['label']} ({best['classification']}, {best['status']})"
+        return f"{line}; {best['evidence']}" if best.get("evidence") else line
     line = f"SMTP check {best['verifiedAt'][:10]}: {best['label']} ({best['smtpStatus'][:80]})"
     return f"{line}; {best['evidence']}" if best.get("evidence") else line
 
@@ -228,6 +232,9 @@ UNVERIFIABLE_REASON = "the mail server accepts everything or would not answer; a
 
 
 def _label_reason(best):
+    if best.get("provider") == "verifalia" and best.get("classification") and best["label"] in ("verified", "invalid"):
+        return ("Verifalia confirmed the mailbox exists" if best["label"] == "verified"
+                else f"Verifalia says this address does not work ({best['status']})")
     if best["label"] == "unverifiable" and best.get("evidence"):
         return f"{best['evidence']}; address not confirmed"
     return {"verified": "the mail server accepted this address", "unverifiable": UNVERIFIABLE_REASON,
@@ -288,7 +295,7 @@ def _run_verify(db, task):
         emails += [e for e in C.candidate_emails(first, last, domain, patterns, MAX_CANDIDATES + 2)
                    if e != email and e not in rejected]
         emails = emails[:MAX_CANDIDATES]
-    best, attempts = verify.verify_candidates(emails)
+    best, attempts = verify.verify_candidates(emails, db=db)
     rejected_now = [a["email"] for a in attempts if a["label"] == "invalid"]
     line = _evidence_line(best)
     evidence = list(p.get("evidence") or []) + [line]
@@ -430,7 +437,7 @@ def _run_search(db, task, apollo_persist=True):
                 "isCatchAll": False, "smtpStatus": evidence[-1], "mxHost": "", "verifiedAt": now, "evidence": None}
         if label != "verified" and not is_free_mail(C.email_domain(email)):
             R.add_source(res, "smtp")  # one probe of that single address: may confirm or reject Apollo's guess
-            check, _ = verify.verify_candidates([email])
+            check, _ = verify.verify_candidates([email], db=db)
             if check["label"] in ("verified", "invalid"):
                 best = check
                 evidence.append(_evidence_line(check))
@@ -489,7 +496,7 @@ def _run_search(db, task, apollo_persist=True):
     emails = [e for e in C.candidate_emails(first, last, domain, patterns, MAX_CANDIDATES + len(rejected))
               if e not in rejected][:MAX_CANDIDATES]
     R.add_source(res, "smtp")
-    best, attempts = verify.verify_candidates(emails)
+    best, attempts = verify.verify_candidates(emails, db=db)
     if best["label"] == "invalid" and runner_up is not None and attempts:
         # the server is honest (it rejected every address of the first person): one more recruiter is worth trying
         cid = _contact_id(person, contacts)
@@ -502,7 +509,7 @@ def _run_search(db, task, apollo_persist=True):
         skip = rejected | set(person.get("rejectedEmails") or [])
         emails = [e for e in C.candidate_emails(first, last, domain, patterns, MAX_CANDIDATES + len(skip))
                   if e not in skip][:MAX_CANDIDATES]
-        best, attempts = verify.verify_candidates(emails)
+        best, attempts = verify.verify_candidates(emails, db=db)
     evidence.append(f"address built from {'the known pattern ' + patterns[0]['pattern'] if patterns else 'common patterns'}")
     evidence.append(_evidence_line(best))
     _apply_pattern_support(best, patterns, first, last, evidence)
