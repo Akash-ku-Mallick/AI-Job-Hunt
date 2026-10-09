@@ -1,6 +1,7 @@
 import { requireAuth } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
 import { getDb } from '@/app/lib/db';
+import { ObjectId } from 'mongodb';
 
 export async function GET(request: Request) {
   const authCheck = await requireAuth(request);
@@ -16,6 +17,9 @@ export async function GET(request: Request) {
     const intentFilter = searchParams.get('intent'); // e.g. "OFFER", "INTERVIEW_INVITE"
 
     const query: any = {};
+    if (authCheck.user?.userId) {
+      query.userId = new ObjectId(authCheck.user.userId);
+    }
     if (intentFilter) {
       query["classification.intent"] = intentFilter;
     } else {

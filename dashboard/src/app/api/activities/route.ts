@@ -24,9 +24,7 @@ export async function GET(request: Request) {
     // they are not silently hidden from the calendar/stats.
     const andClauses: Record<string, unknown>[] = [];
     if (authUser) {
-      andClauses.push({
-        $or: [{ userId: new ObjectId(authUser.userId) }, { userId: { $exists: false } }]
-      });
+      andClauses.push({ userId: new ObjectId(authUser.userId) });
     }
     if (date) {
       andClauses.push({ date_str: date });
@@ -67,7 +65,7 @@ export async function GET(request: Request) {
           created_at: { $gte: monthStart, $lt: monthEnd }
         };
         if (authUser) {
-          jobsQuery.$or = [{ userId: new ObjectId(authUser.userId) }, { userId: { $exists: false } }];
+          jobsQuery.userId = new ObjectId(authUser.userId);
         }
         try {
           jobsScrapedFallbackCount = await db.collection('jobs').countDocuments(jobsQuery);

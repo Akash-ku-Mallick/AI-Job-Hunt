@@ -1,6 +1,7 @@
 import { requireAuth } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
 import { getDb } from '@/app/lib/db';
+import { ObjectId } from 'mongodb';
 
 export async function GET(request: Request) {
   const authCheck = await requireAuth(request);
@@ -22,18 +23,23 @@ export async function GET(request: Request) {
     const term = q.trim();
     const regex = { $regex: term, $options: 'i' };
 
+    const query: any = {
+      $or: [
+        { title: regex },
+        { description: regex },
+        { 'metadata.company': regex },
+        { 'metadata.recipientEmail': regex },
+        { 'metadata.jobTitle': regex },
+        { 'metadata.subject': regex },
+        { tags: regex }
+      ]
+    };
+    if (authCheck.user?.userId) {
+      query.userId = new ObjectId(authCheck.user.userId);
+    }
+
     const activities = await db.collection('activity_logs')
-      .find({
-        $or: [
-          { title: regex },
-          { description: regex },
-          { 'metadata.company': regex },
-          { 'metadata.recipientEmail': regex },
-          { 'metadata.jobTitle': regex },
-          { 'metadata.subject': regex },
-          { tags: regex }
-        ]
-      })
+      .find(query)
       .sort({ timestamp: -1 })
       .limit(300)
       .toArray();

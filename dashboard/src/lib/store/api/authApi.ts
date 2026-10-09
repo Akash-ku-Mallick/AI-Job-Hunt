@@ -80,6 +80,9 @@ export const authApi = baseApi.injectEndpoints({
         // server round trip - the redirect to /login shouldn't be gated on
         // the (session-revocation) DB writes the logout route performs.
         dispatch(logout());
+        // Wipe the entire RTK Query cache so the next user never sees
+        // stale data from the previous session.
+        dispatch(baseApi.util.resetApiState());
         try {
           await queryFulfilled;
         } catch {
@@ -87,7 +90,6 @@ export const authApi = baseApi.injectEndpoints({
           // if this response is slow or fails; client state is already reset.
         }
       },
-      invalidatesTags: ['User'],
     }),
 
     getMe: builder.query<{ success: boolean; user: IUserSanitized }, void>({

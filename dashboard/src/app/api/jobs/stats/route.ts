@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server';
 import { getDb } from '@/app/lib/db';
 import { ObjectId } from 'mongodb';
 import { requireAuth } from '@/app/lib/auth';
-import fs from 'fs';
-import path from 'path';
 
 export async function GET(request: Request) {
   try {
@@ -13,38 +11,7 @@ export async function GET(request: Request) {
     const db = await getDb();
 
     if (!db) {
-      // Fallback from frontend_jobs.json
-      const jobsPath = path.join(process.cwd(), '..', 'frontend_jobs.json');
-      let fileJobs: any[] = [];
-      if (fs.existsSync(jobsPath)) {
-        try {
-          fileJobs = JSON.parse(fs.readFileSync(jobsPath, 'utf8'));
-        } catch (_) {}
-      }
-
-      const activeJobs = fileJobs.filter((j: any) => !j.isDeleted);
-      const archivedCount = fileJobs.filter((j: any) => j.isDeleted).length;
-      const totalJobs = activeJobs.length;
-      const autoAppliedJobs = activeJobs.filter(
-        (j: any) => j.autoApplied || (j.Status || '').toLowerCase().includes('auto-applied')
-      ).length;
-      const outreachSentJobs = activeJobs.filter(
-        (j: any) => (j.Status || '').toLowerCase().includes('outreach sent') || (j.sent_emails && j.sent_emails.length > 0)
-      ).length;
-      const filteredReadyJobs = Math.max(0, totalJobs - autoAppliedJobs - outreachSentJobs);
-
-      return NextResponse.json({
-        success: true,
-        stats: {
-          offersCount: 0,
-          totalJobs,
-          autoAppliedJobs,
-          outreachSentJobs,
-          filteredReadyJobs,
-          archivedCount,
-        },
-        source: 'file'
-      });
+      return NextResponse.json({ error: 'Database not connected' }, { status: 503 });
     }
 
     const userFilter: any = {};

@@ -1,8 +1,7 @@
 import { requireAuth } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
 import { getDb } from '@/app/lib/db';
-import path from 'path';
-import fs from 'fs';
+import { ObjectId } from 'mongodb';
 
 export async function POST(request: Request) {
   const authCheck = await requireAuth(request);
@@ -16,26 +15,16 @@ export async function POST(request: Request) {
     }
 
     const db = await getDb();
-    let jobDoc: any = null;
-
-    if (db) {
-      try {
-        jobDoc = await db.collection('jobs').findOne({ ReferenceURL: referenceUrl });
-      } catch (e) {}
+    if (!db) {
+      return NextResponse.json({ error: 'Database not connected' }, { status: 503 });
     }
 
-    const rootDir = path.join(process.cwd(), '..');
-    const jsonPath = path.join(rootDir, 'frontend_jobs.json');
-    let localJobs: any[] = [];
-    if (fs.existsSync(jsonPath)) {
-      try {
-        localJobs = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'));
-      } catch (e) {}
+    const jobQuery: any = { ReferenceURL: referenceUrl };
+    if (authCheck.user?.userId) {
+      jobQuery.userId = new ObjectId(authCheck.user.userId);
     }
 
-    if (!jobDoc) {
-      jobDoc = localJobs.find((j: any) => j.ReferenceURL === referenceUrl || j.url === referenceUrl);
-    }
+    let jobDoc: any = await db.collection('jobs').findOne(jobQuery);
 
     if (!jobDoc) {
       return NextResponse.json({ error: 'Job record not found.' }, { status: 404 });
@@ -55,21 +44,10 @@ export async function POST(request: Request) {
     jobDoc.Status = 'Outreach Sent';
     jobDoc.updated_at = new Date().toISOString();
 
-    // Save to Mongo
-    if (db) {
-      try {
-        await db.collection('jobs').replaceOne({ ReferenceURL: referenceUrl }, jobDoc, { upsert: true });
-      } catch (e) {}
-    }
-
-    // Save to file
-    const localIdx = localJobs.findIndex((j: any) => j.ReferenceURL === referenceUrl || j.url === referenceUrl);
-    if (localIdx !== -1) {
-      localJobs[localIdx] = jobDoc;
-    } else {
-      localJobs.unshift(jobDoc);
-    }
-    fs.writeFileSync(jsonPath, JSON.stringify(localJobs, null, 2), 'utf-8');
+    // Save to Mongo — scope to the same user's job
+    try {
+      await db.collection('jobs').replaceOne(jobQuery, jobDoc, { upsert: false });
+    } catch (e) {}
 
     return NextResponse.json({
       success: true,

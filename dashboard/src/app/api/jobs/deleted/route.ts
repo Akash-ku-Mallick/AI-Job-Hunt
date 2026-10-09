@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server';
 import { getDb } from '@/app/lib/db';
 import { ObjectId } from 'mongodb';
 import { requireAuth } from '@/app/lib/auth';
-import fs from 'fs';
-import path from 'path';
 
 export async function GET(request: Request) {
   try {
@@ -22,45 +20,7 @@ export async function GET(request: Request) {
     const sortOrder = (searchParams.get('sortOrder') || 'desc').toLowerCase();
 
     if (!db) {
-      // Fallback from frontend_jobs.json
-      const jobsPath = path.join(process.cwd(), '..', 'frontend_jobs.json');
-      let fileJobs: any[] = [];
-      if (fs.existsSync(jobsPath)) {
-        try {
-          fileJobs = JSON.parse(fs.readFileSync(jobsPath, 'utf8'));
-        } catch (e) {}
-      }
-
-      let deletedJobs = fileJobs.filter((job: any) => {
-        if (!job.isDeleted) return false;
-        if (deletionReason !== 'all' && (job.deletionReason || '').toLowerCase() !== deletionReason) {
-          return false;
-        }
-        if (subReason !== 'all' && (job.subReason || '').toLowerCase() !== subReason) {
-          return false;
-        }
-        if (search) {
-          const s = search.toLowerCase();
-          const title = (job.Title || job.title || '').toLowerCase();
-          const company = (job.Company || job.company || '').toLowerCase();
-          const loc = (job.Location || job.location || '').toLowerCase();
-          if (!title.includes(s) && !company.includes(s) && !loc.includes(s)) return false;
-        }
-        return true;
-      });
-
-      const total = deletedJobs.length;
-      const totalPages = Math.ceil(total / pageSize) || 1;
-      const paginated = deletedJobs.slice((page - 1) * pageSize, page * pageSize);
-
-      return NextResponse.json({
-        jobs: paginated,
-        total,
-        page,
-        pageSize,
-        totalPages,
-        source: 'file'
-      });
+      return NextResponse.json({ error: 'Database not connected' }, { status: 503 });
     }
 
     const query: any = {
