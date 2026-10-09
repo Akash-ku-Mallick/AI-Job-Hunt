@@ -153,6 +153,18 @@ DEFAULT_SEARCH_CONFIG = {
         },
         "indeed": {
             "isEnabled": False,
+            "searches": [
+                {
+                    "role": "",
+                    "location": "",
+                    "workMode": "Remote",
+                    "salaryMin": "",
+                    "salaryCurrency": "INR",
+                    "salaryPeriod": "Monthly",
+                    "customInstructions": "",
+                    "llmModel": "openai/gpt-oss-120b"
+                }
+            ],
             "role": "",
             "location": "",
             "fromage": "1",

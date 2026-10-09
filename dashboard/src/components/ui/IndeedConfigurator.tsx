@@ -1,9 +1,10 @@
 "use client";
 
+import ConfigCardHeader from "./ConfigCardHeader";
 import { useState, useEffect } from "react";
-import { Settings2, Save, X } from "lucide-react";
+import { Settings2, Save, X, Plus, Trash2, MapPin, DollarSign, Layers } from "lucide-react";
 import toast from "react-hot-toast";
-import { useGetIndeedConfigQuery, useUpdateIndeedConfigMutation } from "@/lib/store/api/configsApi";
+import { useGetIndeedConfigQuery, useUpdateIndeedConfigMutation, IndeedSearchTarget } from "@/lib/store/api/configsApi";
 import DarkSelect, { LLM_MODEL_OPTIONS } from "./DarkSelect";
 
 const WORK_MODE_OPTIONS = [
@@ -17,8 +18,38 @@ const CURRENCY_OPTIONS = [
   { value: "INR", label: "INR (₹)" },
 ];
 
+const PERIOD_OPTIONS = [
+  { value: "Monthly", label: "Monthly" },
+  { value: "Yearly", label: "Yearly" },
+];
+
+const INPUT_CLS =
+  "w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none";
+const LABEL_CLS = "block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1";
+
+// Indeed searches one location at a time: "Mohali, Gurugram; Noida" is three targets.
+const splitLocations = (value: string): string[] => {
+  const seen = new Set<string>();
+  return (value || "")
+    .split(/\s*(?:,|;|\s\/\s)\s*/)
+    .map((p) => p.trim())
+    .filter((p) => p && !seen.has(p.toLowerCase()) && seen.add(p.toLowerCase()));
+};
+
+const createTarget = (role = "", location = "", from?: Partial<IndeedSearchTarget>): IndeedSearchTarget => ({
+  role,
+  location,
+  workMode: from?.workMode || "Remote",
+  salaryMin: from?.salaryMin || "",
+  salaryCurrency: from?.salaryCurrency || "INR",
+  salaryPeriod: from?.salaryPeriod || "Monthly",
+  customInstructions: from?.customInstructions || "",
+  ...(from?.llmModel ? { llmModel: from.llmModel } : {}),
+});
+
 interface IndeedConfig {
   isEnabled?: boolean;
+  searches?: IndeedSearchTarget[];
   role: string;
   location: string;
   fromage?: string;
@@ -34,6 +65,24 @@ interface IndeedConfig {
   resumeLink?: string;
   [key: string]: any;
 }
+
+// Saved targets, or (older configs without `searches`) one target per location in the flat role/location.
+const targetsFromConfig = (cfg: IndeedConfig): IndeedSearchTarget[] => {
+  if (Array.isArray(cfg.searches) && cfg.searches.some((t) => t && (t.role || t.location))) {
+    return cfg.searches.map((t) =>
+      createTarget(t.role || cfg.role || "", t.location || "", {
+        ...t,
+        workMode: t.workMode || cfg.workMode,
+        salaryMin: t.salaryMin ?? cfg.salaryMin,
+        salaryCurrency: t.salaryCurrency || cfg.salaryCurrency,
+        salaryPeriod: t.salaryPeriod || cfg.salaryPeriod,
+        customInstructions: t.customInstructions ?? cfg.customInstructions,
+      })
+    );
+  }
+  const locations = splitLocations(cfg.location || "");
+  return (locations.length ? locations : [""]).map((loc) => createTarget(cfg.role || "", loc, cfg));
+};
 
 export default function IndeedConfigurator() {
   const { data: fetchedConfig, isLoading } = useGetIndeedConfigQuery();
@@ -53,20 +102,35 @@ export default function IndeedConfigurator() {
     resumeLink: ""
   });
 
+  const [targets, setTargets] = useState<IndeedSearchTarget[]>([createTarget()]);
   const [isEditing, setIsEditing] = useState(false);
   const [editConfig, setEditConfig] = useState<IndeedConfig>(config);
+  const [editTargets, setEditTargets] = useState<IndeedSearchTarget[]>(targets);
 
   useEffect(() => {
     if (fetchedConfig) {
+      const t = targetsFromConfig(fetchedConfig as any);
       setConfig(fetchedConfig as any);
       setEditConfig(fetchedConfig as any);
+      setTargets(t);
+      setEditTargets(t);
     }
   }, [fetchedConfig]);
 
   const handleSave = async () => {
+    const searches = editTargets
+      .map((t) => ({ ...t, role: t.role.trim(), location: t.location.trim() }))
+      .filter((t) => t.role || t.location);
+    if (searches.length === 0) {
+      toast.error("At least one search target (role + location) is required.");
+      return;
+    }
+    const payload = { ...editConfig, searches, role: searches[0].role, location: searches[0].location };
     try {
-      await updateIndeedConfig(editConfig as any).unwrap();
-      setConfig(editConfig);
+      await updateIndeedConfig(payload as any).unwrap();
+      setConfig(payload);
+      setTargets(searches);
+      setEditTargets(searches);
       setIsEditing(false);
       toast.success("Indeed config saved!");
     } catch (error: any) {
@@ -76,6 +140,7 @@ export default function IndeedConfigurator() {
 
   const handleCancel = () => {
     setEditConfig(config);
+    setEditTargets(targets);
     setIsEditing(false);
   };
 
@@ -83,22 +148,30 @@ export default function IndeedConfigurator() {
     setEditConfig(prev => ({ ...prev, [field]: value }));
   };
 
+  const addTarget = () =>
+    setEditTargets((prev) => [...prev, createTarget(prev[0]?.role || "", "", prev[prev.length - 1])]);
+
+  const removeTarget = (index: number) => {
+    if (editTargets.length <= 1) {
+      toast.error("You must have at least one search target.");
+      return;
+    }
+    setEditTargets((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const updateTarget = (index: number, field: keyof IndeedSearchTarget, value: string) =>
+    setEditTargets((prev) => prev.map((t, i) => (i === index ? { ...t, [field]: value } : t)));
+
   if (isLoading) return <div className="p-6 bg-slate-900/80 rounded-3xl border border-slate-800 text-slate-400 text-xs font-mono">Loading Indeed Config...</div>;
 
   return (
     <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-6">
-      <div className="flex justify-between items-center border-b border-slate-800 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center">
-            <Settings2 size={20} />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold text-white tracking-tight">Indeed Search Config</h2>
-            <p className="text-xs text-slate-400">Set target role filters and criteria for Indeed scraper runs.</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3">
+      <ConfigCardHeader
+        icon={<Settings2 size={20} />}
+        iconClassName="bg-blue-500/10 border-blue-500/20 text-blue-400"
+        title="Indeed Search Config"
+        description="Set target role filters and criteria for Indeed scraper runs."
+      >
           {/* isEnabled toggle */}
           <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-full border border-slate-800" title="Enable or disable Indeed scraper across the application">
             <span className="text-xs font-semibold text-slate-300">
@@ -147,129 +220,144 @@ export default function IndeedConfigurator() {
               </button>
             </div>
           )}
-        </div>
-      </div>
+      </ConfigCardHeader>
 
       {!isEditing ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="border border-slate-800/80 p-4 rounded-2xl bg-slate-950/60">
-            <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">Target Role</p>
-            <h3 className="font-bold text-white text-base">{config.role}</h3>
-          </div>
-
-          <div className="border border-slate-800/80 p-4 rounded-2xl bg-slate-950/60">
-            <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">Location</p>
-            <h3 className="font-semibold text-slate-200 text-sm">{config.location}</h3>
-          </div>
-
-          <div className="border border-slate-800/80 p-4 rounded-2xl bg-slate-950/60">
-            <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">Work Mode</p>
-            <h3 className="font-semibold text-blue-300 text-sm">{config.workMode}</h3>
-          </div>
-
-          <div className="border border-slate-800/80 p-4 rounded-2xl bg-slate-950/60">
-            <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">Min Salary</p>
-            <h3 className="font-semibold text-emerald-400 text-sm">{config.salaryCurrency === "INR" ? "₹" : "$"}{parseInt(config.salaryMin || "0").toLocaleString()} / {config.salaryPeriod}</h3>
-          </div>
-
-          <div className="col-span-1 md:col-span-2 pt-2 space-y-3">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="border border-slate-800/80 p-4 rounded-2xl bg-slate-950/60">
-                <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">AI LLM Model</p>
-                <h3 className="font-bold text-cyan-300 text-sm">{config.llmModel || "openai/gpt-oss-120b"}</h3>
-              </div>
-              <div className="border border-slate-800/80 p-4 rounded-2xl bg-slate-950/60">
-                <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">Min Score Threshold</p>
-                <h3 className="font-bold text-emerald-400 text-sm">{config.minScore || 80} / 100</h3>
-              </div>
+        <div className="space-y-4">
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <Layers size={16} className="text-blue-400" />
+              <h3 className="text-xs font-bold text-slate-200 uppercase tracking-wider">Search Targets ({targets.length})</h3>
+              <span className="text-[11px] text-slate-500">Indeed searches one location at a time.</span>
             </div>
+            {targets.map((t, idx) => (
+              <div key={idx} className="border border-slate-800/80 rounded-2xl bg-slate-950/60 p-4 flex flex-wrap items-center gap-x-5 gap-y-2">
+                <span className="w-6 h-6 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30 text-xs font-bold flex items-center justify-center">{idx + 1}</span>
+                <h4 className="font-bold text-white text-sm">{t.role || <span className="text-slate-500 italic font-normal">Role not set</span>}</h4>
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                  <MapPin size={14} className="text-slate-400" />
+                  {t.location || <span className="text-slate-500 italic font-normal">Not set</span>}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold border bg-blue-500/10 text-blue-300 border-blue-500/20">{t.workMode || "Remote"}</span>
+                <span className="flex items-center gap-1 text-xs font-semibold text-emerald-400">
+                  <DollarSign size={14} />
+                  {t.salaryCurrency === "INR" ? "₹" : "$"}{parseInt(t.salaryMin || "0").toLocaleString()} / {t.salaryPeriod}
+                </span>
+                {t.customInstructions ? (
+                  <p className="w-full text-[11px] text-slate-400 italic truncate" title={t.customInstructions}>{t.customInstructions}</p>
+                ) : null}
+              </div>
+            ))}
+          </div>
 
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4">
             <div className="border border-slate-800/80 p-4 rounded-2xl bg-slate-950/60">
-              <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">Filtering & Match Instructions</p>
-              <p className="text-xs text-slate-300 leading-relaxed italic">{config.customInstructions || "None provided"}</p>
+              <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">AI LLM Model</p>
+              <h3 className="font-bold text-cyan-300 text-sm">{config.llmModel || "openai/gpt-oss-120b"}</h3>
             </div>
+            <div className="border border-slate-800/80 p-4 rounded-2xl bg-slate-950/60">
+              <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">Min Score Threshold</p>
+              <h3 className="font-bold text-emerald-400 text-sm">{config.minScore || 80} / 100</h3>
+            </div>
+          </div>
+
+          <div className="border border-slate-800/80 p-4 rounded-2xl bg-slate-950/60">
+            <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">Filtering & Match Instructions</p>
+            <p className="text-xs text-slate-300 leading-relaxed italic">{config.customInstructions || "None provided"}</p>
           </div>
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Target Role</label>
-              <input
-                type="text"
-                value={editConfig.role}
-                onChange={(e) => updateConfig("role", e.target.value)}
-                className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              />
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-2 justify-between items-center">
+              <div className="flex items-center gap-2">
+                <Layers size={16} className="text-blue-400" />
+                <h3 className="text-xs font-bold text-slate-200 uppercase tracking-wider">Search Targets ({editTargets.length})</h3>
+              </div>
+              <button
+                type="button"
+                onClick={addTarget}
+                className="px-3 py-1.5 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 rounded-full font-semibold text-xs flex items-center gap-1.5 transition-all active:scale-95"
+              >
+                <Plus size={14} /> Add Location Target
+              </button>
             </div>
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Location</label>
-              <input
-                type="text"
-                value={editConfig.location}
-                onChange={(e) => updateConfig("location", e.target.value)}
-                className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              />
-            </div>
-          </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Work Mode</label>
-              <DarkSelect
-                options={WORK_MODE_OPTIONS}
-                value={editConfig.workMode || "Remote"}
-                onChange={(val) => updateConfig("workMode", val)}
-                accentColor="blue"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Max Age (Days)</label>
-              <input
-                type="number"
-                value={editConfig.fromage}
-                onChange={(e) => updateConfig("fromage", e.target.value)}
-                className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Radius (Miles)</label>
-              <input
-                type="number"
-                value={editConfig.radius}
-                onChange={(e) => updateConfig("radius", e.target.value)}
-                className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              />
-            </div>
-          </div>
+            {editTargets.map((t, idx) => (
+              <div key={idx} className="border border-slate-800 rounded-3xl bg-slate-950/90 p-5 space-y-4 shadow-inner">
+                <div className="flex flex-wrap gap-2 items-center justify-between border-b border-slate-800 pb-3">
+                  <div className="flex items-center gap-2">
+                    <span className="w-6 h-6 rounded-full bg-blue-600/30 text-blue-300 border border-blue-500/40 text-xs font-bold flex items-center justify-center">{idx + 1}</span>
+                    <h4 className="font-bold text-white text-sm">Search Target #{idx + 1} {t.location ? `(${t.location})` : ""}</h4>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeTarget(idx)}
+                    className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-full transition-colors"
+                    title="Remove this target"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Min Salary</label>
-              <div className="flex gap-2">
-                <div className="w-1/3">
-                  <DarkSelect
-                    options={CURRENCY_OPTIONS}
-                    value={editConfig.salaryCurrency || "USD"}
-                    onChange={(val) => updateConfig("salaryCurrency", val)}
-                    accentColor="blue"
-                    compact
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4">
+                  <div>
+                    <label className={LABEL_CLS}>Target Role</label>
+                    <input type="text" value={t.role} onChange={(e) => updateTarget(idx, "role", e.target.value)} className={INPUT_CLS} />
+                  </div>
+                  <div>
+                    <label className={LABEL_CLS}>Location (one city)</label>
+                    <input type="text" value={t.location} onChange={(e) => updateTarget(idx, "location", e.target.value)} className={INPUT_CLS} placeholder="e.g. Gurugram" />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4">
+                  <div>
+                    <label className={LABEL_CLS}>Work Mode</label>
+                    <DarkSelect options={WORK_MODE_OPTIONS} value={t.workMode || "Remote"} onChange={(val) => updateTarget(idx, "workMode", val)} accentColor="blue" />
+                  </div>
+                  <div>
+                    <label className={LABEL_CLS}>Min Salary</label>
+                    <div className="flex gap-2">
+                      <div className="w-1/4">
+                        <DarkSelect options={CURRENCY_OPTIONS} value={t.salaryCurrency || "INR"} onChange={(val) => updateTarget(idx, "salaryCurrency", val)} accentColor="blue" compact />
+                      </div>
+                      <input type="number" value={t.salaryMin || ""} onChange={(e) => updateTarget(idx, "salaryMin", e.target.value)} className="w-1/2 px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+                      <div className="w-1/4">
+                        <DarkSelect options={PERIOD_OPTIONS} value={t.salaryPeriod || "Monthly"} onChange={(val) => updateTarget(idx, "salaryPeriod", val)} accentColor="blue" compact />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className={LABEL_CLS}>Target Evaluation Instructions (optional)</label>
+                  <textarea
+                    value={t.customInstructions || ""}
+                    onChange={(e) => updateTarget(idx, "customInstructions", e.target.value)}
+                    className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none min-h-[60px]"
+                    placeholder="Overrides the common instructions below for this target."
                   />
                 </div>
-                <input
-                  type="number"
-                  value={editConfig.salaryMin}
-                  onChange={(e) => updateConfig("salaryMin", e.target.value)}
-                  className="w-2/3 px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                />
               </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4">
+            <div>
+              <label className={LABEL_CLS}>Max Age (Days)</label>
+              <input type="number" value={editConfig.fromage} onChange={(e) => updateConfig("fromage", e.target.value)} className={INPUT_CLS} />
+            </div>
+            <div>
+              <label className={LABEL_CLS}>Radius (Miles)</label>
+              <input type="number" value={editConfig.radius} onChange={(e) => updateConfig("radius", e.target.value)} className={INPUT_CLS} />
             </div>
           </div>
 
           <div className="pt-3 border-t border-slate-800 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4">
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">AI Model</label>
+                <label className={LABEL_CLS}>AI Model</label>
                 <DarkSelect
                   options={LLM_MODEL_OPTIONS}
                   value={editConfig.llmModel || "openai/gpt-oss-120b"}
@@ -279,19 +367,19 @@ export default function IndeedConfigurator() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Min Score Threshold (0-100)</label>
+                <label className={LABEL_CLS}>Min Score Threshold (0-100)</label>
                 <input
                   type="number"
                   min="0" max="100"
                   value={editConfig.minScore || 80}
                   onChange={(e) => updateConfig("minScore", parseInt(e.target.value) || 0)}
-                  className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  className={INPUT_CLS}
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Custom Evaluation Instructions</label>
+              <label className={LABEL_CLS}>Common Evaluation Instructions</label>
               <textarea
                 value={editConfig.customInstructions || ""}
                 onChange={(e) => updateConfig("customInstructions", e.target.value)}
