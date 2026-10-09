@@ -57,3 +57,6 @@ logs/
 
 # Pipeline pause flag (created while a scraper waits on a CAPTCHA)
 .pipeline_pause
+
+graphify-out
+.claude
