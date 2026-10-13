@@ -94,9 +94,9 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
         <p className="text-xs text-amber-300">{st.awaiting_approval} emails are waiting for your review in the <Link className="underline" href="/hr-pipeline/outreach/inbox?view=approvals">Inbox</Link>.</p>
       )}
 
-      <div className="flex gap-1 border-b border-slate-800">
+      <div className="flex gap-1 border-b border-slate-800 overflow-x-auto">
         {(["sequence", "settings", "contacts"] as Tab[]).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`px-3 py-2 text-xs font-bold capitalize border-b-2 -mb-px cursor-pointer ${tab === t ? "border-emerald-400 text-emerald-300" : "border-transparent text-slate-400 hover:text-slate-200"}`}>{t}</button>
+          <button key={t} onClick={() => setTab(t)} className={`px-3 py-3 sm:py-2 text-xs font-bold capitalize border-b-2 -mb-px cursor-pointer ${tab === t ? "border-emerald-400 text-emerald-300" : "border-transparent text-slate-400 hover:text-slate-200"}`}>{t}</button>
         ))}
       </div>
 
@@ -124,7 +124,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
       {tab === "settings" && (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
           <Card title="Sending">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Field label="Emails per day (this campaign)"><input type="number" min={1} max={200} className={inputCls} value={form.settings.dailyCap} onChange={(e) => setS({ dailyCap: Number(e.target.value) })} /></Field>
               <Field label="Time zone">
                 <select className={inputCls} value={form.settings.timezone} onChange={(e) => setS({ timezone: e.target.value })}>
@@ -139,7 +139,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
                 const on = form.settings.window.days.includes(i + 1);
                 return (
                   <button key={d} onClick={() => setS({ window: { ...form.settings.window, days: on ? form.settings.window.days.filter((x) => x !== i + 1) : [...form.settings.window.days, i + 1].sort() } })}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer ${on ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40" : "bg-slate-950 text-slate-500 border-slate-800"}`}>{d}</button>
+                    className={`px-2.5 py-2 sm:py-1 rounded-lg text-xs font-bold border cursor-pointer ${on ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40" : "bg-slate-950 text-slate-500 border-slate-800"}`}>{d}</button>
                 );
               })}
             </div>
@@ -197,7 +197,7 @@ function Contacts({ campaignId, totalSteps }: { campaignId: string; totalSteps: 
       <div className="flex flex-wrap gap-1.5 mb-3">
         {STATE_FILTERS.map(([v, l]) => (
           <button key={v} onClick={() => { setState(v); setPage(1); }}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${state === v ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40" : "bg-slate-950 text-slate-400 border-slate-800"}`}>{l}</button>
+            className={`px-2.5 py-2 sm:py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${state === v ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40" : "bg-slate-950 text-slate-400 border-slate-800"}`}>{l}</button>
         ))}
       </div>
       {rows.length === 0 ? <Empty>No contacts here.</Empty> : (
@@ -217,8 +217,8 @@ function Contacts({ campaignId, totalSteps }: { campaignId: string; totalSteps: 
                   <td className="text-slate-400" title={formatDateTime(e.nextRunAt)}>{e.active && e.nextRunAt ? formatRelative(e.nextRunAt) : e.state === "paused_ooo" ? `back ${formatRelative(e.resumeAt)}` : "—"}</td>
                   <td className="text-[11px] text-slate-500 max-w-[220px] truncate" title={e.lastError || e.stoppedReason || ""}>{e.lastError || e.stoppedReason || ""}</td>
                   <td className="text-right whitespace-nowrap">
-                    {e.state === "scheduled" && <button onClick={() => run(e._id, "send_now")} className="p-1 text-slate-500 hover:text-emerald-300 cursor-pointer" title="Send this step now (still within caps)"><Send size={13} /></button>}
-                    {["scheduled", "awaiting_approval", "paused_ooo"].includes(e.state) && <button onClick={() => run(e._id, "stop")} className="p-1 text-slate-500 hover:text-rose-300 cursor-pointer" title="Stop the sequence for this person"><Square size={13} /></button>}
+                    {e.state === "scheduled" && <button onClick={() => run(e._id, "send_now")} className="p-2 sm:p-1 text-slate-500 hover:text-emerald-300 cursor-pointer" title="Send this step now (still within caps)"><Send size={13} /></button>}
+                    {["scheduled", "awaiting_approval", "paused_ooo"].includes(e.state) && <button onClick={() => run(e._id, "stop")} className="p-2 sm:p-1 text-slate-500 hover:text-rose-300 cursor-pointer" title="Stop the sequence for this person"><Square size={13} /></button>}
                   </td>
                 </tr>
               ))}
@@ -242,14 +242,14 @@ function MailboxCard() {
   const val = v || m.limits;
   return (
     <Card title={`Mailbox · ${m.email}`} actions={<span className="text-[11px] text-slate-500">{m.sentToday}/{m.limits.dailyCap} today</span>}>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Field label="Max per day" hint="All campaigns together"><input type="number" className={inputCls} value={val.dailyCap} onChange={(e) => setV({ ...val, dailyCap: Number(e.target.value) })} /></Field>
         <Field label="Min gap (s)"><input type="number" className={inputCls} value={val.minGapSec} onChange={(e) => setV({ ...val, minGapSec: Number(e.target.value) })} /></Field>
         <Field label="Max gap (s)"><input type="number" className={inputCls} value={val.maxGapSec} onChange={(e) => setV({ ...val, maxGapSec: Number(e.target.value) })} /></Field>
       </div>
       <p className="text-[11px] text-slate-500 mt-2">Keep a new Gmail account at 20-40 cold emails a day. Replies are read by IMAP{m.sync?.lastSyncAt ? `, last checked ${formatRelative(m.sync.lastSyncAt)}` : ""}.
         {m.sync?.lastError && <span className="text-rose-300"> Reply sync error: {m.sync.lastError}</span>}</p>
-      <div className="flex gap-2 mt-3">
+      <div className="flex flex-wrap gap-2 mt-3">
         <Btn tone="primary" disabled={!v || isLoading} onClick={async () => { try { await save(val).unwrap(); setV(null); toast.success("Mailbox limits saved"); } catch (err) { toast.error(getErrorMessage(err, "Could not save")); } }}><Save size={12} /> Save limits</Btn>
         <Btn onClick={async () => { await save({ status: m.status === "paused" ? "active" : "paused" }); }}>{m.status === "paused" ? <><Play size={12} /> Resume sending</> : <><Pause size={12} /> Pause all sending</>}</Btn>
       </div>
@@ -275,7 +275,7 @@ function SuppressionsCard() {
           <li key={s._id} className="flex items-center gap-2 py-1.5 text-xs">
             <span className="text-slate-200 truncate">{s.email || `@${s.domain}`}</span>
             <span className="text-[10px] text-slate-500">{s.reason}</span>
-            <button className="ml-auto text-slate-600 hover:text-rose-300 cursor-pointer" onClick={() => remove(s._id)} aria-label="Remove"><Trash2 size={12} /></button>
+            <button className="ml-auto p-2 sm:p-1 text-slate-600 hover:text-rose-300 cursor-pointer" onClick={() => remove(s._id)} aria-label="Remove"><Trash2 size={12} /></button>
           </li>
         ))}
       </ul>

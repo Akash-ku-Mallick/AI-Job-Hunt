@@ -97,7 +97,7 @@ function ResultPanel({ r, jobRef, job }: { r: FinderResult; jobRef: string; job:
               {label.text}
             </span>
           )}
-          <button type="button" onClick={copy} title="Copy email" className="p-1 rounded-md bg-slate-900 border border-slate-800 text-slate-400 hover:text-slate-200 cursor-pointer">
+          <button type="button" onClick={copy} title="Copy email" aria-label="Copy email" className="p-2 sm:p-1 rounded-md bg-slate-900 border border-slate-800 text-slate-400 hover:text-slate-200 cursor-pointer">
             {copied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
           </button>
           {(shownLabel !== "verified" || check) && !noVerifalia && (
@@ -106,7 +106,7 @@ function ResultPanel({ r, jobRef, job }: { r: FinderResult; jobRef: string; job:
               onClick={() => runCheck(Boolean(check?.cached))}
               disabled={checking}
               title={check?.cached ? "Answer was cached: check again (uses 1 Verifalia credit)" : "Check if this mailbox really exists (Verifalia, 1 credit; free plan has 25 a day)"}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-[10px] font-semibold text-slate-300 hover:text-white disabled:opacity-60 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-2 sm:px-1.5 sm:py-0.5 rounded-md bg-slate-900 border border-slate-800 text-[11px] sm:text-[10px] font-semibold text-slate-300 hover:text-white disabled:opacity-60 cursor-pointer"
             >
               {checking ? <Loader2 size={11} className="animate-spin" /> : <MailCheck size={11} />}
               {check ? "Check again" : "Check deliverability"}
@@ -137,7 +137,7 @@ function ResultPanel({ r, jobRef, job }: { r: FinderResult; jobRef: string; job:
       {c.email && shownLabel !== "invalid" && (
         <div className="flex flex-wrap items-center gap-2 pt-0.5">
           <button type="button" onClick={() => setComposing(true)}
-            className="inline-flex items-center justify-center gap-1.5 w-full px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 w-full px-2.5 py-2.5 sm:py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold cursor-pointer"
             title="Write and send an email to this recruiter from your own mailbox">
             <Send size={11} /> {sentTo ? "Email again" : "Write email"}
           </button>
@@ -212,7 +212,7 @@ function AddEmailForm({ jobRef, onAdded, onCancel }: { jobRef: string; onAdded: 
     <form onSubmit={submit} className="mt-2 p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1.5">
       <div className="flex items-center">
         <p className="text-xs font-semibold text-slate-200">Add a recruiter email</p>
-        <button type="button" onClick={onCancel} aria-label="Cancel" className="ml-auto text-slate-500 hover:text-slate-200 cursor-pointer">
+        <button type="button" onClick={onCancel} aria-label="Cancel" className="ml-auto p-2 -m-2 sm:p-0 sm:m-0 text-slate-500 hover:text-slate-200 cursor-pointer">
           <X size={13} />
         </button>
       </div>
@@ -230,7 +230,7 @@ function AddEmailForm({ jobRef, onAdded, onCancel }: { jobRef: string; onAdded: 
         <p className="text-[11px] text-rose-300">{(error as { data?: { error?: string } })?.data?.error || "Could not add the email."}</p>
       )}
       <button type="submit" disabled={!valid || isLoading}
-        className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer">
+        className="px-3 py-2.5 sm:py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer">
         {isLoading ? <Loader2 size={12} className="animate-spin" /> : <MailPlus size={12} />} Save email
       </button>
     </form>
@@ -326,7 +326,7 @@ export default function RecruiterFinder({ jobRef, saved = null, job }: {
   }
 
   const btn =
-    "px-2 py-1.5 min-w-0 rounded-xl bg-slate-950 hover:bg-slate-900 text-slate-300 border border-slate-800 font-semibold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all active:scale-95 cursor-pointer disabled:opacity-60";
+    "px-2 py-2.5 sm:py-1.5 min-w-0 rounded-xl bg-slate-950 hover:bg-slate-900 text-slate-300 border border-slate-800 font-semibold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all active:scale-95 cursor-pointer disabled:opacity-60";
   return (
     <div className="w-full min-w-0" onClick={(e) => e.stopPropagation()}>
       <div className="grid grid-cols-2 gap-1.5">

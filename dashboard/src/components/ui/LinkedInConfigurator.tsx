@@ -224,7 +224,7 @@ export default function LinkedInConfigurator() {
               onClick={() => setIsEditing(true)}
               title="Edit rules and locations"
               aria-label="Edit rules and locations"
-              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-full font-semibold text-xs transition-all active:scale-95"
+              className="px-4 py-2 min-h-9 sm:min-h-0 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-full font-semibold text-xs transition-all active:scale-95"
             >
               Edit Rules
             </button>

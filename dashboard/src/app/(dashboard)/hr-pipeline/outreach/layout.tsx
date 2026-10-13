@@ -56,7 +56,7 @@ export default function OutreachLayout({ children }: { children: React.ReactNode
             )}
             <button onClick={onRun} disabled={running}
               title="Read replies and send what is due now (the worker does this every 30 seconds)"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50 cursor-pointer">
+              className="inline-flex items-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50 cursor-pointer">
               {running ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} Process now
             </button>
           </>
@@ -67,7 +67,7 @@ export default function OutreachLayout({ children }: { children: React.ReactNode
             const active = t.href === BASE ? pathname === BASE : pathname.startsWith(t.href);
             return (
               <Link key={t.href} href={t.href}
-                className={`flex items-center gap-1.5 px-3 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap transition-colors ${
+                className={`flex items-center gap-1.5 px-3 py-3 sm:py-2.5 text-xs font-bold border-b-2 whitespace-nowrap transition-colors ${
                   active ? "border-emerald-400 text-emerald-300" : "border-transparent text-slate-400 hover:text-slate-200"}`}>
                 <t.icon size={14} /> {t.label}
                 {t.label === "Inbox" && badge > 0 && (

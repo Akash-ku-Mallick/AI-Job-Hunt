@@ -47,10 +47,10 @@ export default function EnrollModal({ selection, count, onClose, onDone }: {
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" onClick={onClose}>
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center">
           <h3 className="text-sm font-bold text-white">Add {n} prospect{n === 1 ? "" : "s"} to a campaign</h3>
-          <button onClick={onClose} className="ml-auto text-slate-500 hover:text-slate-200 cursor-pointer" aria-label="Close"><X size={16} /></button>
+          <button onClick={onClose} className="ml-auto p-2 -m-2 text-slate-500 hover:text-slate-200 cursor-pointer" aria-label="Close"><X size={16} /></button>
         </div>
         {result ? (
           <div className="space-y-3 text-sm">
@@ -65,7 +65,7 @@ export default function EnrollModal({ selection, count, onClose, onDone }: {
             )}
             {result.capped && <p className="text-xs text-amber-300">Only the first 2,000 matches were added. Run it again for the rest.</p>}
             <div className="flex gap-2 justify-end">
-              <Link href={`/hr-pipeline/outreach/campaigns/${campaignId}`} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white">Open campaign</Link>
+              <Link href={`/hr-pipeline/outreach/campaigns/${campaignId}`} className="px-3 py-2.5 sm:py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white">Open campaign</Link>
               <Btn onClick={onClose}>Close</Btn>
             </div>
           </div>

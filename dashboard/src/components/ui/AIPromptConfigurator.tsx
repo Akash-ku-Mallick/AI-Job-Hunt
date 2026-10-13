@@ -75,7 +75,7 @@ export default function AIPromptConfigurator() {
               <button
                 onClick={handleSave}
                 disabled={isSaving}
-                className="bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-slate-950 font-bold px-3 py-1.5 rounded-xl text-xs flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+                className="bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-slate-950 font-bold px-3 py-1.5 min-h-9 sm:min-h-0 rounded-xl text-xs flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
               >
                 {isSaving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save size={12} />}
                 Save
@@ -92,7 +92,7 @@ export default function AIPromptConfigurator() {
           ) : (
             <button
               onClick={() => setIsEditing(true)}
-              className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold px-3 py-1.5 rounded-xl text-xs flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+              className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold px-3 py-1.5 min-h-9 sm:min-h-0 rounded-xl text-xs flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
             >
               <Edit2 size={12} />
               Edit

@@ -53,12 +53,12 @@ export default function CampaignsPage() {
           return (
             <Link key={c._id} href={`/hr-pipeline/outreach/campaigns/${c._id}`}
               className="block bg-slate-900/80 border border-slate-800/80 hover:border-emerald-500/40 rounded-2xl p-4 transition-colors">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <Megaphone size={15} className="text-emerald-400" />
-                <span className="font-bold text-slate-100">{c.name}</span>
+                <span className="font-bold text-slate-100 break-words min-w-0">{c.name}</span>
                 <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border capitalize ${STATUS_CLS[c.status]}`}>{c.status}</span>
                 {(st.awaiting_approval || 0) > 0 && <span className="text-[10px] text-amber-300">{st.awaiting_approval} to review</span>}
-                <span className="ml-auto text-[11px] text-slate-500">{c.steps.length} steps · cap {c.settings.dailyCap}/day</span>
+                <span className="sm:ml-auto w-full sm:w-auto text-[11px] text-slate-500">{c.steps.length} steps · cap {c.settings.dailyCap}/day</span>
               </div>
               {c.goal?.role && <p className="text-xs text-slate-400 mt-1">{c.goal.role}</p>}
               <div className="mt-3 grid grid-cols-5 gap-2 text-center">

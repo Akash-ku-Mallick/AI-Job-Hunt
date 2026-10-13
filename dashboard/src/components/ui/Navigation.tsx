@@ -109,7 +109,7 @@ export default function Navigation() {
           <span className={`w-2 h-2 rounded-full ${dbConnected ? "bg-emerald-500 animate-pulse" : "bg-amber-500"}`} />
           <button
             onClick={() => setIsMobileOpen(!isMobileOpen)}
-            className="p-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 hover:text-white transition-colors cursor-pointer"
+            className="p-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 hover:text-white transition-colors cursor-pointer"
           >
             {isMobileOpen ? <X size={18} /> : <Menu size={18} />}
           </button>
@@ -138,7 +138,7 @@ export default function Navigation() {
             </div>
             <span className="font-extrabold text-white text-sm tracking-tight">AI Job Hunt</span>
           </div>
-          <button onClick={closeMobileSidebar} className="text-slate-400 hover:text-white p-1">
+          <button onClick={closeMobileSidebar} className="text-slate-400 hover:text-white p-2" aria-label="Close menu">
             <X size={18} />
           </button>
         </div>
@@ -157,7 +157,7 @@ export default function Navigation() {
             </div>
             <button
               onClick={handleLogout}
-              className="p-1.5 text-rose-400 hover:bg-rose-950/40 rounded-lg transition-colors cursor-pointer"
+              className="p-2 text-rose-400 hover:bg-rose-950/40 rounded-lg transition-colors cursor-pointer"
               title="Logout"
             >
               <LogOut size={16} />

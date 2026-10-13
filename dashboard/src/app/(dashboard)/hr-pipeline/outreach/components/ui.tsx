@@ -42,7 +42,7 @@ export function Btn({ tone = "ghost", className = "", children, ...rest }: React
   return (
     <button
       {...rest}
-      className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${TONES[tone]} ${className}`}
+      className={`inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${TONES[tone]} ${className}`}
     >
       {children}
     </button>

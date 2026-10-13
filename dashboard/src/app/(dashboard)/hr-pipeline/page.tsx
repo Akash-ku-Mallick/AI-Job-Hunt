@@ -996,7 +996,7 @@ Email: akashkumarmallick.webdev@gmail.com`;
                 {contacts.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={6} className="h-24 text-center text-slate-400">
-                      No HR contacts found. Drop a CSV file above and click "Run Enrichment & Sync Pipeline".
+                      No HR contacts found. Drop a CSV file above and click &ldquo;Run Enrichment &amp; Sync Pipeline&rdquo;.
                     </TableCell>
                   </TableRow>
                 )}
