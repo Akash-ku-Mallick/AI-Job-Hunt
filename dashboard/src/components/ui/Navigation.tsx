@@ -19,7 +19,8 @@ import {
   ChevronRight,
   LogOut,
   ShieldCheck,
-  Bot
+  Bot,
+  Send
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useAppSelector } from "@/lib/store/hooks";
@@ -79,6 +80,7 @@ export default function Navigation() {
     { href: "/jd-automation", label: "JD Automation", icon: Sparkles, activeColor: "bg-amber-600/20 text-amber-400 border-amber-500/40" },
     { href: "/automation", label: "Automation", icon: Bot, activeColor: "bg-violet-600/20 text-violet-400 border-violet-500/40" },
     { href: "/hr-pipeline", label: "HR Pipeline", icon: Users, activeColor: "bg-emerald-600/20 text-emerald-400 border-emerald-500/40" },
+    { href: "/hr-pipeline/outreach", label: "Cold Outreach", icon: Send, activeColor: "bg-emerald-600/20 text-emerald-400 border-emerald-500/40", matchPrefix: true },
     { href: "/referral-program", label: "Referral Program", icon: UserPlus, activeColor: "bg-teal-600/20 text-teal-400 border-teal-500/40" },
     { href: "/activity", label: "Activity Calendar", icon: Calendar, activeColor: "bg-purple-600/20 text-purple-400 border-purple-500/40" },
     { href: "/profile", label: "Profile", icon: User, activeColor: "bg-cyan-600/20 text-cyan-400 border-cyan-500/40" },
@@ -167,7 +169,7 @@ export default function Navigation() {
         <nav className="flex-1 flex flex-col gap-2 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isActive = pathname === item.href;
+            const isActive = pathname === item.href || ("matchPrefix" in item && item.matchPrefix && pathname.startsWith(item.href + "/"));
             return (
               <Link
                 key={item.href}
@@ -233,7 +235,7 @@ export default function Navigation() {
         <nav className="flex-1 flex flex-col gap-2 mt-2">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isActive = pathname === item.href;
+            const isActive = pathname === item.href || ("matchPrefix" in item && item.matchPrefix && pathname.startsWith(item.href + "/"));
             const collapsedState = mounted && isCollapsed;
 
             return (

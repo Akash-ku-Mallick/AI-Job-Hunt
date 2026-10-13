@@ -98,7 +98,12 @@ export const baseApi = createApi({
     'AutomationStatus',
     'AutomationSettings',
     'AutomationQueue',
-    'TailoredResume'
+    'TailoredResume',
+    'OutreachCampaigns',
+    'OutreachProspects',
+    'OutreachInbox',
+    'OutreachAnalytics',
+    'OutreachMailbox'
   ],
   endpoints: () => ({}),
 });
