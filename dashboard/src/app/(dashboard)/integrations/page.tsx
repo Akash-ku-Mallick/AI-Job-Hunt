@@ -333,7 +333,7 @@ const PortalCard = React.memo(({
             <button
               disabled={isBotRunning}
               onClick={() => onTriggerAutoBot(portal)}
-              className="px-2.5 py-1.5 rounded-xl bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 hover:text-white text-xs font-bold border border-emerald-800/80 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="px-2.5 py-1.5 min-h-9 sm:min-h-0 rounded-xl bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 hover:text-white text-xs font-bold border border-emerald-800/80 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               title="Launch Silent Playwright Signup Bot"
             >
               <Bot size={13} className={isBotRunning ? "animate-spin" : ""} />
@@ -344,7 +344,7 @@ const PortalCard = React.memo(({
             <button
               type="button"
               onClick={() => onOpenOAuthModal(portal)}
-              className="px-2.5 py-1.5 rounded-xl bg-purple-950/70 hover:bg-purple-900 text-purple-300 hover:text-white text-xs font-bold border border-purple-800/80 transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm"
+              className="px-2.5 py-1.5 min-h-9 sm:min-h-0 rounded-xl bg-purple-950/70 hover:bg-purple-900 text-purple-300 hover:text-white text-xs font-bold border border-purple-800/80 transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm"
               title="Open Portal in Browser-Act for Interactive OAuth Sign-Up"
             >
               <Sparkles size={12} className="text-amber-400" />
@@ -367,7 +367,7 @@ const PortalCard = React.memo(({
             {/* Manual Edit Modal Button */}
             <button
               onClick={() => onOpenEditModal(portal)}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer border ${
+              className={`px-2.5 py-1.5 min-h-9 sm:min-h-0 rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer border ${
                 isSignedUp
                   ? "bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700"
                   : "bg-indigo-600 hover:bg-indigo-500 text-white border-indigo-500 shadow-sm"
@@ -952,7 +952,7 @@ export default function IntegrationsPage() {
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 min-h-9 sm:min-h-0 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 selectedCategory === cat
                   ? "bg-indigo-600 text-white shadow-sm"
                   : "bg-slate-950 text-slate-400 hover:text-slate-200 hover:bg-slate-800 border border-slate-800"

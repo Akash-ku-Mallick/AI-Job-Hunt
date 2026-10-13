@@ -52,7 +52,7 @@ export default function OffersTracker() {
   };
 
   return (
-    <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-6">
+    <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-4 sm:p-6 shadow-xl space-y-6">
       
       {/* Header and Filters */}
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 border-b border-slate-800 pb-4">
@@ -69,7 +69,7 @@ export default function OffersTracker() {
         <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
           <button 
             onClick={() => fetchOffers()}
-            className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-xl transition-all active:scale-95 mr-2"
+            className="p-2.5 sm:p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-xl transition-all active:scale-95 mr-2"
             title="Refresh"
           >
             <RefreshCw size={14} className={isLoading ? "animate-spin" : ""} />
@@ -78,25 +78,25 @@ export default function OffersTracker() {
           <div className="bg-slate-950 p-1 border border-slate-800 rounded-2xl flex flex-wrap gap-1 text-[11px] font-semibold min-w-0">
             <button 
               onClick={() => setFilter("ALL")}
-              className={`px-3 py-1.5 rounded-xl transition-all ${filter === "ALL" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-slate-200"}`}
+              className={`px-3 py-2.5 sm:py-1.5 rounded-xl transition-all ${filter === "ALL" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-slate-200"}`}
             >
               All
             </button>
             <button 
               onClick={() => setFilter("OFFER")}
-              className={`px-3 py-1.5 rounded-xl transition-all ${filter === "OFFER" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-slate-200"}`}
+              className={`px-3 py-2.5 sm:py-1.5 rounded-xl transition-all ${filter === "OFFER" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-slate-200"}`}
             >
               Offers
             </button>
             <button 
               onClick={() => setFilter("INTERVIEW_INVITE")}
-              className={`px-3 py-1.5 rounded-xl transition-all ${filter === "INTERVIEW_INVITE" ? "bg-amber-600 text-white" : "text-slate-400 hover:text-slate-200"}`}
+              className={`px-3 py-2.5 sm:py-1.5 rounded-xl transition-all ${filter === "INTERVIEW_INVITE" ? "bg-amber-600 text-white" : "text-slate-400 hover:text-slate-200"}`}
             >
               Interviews
             </button>
             <button 
               onClick={() => setFilter("REJECTION")}
-              className={`px-3 py-1.5 rounded-xl transition-all ${filter === "REJECTION" ? "bg-rose-600 text-white" : "text-slate-400 hover:text-slate-200"}`}
+              className={`px-3 py-2.5 sm:py-1.5 rounded-xl transition-all ${filter === "REJECTION" ? "bg-rose-600 text-white" : "text-slate-400 hover:text-slate-200"}`}
             >
               Rejections
             </button>

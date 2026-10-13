@@ -19,3 +19,17 @@ body {
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
   min-height: 100vh;
 }
+
+/* Touch screens: every control gets a tap target of at least 36x36px (WCAG 2.5.8 asks for 24px, Apple/Google
+   guidelines 44-48px). Mouse users and desktop layouts are unchanged. Switches keep their own size. */
+@media (pointer: coarse) {
+  button:not([role="switch"]),
+  [role="tab"],
+  a.inline-flex,
+  select {
+    min-height: 2.25rem;
+  }
+  button:not([role="switch"]) {
+    min-width: 2.25rem;
+  }
+}

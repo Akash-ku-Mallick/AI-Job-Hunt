@@ -134,8 +134,8 @@ export default function ProspectsPage() {
           <label className="flex items-center gap-1.5 cursor-pointer">
             <input type="checkbox" checked={!!draft.hideInCampaign} onChange={(e) => set("hideInCampaign", e.target.checked)} /> Hide people in a campaign
           </label>
-          <button onClick={() => setDraft(EMPTY)} className="text-slate-500 hover:text-slate-300 cursor-pointer">Reset</button>
-          <span className="ml-auto flex items-center gap-2">
+          <button onClick={() => setDraft(EMPTY)} className="text-slate-500 hover:text-slate-300 cursor-pointer py-2 sm:py-0">Reset</button>
+          <span className="sm:ml-auto flex flex-wrap items-center gap-2">
             {isFetching && <Loader2 size={13} className="animate-spin" />}
             <span className="tabular-nums">{total.toLocaleString()} match</span>
             <Btn onClick={runEnrich} disabled={enriching || !total} title="Estimate company size and industry for companies in this filter (AI, cached per company)">
@@ -146,7 +146,7 @@ export default function ProspectsPage() {
       </div>
 
       {selectedCount > 0 || pageAllSelected ? (
-        <div className="sticky top-[118px] z-10 flex flex-wrap items-center gap-3 bg-emerald-950/80 border border-emerald-700/40 backdrop-blur rounded-xl px-4 py-2.5 text-xs">
+        <div className="sticky bottom-3 z-10 shadow-xl flex flex-wrap items-center gap-3 bg-emerald-950/80 border border-emerald-700/40 backdrop-blur rounded-xl px-4 py-2.5 text-xs">
           <span className="font-bold text-emerald-200">{selectedCount.toLocaleString()} selected</span>
           {!allMatching && pageAllSelected && total > rows.length && (
             <button className="text-emerald-300 underline cursor-pointer" onClick={() => { setAllMatching(true); setExcluded(new Set()); }}>

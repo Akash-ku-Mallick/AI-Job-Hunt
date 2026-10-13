@@ -310,17 +310,17 @@ export default function PipelineRunner() {
   };
 
   return (
-    <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl flex flex-col w-full space-y-5">
+    <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-4 sm:p-6 shadow-xl flex flex-col w-full min-w-0 space-y-5">
       <AuthRequiredBanner providers={pipelineData?.authRequired} message={pipelineData?.authMessage} />
 
       {/* Header & Controls Bar */}
       <div className="flex justify-between items-center flex-wrap gap-4 border-b border-slate-800 pb-5">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 shrink-0 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center">
             <Zap className="w-5 h-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-lg font-bold text-white tracking-tight">AI Scraper & Smart Filter Engine</h2>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
                 2-Tier Fast Filter
@@ -410,7 +410,7 @@ export default function PipelineRunner() {
             <button
               onClick={handlePause}
               disabled={isLoading}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-full font-semibold text-xs transition-all bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-600/30 active:scale-95"
+              className="flex items-center gap-1.5 px-4 py-2.5 sm:py-2 rounded-full font-semibold text-xs transition-all bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-600/30 active:scale-95"
             >
               <Pause className="w-3.5 h-3.5" />
               Pause
@@ -420,7 +420,7 @@ export default function PipelineRunner() {
               <button
                 onClick={handleResume}
                 disabled={isLoading}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-full font-semibold text-xs transition-all bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30 active:scale-95"
+                className="flex items-center gap-1.5 px-4 py-2.5 sm:py-2 rounded-full font-semibold text-xs transition-all bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30 active:scale-95"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
                 Resume
@@ -461,7 +461,7 @@ export default function PipelineRunner() {
                 }}
                 disabled={isLoading || !hasSelectedSources}
                 title={getStartButtonTooltip()}
-                className={`flex items-center gap-1.5 px-5 py-2 rounded-full font-semibold text-xs transition-all ${getStartButtonClass()}`}
+                className={`flex items-center gap-1.5 px-5 py-2.5 sm:py-2 rounded-full font-semibold text-xs transition-all ${getStartButtonClass()}`}
               >
                 {!hasSelectedSources ? (
                   <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
@@ -479,11 +479,11 @@ export default function PipelineRunner() {
       </div>
 
       {/* Provider & Console Tabs Navigation */}
-      <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-        <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-2">
+        <div className="flex items-center gap-2 overflow-x-auto min-w-0 pb-1 [&>button]:whitespace-nowrap [&>button]:shrink-0">
           <button
             onClick={() => setActiveTab("console")}
-            className={`px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${activeTab === "console"
+            className={`px-4 py-2.5 sm:py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${activeTab === "console"
                 ? "bg-indigo-600/20 text-indigo-400 border border-indigo-500/30"
                 : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
               }`}
@@ -507,7 +507,7 @@ export default function PipelineRunner() {
               <button
                 key={provider.id}
                 onClick={() => setActiveTab(provider.id)}
-                className={`px-4 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${isActive
+                className={`px-4 py-2.5 sm:py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${isActive
                     ? `${style.activeBg} ${style.activeText} border ${style.activeBorder}`
                     : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
                   }`}
@@ -522,7 +522,7 @@ export default function PipelineRunner() {
           })}
         </div>
 
-        <span className="text-[11px] text-slate-500 hidden sm:inline-flex items-center gap-1">
+        <span className="text-[11px] text-slate-500 hidden xl:inline-flex shrink-0 items-center gap-1">
           <Info size={12} />
           Configs are auto-applied during 2-tier filtering
         </span>
@@ -537,7 +537,7 @@ export default function PipelineRunner() {
                 <button
                   type="button"
                   onClick={handleCopyLogs}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/95 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700 text-xs font-medium transition-all backdrop-blur-md shadow-lg shadow-slate-950/60 active:scale-95"
+                  className="flex items-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-xl bg-slate-900/95 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700 text-xs font-medium transition-all backdrop-blur-md shadow-lg shadow-slate-950/60 active:scale-95"
                   title="Copy terminal logs to clipboard"
                 >
                   {copiedLogs ? (

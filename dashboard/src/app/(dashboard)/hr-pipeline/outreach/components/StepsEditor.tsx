@@ -44,9 +44,9 @@ export default function StepsEditor({ steps, onChange, readOnlyCount = 0 }: {
                 {i === 0 ? " after a contact is added" : ", if there is no reply"}
               </span>
               <span className="ml-auto flex items-center gap-1">
-                <button disabled={i === 0 || locked || i - 1 < readOnlyCount} onClick={() => move(i, -1)} className="p-1 text-slate-500 hover:text-slate-200 disabled:opacity-30 cursor-pointer" aria-label="Move up"><ArrowUp size={13} /></button>
-                <button disabled={i === steps.length - 1 || locked} onClick={() => move(i, 1)} className="p-1 text-slate-500 hover:text-slate-200 disabled:opacity-30 cursor-pointer" aria-label="Move down"><ArrowDown size={13} /></button>
-                <button disabled={steps.length === 1 || locked} onClick={() => onChange(steps.filter((_, j) => j !== i))} className="p-1 text-slate-500 hover:text-rose-300 disabled:opacity-30 cursor-pointer" aria-label="Remove step"><Trash2 size={13} /></button>
+                <button disabled={i === 0 || locked || i - 1 < readOnlyCount} onClick={() => move(i, -1)} className="p-2 sm:p-1 text-slate-500 hover:text-slate-200 disabled:opacity-30 cursor-pointer" aria-label="Move up"><ArrowUp size={13} /></button>
+                <button disabled={i === steps.length - 1 || locked} onClick={() => move(i, 1)} className="p-2 sm:p-1 text-slate-500 hover:text-slate-200 disabled:opacity-30 cursor-pointer" aria-label="Move down"><ArrowDown size={13} /></button>
+                <button disabled={steps.length === 1 || locked} onClick={() => onChange(steps.filter((_, j) => j !== i))} className="p-2 sm:p-1 text-slate-500 hover:text-rose-300 disabled:opacity-30 cursor-pointer" aria-label="Remove step"><Trash2 size={13} /></button>
               </span>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-6 gap-2">

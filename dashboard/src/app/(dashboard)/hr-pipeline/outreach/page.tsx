@@ -60,7 +60,7 @@ export default function OutreachOverview() {
       <div className="flex flex-wrap items-center gap-2">
         {RANGES.map((r) => (
           <button key={r} onClick={() => setDays(r)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${days === r
+            className={`px-3 py-2.5 sm:py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${days === r
               ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40" : "bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200"}`}>
             Last {r} days
           </button>

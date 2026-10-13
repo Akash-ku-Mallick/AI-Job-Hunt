@@ -93,7 +93,7 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
           <div className="flex items-center bg-slate-950 rounded-xl p-1 border border-slate-800/80 text-xs overflow-x-auto">
             <button
               onClick={() => setStatusFilter("ALL")}
-              className={`px-3 py-1 rounded-lg font-semibold transition-all whitespace-nowrap ${
+              className={`px-3 py-1 min-h-8 sm:min-h-0 shrink-0 rounded-lg font-semibold transition-all whitespace-nowrap ${
                 statusFilter === "ALL" ? "bg-amber-500/20 text-amber-400 border border-amber-500/30" : "text-slate-400 hover:text-slate-200"
               }`}
             >
@@ -101,7 +101,7 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
             </button>
             <button
               onClick={() => setStatusFilter("AUTO-APPLIED")}
-              className={`px-3 py-1 rounded-lg font-semibold transition-all whitespace-nowrap ${
+              className={`px-3 py-1 min-h-8 sm:min-h-0 shrink-0 rounded-lg font-semibold transition-all whitespace-nowrap ${
                 statusFilter === "AUTO-APPLIED" ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" : "text-slate-400 hover:text-slate-200"
               }`}
             >
@@ -109,7 +109,7 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
             </button>
             <button
               onClick={() => setStatusFilter("SENT")}
-              className={`px-3 py-1 rounded-lg font-semibold transition-all whitespace-nowrap ${
+              className={`px-3 py-1 min-h-8 sm:min-h-0 shrink-0 rounded-lg font-semibold transition-all whitespace-nowrap ${
                 statusFilter === "SENT" ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" : "text-slate-400 hover:text-slate-200"
               }`}
             >
@@ -117,7 +117,7 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
             </button>
             <button
               onClick={() => setStatusFilter("FILTERED")}
-              className={`px-3 py-1 rounded-lg font-semibold transition-all whitespace-nowrap ${
+              className={`px-3 py-1 min-h-8 sm:min-h-0 shrink-0 rounded-lg font-semibold transition-all whitespace-nowrap ${
                 statusFilter === "FILTERED" ? "bg-indigo-500/20 text-indigo-400 border border-indigo-500/30" : "text-slate-400 hover:text-slate-200"
               }`}
             >
@@ -125,7 +125,7 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
             </button>
             <button
               onClick={() => setStatusFilter("PENDING")}
-              className={`px-3 py-1 rounded-lg font-semibold transition-all whitespace-nowrap ${
+              className={`px-3 py-1 min-h-8 sm:min-h-0 shrink-0 rounded-lg font-semibold transition-all whitespace-nowrap ${
                 statusFilter === "PENDING" ? "bg-slate-800 text-slate-300" : "text-slate-400 hover:text-slate-200"
               }`}
             >

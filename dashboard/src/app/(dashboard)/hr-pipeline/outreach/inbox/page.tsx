@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Check, ClipboardCopy, ExternalLink, Loader2, RefreshCw, Send, Square, X } from "lucide-react";
+import { ArrowLeft, Check, ClipboardCopy, ExternalLink, Loader2, RefreshCw, Send, Square, X } from "lucide-react";
 import toast from "react-hot-toast";
 import {
   Draft, InboxView, OutreachTask, Thread,
@@ -36,7 +36,7 @@ function Inbox() {
       <div className="flex flex-wrap gap-1.5 items-center">
         {VIEWS.map((x) => (
           <button key={x.v} onClick={() => { setView(x.v); setSelected(null); }}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${view === x.v
+            className={`flex items-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${view === x.v
               ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40" : "bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200"}`}>
             {x.label}
             {x.count && (counts?.[x.count] || 0) > 0 && <span className="text-[10px] font-mono px-1.5 rounded-full bg-slate-800 text-slate-200">{counts?.[x.count]}</span>}
@@ -46,7 +46,7 @@ function Inbox() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <div className="lg:col-span-5 space-y-1.5 lg:max-h-[calc(100vh-240px)] lg:overflow-y-auto pr-1">
+        <div className={`lg:col-span-5 space-y-1.5 lg:max-h-[calc(100vh-240px)] lg:overflow-y-auto pr-1 ${selected ? "hidden lg:block" : ""}`}>
           {items.length === 0 ? <Empty>{view === "replies" ? "No replies yet. They show up here within two minutes of arriving." : "Nothing here."}</Empty>
             : items.map((it: any) => (
               <button key={it._id} onClick={() => setSelected(it._id)}
@@ -55,7 +55,12 @@ function Inbox() {
               </button>
             ))}
         </div>
-        <div className="lg:col-span-7">
+        <div className={`lg:col-span-7 min-w-0 ${selected ? "" : "hidden lg:block"}`}>
+          {selected && (
+            <button onClick={() => setSelected(null)} className="lg:hidden mb-3 inline-flex items-center gap-1.5 px-2 py-2 -ml-2 text-xs font-bold text-slate-300 cursor-pointer">
+              <ArrowLeft size={14} /> Back to list
+            </button>
+          )}
           {!selected ? <Empty>Select an item.</Empty>
             : view === "approvals" ? <ApprovalPanel key={selected} draft={items.find((d: any) => d._id === selected)} onDone={() => setSelected(null)} onReplaced={setSelected} />
             : view === "tasks" ? <TaskPanel task={items.find((t: any) => t._id === selected)} onDone={() => setSelected(null)} />
@@ -154,7 +159,7 @@ function ThreadPanel({ id }: { id: string }) {
           <p className="text-sm font-bold text-white truncate">{thread.subject}</p>
           <p className="text-[11px] text-slate-500">{personName(thread.contact)} · {thread.toEmail} · {thread.contact?.company} · {data.campaign?.name}</p>
         </div>
-        <span className="ml-auto flex items-center gap-2">
+        <span className="sm:ml-auto flex items-center gap-2">
           {data.enrollment && <StateBadge state={data.enrollment.state} />}
           {thread.status !== "closed"
             ? <Btn onClick={() => markThread({ id, status: "closed" })}><Check size={12} /> Done</Btn>
@@ -164,8 +169,8 @@ function ThreadPanel({ id }: { id: string }) {
 
       <div className="space-y-3">
         {data.messages.map((m) => (
-          <div key={m._id} className={`rounded-xl border p-3 ${m.direction === "out" ? "ml-6 bg-emerald-500/5 border-emerald-500/20" : "mr-6 bg-slate-950/70 border-slate-800"}`}>
-            <div className="flex items-center gap-2 text-[11px] text-slate-500 mb-1.5">
+          <div key={m._id} className={`rounded-xl border p-3 ${m.direction === "out" ? "ml-3 sm:ml-6 bg-emerald-500/5 border-emerald-500/20" : "mr-3 sm:mr-6 bg-slate-950/70 border-slate-800"}`}>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 mb-1.5">
               <span className="font-semibold text-slate-300">{m.direction === "out" ? "You" : m.fromName || m.from}</span>
               {m.direction === "out" && <span>{m.kind === "initial" ? "first email" : m.kind}</span>}
               {m.classification && <LabelBadge label={m.classification.label} />}
@@ -245,7 +250,7 @@ function TaskPanel({ task, onDone }: { task?: OutreachTask; onDone: () => void }
       <p className="text-[10px] text-slate-500">{task.body.length}/300 characters</p>
       <div className="flex flex-wrap gap-2">
         <Btn onClick={() => { navigator.clipboard.writeText(task.body); toast.success("Copied"); }}><ClipboardCopy size={12} /> Copy</Btn>
-        {task.linkedinUrl && <a href={task.linkedinUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border bg-slate-800 text-slate-200 border-slate-700"><ExternalLink size={12} /> Open profile</a>}
+        {task.linkedinUrl && <a href={task.linkedinUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-lg text-xs font-bold border bg-slate-800 text-slate-200 border-slate-700"><ExternalLink size={12} /> Open profile</a>}
         <Btn tone="primary" onClick={() => close("done")}><Check size={12} /> Sent it</Btn>
         <Btn onClick={() => close("skipped")}><X size={12} /> Skip</Btn>
       </div>

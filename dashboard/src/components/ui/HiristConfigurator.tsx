@@ -136,7 +136,7 @@ export default function HiristConfigurator() {
           ) : (
             <button
               onClick={() => setIsEditing(true)}
-              className="px-3 py-1.5 rounded-xl border border-slate-700 hover:bg-slate-800 text-slate-300 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+              className="px-3 py-1.5 min-h-9 sm:min-h-0 rounded-xl border border-slate-700 hover:bg-slate-800 text-slate-300 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
             >
               <Settings2 size={14} />
               Edit Config

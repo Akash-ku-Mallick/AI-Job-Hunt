@@ -120,7 +120,7 @@ export default function EmailComposer({ job, to, recruiterName, recruiterTitle, 
             <h3 className="text-sm font-bold text-white">Email {recruiterName || "the recruiter"}</h3>
             <p className="text-xs text-slate-400 truncate">{job.title} · {job.company}</p>
           </div>
-          <button onClick={onClose} disabled={sending} aria-label="Close" className="ml-auto text-slate-500 hover:text-slate-200 cursor-pointer">
+          <button onClick={onClose} disabled={sending} aria-label="Close" className="ml-auto p-1.5 text-slate-500 hover:text-slate-200 cursor-pointer">
             <X size={16} />
           </button>
         </div>
