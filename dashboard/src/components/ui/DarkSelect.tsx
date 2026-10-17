@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useId, useMemo, useState } from "react";
-import Select, { Props as SelectProps, StylesConfig, GroupBase } from "react-select";
+import Select, { Props as SelectProps, StylesConfig, GroupBase, mergeStyles } from "react-select";
 
 export interface DarkSelectOption<T = string | number> {
   value: T;
@@ -81,6 +81,7 @@ export default function DarkSelect<
   isSearchable = false,
   className = "",
   placeholder = "Select...",
+  styles,
   ...props
 }: DarkSelectProps<Option, IsMulti>) {
   const generatedId = useId();
@@ -264,7 +265,8 @@ export default function DarkSelect<
       options={options}
       value={selectedValue as any}
       onChange={handleChange as any}
-      styles={customStyles}
+      // Caller styles are layered on top of the dark theme instead of replacing it
+      styles={styles ? mergeStyles(customStyles, styles) : customStyles}
       isSearchable={isSearchable}
       className={`dark-select-container ${className}`}
       classNamePrefix="dark-select"

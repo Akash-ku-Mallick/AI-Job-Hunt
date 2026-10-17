@@ -1,6 +1,8 @@
 "use client";
 
 import React from "react";
+import type { StylesConfig } from "react-select";
+import DarkSelect, { DarkSelectOption } from "@/components/ui/DarkSelect";
 import type { EnrollmentState, ReplyLabel } from "@/lib/store/api/campaignsApi";
 
 export { formatDateTime, formatRelative, getErrorMessage } from "../../../automation/components/format";
@@ -51,6 +53,37 @@ export function Btn({ tone = "ghost", className = "", children, ...rest }: React
 
 export const inputCls =
   "w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-emerald-500/60";
+
+// Match inputCls: rounded-lg, text-sm, ~38px tall
+const SELECT_STYLES: StylesConfig<DarkSelectOption, false> = {
+  control: (base) => ({ ...base, minHeight: "38px", borderRadius: "0.5rem", fontSize: "0.875rem" }),
+  singleValue: (base) => ({ ...base, fontSize: "0.875rem", fontWeight: 400 }),
+  placeholder: (base) => ({ ...base, fontSize: "0.875rem" }),
+  input: (base) => ({ ...base, fontSize: "0.875rem" }),
+  option: (base) => ({ ...base, fontSize: "0.8125rem" }),
+};
+
+/** Dropdown styled to sit next to inputCls fields. Options are [value, label] pairs. */
+export function SelectInput<T extends string>({ value, onChange, options, searchable, disabled }: {
+  value: T;
+  onChange: (value: T) => void;
+  options: [T, string][];
+  searchable?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <DarkSelect<DarkSelectOption>
+      accentColor="emerald"
+      compact
+      styles={SELECT_STYLES}
+      options={options.map(([v, label]): DarkSelectOption => ({ value: v, label }))}
+      value={value}
+      onChange={(v) => onChange(v as T)}
+      isSearchable={searchable}
+      isDisabled={disabled}
+    />
+  );
+}
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (

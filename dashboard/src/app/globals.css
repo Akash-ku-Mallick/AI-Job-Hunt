@@ -20,6 +20,45 @@ body {
   min-height: 100vh;
 }
 
+/* One scrollbar style everywhere: thin, rounded slate thumb, transparent track, no arrow buttons.
+   WebKit/Blink use the pseudo-elements; Firefox (no ::-webkit-scrollbar) gets the standard properties. */
+* {
+  &::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  &::-webkit-scrollbar-track,
+  &::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  &::-webkit-scrollbar-thumb {
+    background-color: #334155; /* slate-700 */
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  &::-webkit-scrollbar-thumb:hover {
+    background-color: #475569; /* slate-600 */
+  }
+  &::-webkit-scrollbar-button {
+    display: none;
+  }
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #334155 transparent;
+  }
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 /* Touch screens: every control gets a tap target of at least 36x36px (WCAG 2.5.8 asks for 24px, Apple/Google
    guidelines 44-48px). Mouse users and desktop layouts are unchanged. Switches keep their own size. */
 @media (pointer: coarse) {

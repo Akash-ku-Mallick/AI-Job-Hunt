@@ -6,7 +6,7 @@ import toast from "react-hot-toast";
 import { Pagination } from "@/components/Pagination";
 import { ProspectFilters, useEnrichCompaniesMutation, useGetProspectsQuery } from "@/lib/store/api/campaignsApi";
 import EnrollModal from "../components/EnrollModal";
-import { Btn, EmailCell, Empty, StateBadge, getErrorMessage, inputCls } from "../components/ui";
+import { Btn, EmailCell, Empty, StateBadge, getErrorMessage, inputCls, SelectInput } from "../components/ui";
 
 const EMPTY: ProspectFilters = { email: "verified", hideInCampaign: false, hideContacted: false };
 
@@ -18,6 +18,26 @@ function useDebounced<T>(value: T, ms = 400) {
   }, [value, ms]);
   return v;
 }
+
+const SENIORITY_OPTIONS: [string, string][] = [
+  ["", "Any seniority"],
+  ["leadership", "Head / Director / VP"],
+  ["manager", "Manager / Lead"],
+  ["recruiter", "Recruiter / Talent"],
+];
+
+const EMAIL_OPTIONS: [string, string][] = [
+  ["verified", "Verified email only"],
+  ["any", "Has an email"],
+  ["", "Everyone"],
+  ["none", "No email"],
+];
+
+// "Any ..." first, then the values the API reports for the current data
+const facetOptions = (anyLabel: string, values: string[] = [], label: (v: string) => string = (v) => v): [string, string][] => [
+  ["", anyLabel],
+  ...values.map((v): [string, string] => [v, label(v)]),
+];
 
 export default function ProspectsPage() {
   const [draft, setDraft] = useState<ProspectFilters>(EMPTY);
@@ -102,30 +122,16 @@ export default function ProspectsPage() {
           <input className={inputCls} placeholder="Location (e.g. Bangalore)" value={draft.location || ""} onChange={(e) => set("location", e.target.value)} />
           <input className={inputCls} placeholder="Company" value={draft.company || ""} onChange={(e) => set("company", e.target.value)} />
           <input className={inputCls} placeholder="Title contains (e.g. talent)" value={draft.title || ""} onChange={(e) => set("title", e.target.value)} />
-          <select className={inputCls} value={draft.seniority || ""} onChange={(e) => set("seniority", e.target.value)}>
-            <option value="">Any seniority</option>
-            <option value="leadership">Head / Director / VP</option>
-            <option value="manager">Manager / Lead</option>
-            <option value="recruiter">Recruiter / Talent</option>
-          </select>
-          <select className={inputCls} value={draft.companySize || ""} onChange={(e) => set("companySize", e.target.value)}>
-            <option value="">Any company size</option>
-            {(facets?.companySizes || []).map((s) => <option key={s} value={s}>{s} employees</option>)}
-          </select>
-          <select className={inputCls} value={draft.industry || ""} onChange={(e) => set("industry", e.target.value)}>
-            <option value="">Any industry</option>
-            {(facets?.industries || []).map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <select className={inputCls} value={draft.list || ""} onChange={(e) => set("list", e.target.value)}>
-            <option value="">Any list</option>
-            {(facets?.lists || []).map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <select className={inputCls} value={draft.email || ""} onChange={(e) => set("email", e.target.value)}>
-            <option value="verified">Verified email only</option>
-            <option value="any">Has an email</option>
-            <option value="">Everyone</option>
-            <option value="none">No email</option>
-          </select>
+          <SelectInput options={SENIORITY_OPTIONS} value={draft.seniority || ""}
+            onChange={(v) => set("seniority", v)} />
+          <SelectInput options={facetOptions("Any company size", facets?.companySizes, (s) => `${s} employees`)}
+            value={draft.companySize || ""} onChange={(v) => set("companySize", v)} />
+          <SelectInput searchable options={facetOptions("Any industry", facets?.industries)}
+            value={draft.industry || ""} onChange={(v) => set("industry", v)} />
+          <SelectInput searchable options={facetOptions("Any list", facets?.lists)}
+            value={draft.list || ""} onChange={(v) => set("list", v)} />
+          <SelectInput options={EMAIL_OPTIONS} value={draft.email || ""}
+            onChange={(v) => set("email", v)} />
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
           <label className="flex items-center gap-1.5 cursor-pointer">

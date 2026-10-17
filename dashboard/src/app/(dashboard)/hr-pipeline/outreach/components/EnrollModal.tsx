@@ -10,7 +10,7 @@ import {
   useEnrollProspectsMutation,
   useGetCampaignsQuery,
 } from "@/lib/store/api/campaignsApi";
-import { Btn, Field, getErrorMessage, inputCls } from "./ui";
+import { Btn, Field, getErrorMessage, inputCls, SelectInput } from "./ui";
 
 /** Adds a selection to a campaign: explicit ids, or "all matching" (filter + excluded ids). */
 export default function EnrollModal({ selection, count, onClose, onDone }: {
@@ -72,10 +72,8 @@ export default function EnrollModal({ selection, count, onClose, onDone }: {
         ) : (
           <>
             <Field label="Campaign">
-              <select className={inputCls} value={campaignId} onChange={(e) => setCampaignId(e.target.value)}>
-                <option value="">+ New campaign</option>
-                {campaigns.map((c) => <option key={c._id} value={c._id}>{c.name} ({c.status})</option>)}
-              </select>
+              <SelectInput searchable value={campaignId} onChange={setCampaignId}
+                options={[["", "+ New campaign"], ...campaigns.map((c): [string, string] => [c._id, `${c.name} (${c.status})`])]} />
             </Field>
             {!campaignId && (
               <Field label="New campaign name" hint="It starts as a draft with a 4-step sequence you can edit before activating.">
