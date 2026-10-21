@@ -90,7 +90,7 @@ export const SimulatorSection: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left: Job Selector */}
         <div className="lg:col-span-5 space-y-4 text-left reveal-left">
-          <div className="text-xs font-mono font-bold uppercase tracking-wider text-dark-300 flex items-center gap-2">
+          <div className="text-xs font-mono font-bold uppercase tracking-wider text-dark-200 flex items-center gap-2">
             <Briefcase className="w-4 h-4 text-accent" />
             <span>{t('simulator.selectJob', 'Select Target Role')}</span>
           </div>
@@ -128,7 +128,7 @@ export const SimulatorSection: React.FC = () => {
                 >
                   <div>
                     <div className="text-sm font-bold text-dark-50 mb-1">{job.title}</div>
-                    <div className="text-xs text-dark-300 flex items-center gap-2 font-medium">
+                    <div className="text-xs text-dark-200 flex items-center gap-2 font-medium">
                       <span>{job.company}</span>
                       <span className="text-dark-500">&bull;</span>
                       <span className="font-mono text-[11px]">{job.location}</span>
@@ -164,7 +164,7 @@ export const SimulatorSection: React.FC = () => {
         <div className="lg:col-span-7 bg-dark-800 p-7 sm:p-9 rounded-3xl border border-white/[0.06] shadow-dark-md text-left space-y-6 reveal-right">
           <div className="flex items-center justify-between pb-4 border-b border-white/[0.04]">
             <div>
-              <span className="text-[11px] font-mono uppercase text-dark-400 font-bold">Evaluating Match</span>
+              <span className="text-[11px] font-mono uppercase text-dark-300 font-bold">Evaluating Match</span>
               <h3 className="text-xl font-black text-dark-50 tracking-tight">{currentJob.title}</h3>
             </div>
             <div className="px-3.5 py-1.5 rounded-full bg-accent/10 border border-accent/20 text-xs font-mono font-bold text-accent flex items-center gap-1.5">
@@ -192,7 +192,7 @@ export const SimulatorSection: React.FC = () => {
           </div>
 
           <div className="p-5 rounded-3xl bg-dark-700/50 border border-white/[0.04]">
-            <div className="text-xs font-mono text-dark-300 font-bold uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+            <div className="text-xs font-mono text-dark-200 font-bold uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
               <CheckCircle2 className="w-4 h-4 text-accent" />
               <span>{t('simulator.reasoning', 'Recruiter Assessment Reasoning')}</span>
             </div>

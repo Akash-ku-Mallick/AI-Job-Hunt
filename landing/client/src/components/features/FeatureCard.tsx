@@ -35,12 +35,12 @@ export const FeatureCard: React.FC<FeatureCardProps> = ({
         <h3 className="text-lg font-bold text-dark-50 group-hover:text-accent transition-colors mb-2">
           {title}
         </h3>
-        <p className="text-xs sm:text-sm text-dark-300 leading-relaxed font-normal">
+        <p className="text-xs sm:text-sm text-dark-200 leading-relaxed font-normal">
           {description}
         </p>
       </div>
 
-      <div className="mt-6 pt-4 border-t border-white/[0.04] flex items-center justify-between text-[11px] font-mono text-dark-400 group-hover:text-accent transition-colors">
+      <div className="mt-6 pt-4 border-t border-white/[0.04] flex items-center justify-between text-[11px] font-mono text-dark-300 group-hover:text-accent transition-colors">
         <span>Autonomous Subsystem</span>
         <span className="opacity-0 group-hover:opacity-100 transition-opacity">→</span>
       </div>

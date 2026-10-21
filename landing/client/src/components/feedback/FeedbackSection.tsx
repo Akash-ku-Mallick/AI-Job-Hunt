@@ -48,7 +48,7 @@ export const FeedbackSection: React.FC = () => {
         heading={t('feedback.heading', 'Share Feedback or Join the Waitlist')}
         subheading={t(
           'feedback.subheading',
-          "Have a feature suggestion or want to contribute? Send us a message."
+          'Have a feature suggestion or want to contribute? Send us a message.'
         )}
       />
 
@@ -64,7 +64,7 @@ export const FeedbackSection: React.FC = () => {
             <h3 className="text-xl font-bold text-dark-50">
               {t('feedback.successMessage', 'Thank you! Your feedback has been received.')}
             </h3>
-            <p className="text-xs text-dark-300 max-w-sm">
+            <p className="text-xs text-dark-200 max-w-sm">
               We appreciate your support in making open-source career automation better for everyone.
             </p>
           </div>
@@ -113,7 +113,7 @@ export const FeedbackSection: React.FC = () => {
             />
 
             <div className="space-y-1.5 text-left">
-              <label htmlFor="message" className="block text-xs font-mono uppercase tracking-wider font-bold text-dark-300">
+              <label htmlFor="message" className="block text-xs font-mono uppercase tracking-wider font-bold text-dark-200">
                 {t('feedback.messageLabel', 'Message')}
               </label>
               <textarea

@@ -87,7 +87,7 @@ export const ContributorsSection: React.FC = () => {
           ))}
         </div>
 
-        <div className="flex items-center gap-2 text-[11px] font-mono font-semibold text-dark-400">
+        <div className="flex items-center gap-2 text-[11px] font-mono font-semibold text-dark-300">
           <span className="flex h-2.5 w-2.5 relative">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent opacity-75" />
             <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-accent" />
@@ -127,7 +127,7 @@ export const ContributorsSection: React.FC = () => {
           <h4 className="text-lg font-black text-dark-50">
             Want to build portals, improve scrapers, or add languages?
           </h4>
-          <p className="text-xs text-dark-300 max-w-xl font-normal leading-relaxed">
+          <p className="text-xs text-dark-200 max-w-xl font-normal leading-relaxed">
             We welcome open-source contributions! Check out our open issues or submit a pull request.
           </p>
         </div>

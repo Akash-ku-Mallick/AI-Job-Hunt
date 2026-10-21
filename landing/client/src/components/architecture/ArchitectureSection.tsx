@@ -75,7 +75,7 @@ export const ArchitectureSection: React.FC = () => {
       <div className="reveal mt-12 p-6 rounded-3xl bg-dark-800 border border-white/[0.06] shadow-dark-sm flex flex-col sm:flex-row items-center justify-between text-left gap-4">
         <div>
           <div className="text-xs font-mono uppercase font-bold text-accent mb-1">Idempotency & Token Conservation</div>
-          <p className="text-xs text-dark-300 max-w-3xl">
+          <p className="text-xs text-dark-200 max-w-3xl">
             The orchestrator automatically skips already-processed roles where outputs exist, saving Groq/Ollama tokens and preventing duplicate submissions.
           </p>
         </div>

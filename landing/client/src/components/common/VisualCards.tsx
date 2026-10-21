@@ -38,7 +38,7 @@ export const BronzeActionCards: React.FC = () => {
           </div>
           <div>
             <h3 className="text-base font-bold mb-2 tracking-tight text-dark-50">{c.title}</h3>
-            <p className="text-xs text-dark-300 leading-relaxed font-normal">{c.desc}</p>
+            <p className="text-xs text-dark-200 leading-relaxed font-normal">{c.desc}</p>
           </div>
         </div>
       ))}
@@ -70,7 +70,7 @@ export const ActivityCalendarWidget: React.FC = () => {
 
       <div className="grid grid-cols-7 gap-1 text-center mb-2">
         {days.map((day) => (
-          <span key={day} className="text-[10px] font-bold text-dark-400 font-mono">
+          <span key={day} className="text-[10px] font-bold text-dark-300 font-mono">
             {day}
           </span>
         ))}

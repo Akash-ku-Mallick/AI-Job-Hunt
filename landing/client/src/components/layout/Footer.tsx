@@ -7,7 +7,7 @@ export const Footer: React.FC = () => {
   const { t } = useTranslation();
 
   return (
-    <footer className="border-t border-white/[0.06] bg-dark-950 text-dark-200 py-14 px-4 sm:px-6 lg:px-8 relative z-10">
+    <footer className="border-t border-white/[0.06] bg-dark-950 text-dark-100 py-14 px-4 sm:px-6 lg:px-8 relative z-10">
       <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-4 gap-10 mb-12">
         <div className="md:col-span-2 space-y-4">
           <div className="flex items-center gap-3">
@@ -18,7 +18,7 @@ export const Footer: React.FC = () => {
               AI-Job-Hunt<span className="text-accent">-Agent</span>
             </span>
           </div>
-          <p className="text-xs sm:text-sm text-dark-300 max-w-md leading-relaxed font-normal">
+          <p className="text-xs sm:text-sm text-dark-200 max-w-md leading-relaxed font-normal">
             {t(
               'footer.tagline',
               'Autonomous, strictly factual AI career operations for developers. Open-source, zero-hallucination, and built for modern engineering pipelines.'
@@ -57,14 +57,14 @@ export const Footer: React.FC = () => {
           <div className="mb-3">
             <LanguageSelector />
           </div>
-          <p className="text-[11px] text-dark-300 leading-relaxed">
+          <p className="text-[11px] text-dark-200 leading-relaxed">
             Supports English, Hindi, and Odia for global and regional accessibility.
           </p>
         </div>
       </div>
 
       <div className="max-w-7xl mx-auto pt-8 border-t border-white/[0.04] flex flex-col sm:flex-row items-center justify-between text-xs gap-4">
-        <div className="flex items-center gap-1 text-dark-300">
+        <div className="flex items-center gap-1 text-dark-200">
           <span>Designed with</span>
           <Heart className="w-3.5 h-3.5 text-accent fill-accent" />
           <span>by</span>
@@ -78,7 +78,7 @@ export const Footer: React.FC = () => {
           </a>
           <span>& Contributors</span>
         </div>
-        <div className="text-[11px] text-dark-400 font-mono">
+        <div className="text-[11px] text-dark-300 font-mono">
           {t('footer.license', 'Released under the MIT License.')}
         </div>
       </div>

@@ -69,7 +69,7 @@ export const HeroTerminal: React.FC = () => {
 
       {/* Terminal Output */}
       <div className="p-6 space-y-3 min-h-[250px] text-xs">
-        <div className="text-dark-400 text-[11px]">
+        <div className="text-dark-300 text-[11px]">
           $ python main.py --profile profile_config.json --headless
         </div>
 

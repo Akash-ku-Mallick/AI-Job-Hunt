@@ -101,7 +101,7 @@ export const NatureSelect: React.FC<NatureSelectProps> = ({
   return (
     <div className={`space-y-1.5 text-left ${className}`}>
       {label && (
-        <label htmlFor={id} className="block text-xs font-mono uppercase tracking-wider text-dark-300">
+        <label htmlFor={id} className="block text-xs font-mono uppercase tracking-wider text-dark-200">
           {label}
         </label>
       )}

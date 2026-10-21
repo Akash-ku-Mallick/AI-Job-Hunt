@@ -41,7 +41,7 @@ export const MetricBadges: React.FC = () => {
                 {item.label}
                 <CheckCircle2 className="w-3.5 h-3.5 text-accent" />
               </div>
-              <div className="text-[11px] text-dark-400 font-mono mt-0.5">
+              <div className="text-[11px] text-dark-300 font-mono mt-0.5">
                 {item.detail}
               </div>
             </div>

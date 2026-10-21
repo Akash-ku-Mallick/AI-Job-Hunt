@@ -30,7 +30,7 @@ export const PipelineStep: React.FC<PipelineStepProps> = ({
           <span className="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-accent/10 text-accent border border-accent/20">
             STEP 0{stepNumber}
           </span>
-          <span className="text-[10px] font-mono font-semibold text-dark-400">
+          <span className="text-[10px] font-mono font-semibold text-dark-300">
             {tool}
           </span>
         </div>
@@ -42,7 +42,7 @@ export const PipelineStep: React.FC<PipelineStepProps> = ({
         <h4 className="text-sm font-bold text-dark-50 mb-1.5 group-hover:text-accent transition-colors">
           {title}
         </h4>
-        <p className="text-xs text-dark-300 leading-relaxed">
+        <p className="text-xs text-dark-200 leading-relaxed">
           {description}
         </p>
       </div>

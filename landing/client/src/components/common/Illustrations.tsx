@@ -120,7 +120,7 @@ export const BronzeDonutChart: React.FC<{ total?: string }> = ({ total = '1.7K' 
         />
       </svg>
       <div className="absolute flex flex-col items-center justify-center text-center">
-        <span className="text-[10px] font-mono text-dark-400 uppercase tracking-wider">Total Evaluated</span>
+        <span className="text-[10px] font-mono text-dark-300 uppercase tracking-wider">Total Evaluated</span>
         <span className="text-2xl font-black text-dark-50 tracking-tight">{total}</span>
       </div>
     </div>

@@ -83,7 +83,7 @@ export default function App() {
                   'Real-Time Matching',
                 ].map((text, j) => (
                   <React.Fragment key={j}>
-                    <span className="text-sm font-bold text-dark-300 tracking-wide uppercase">
+                    <span className="text-sm font-bold text-dark-200 tracking-wide uppercase">
                       {text}
                     </span>
                     <span className="w-1.5 h-1.5 rounded-full bg-accent/40" />

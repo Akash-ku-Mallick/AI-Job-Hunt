@@ -24,7 +24,7 @@ export const SectionHeading: React.FC<SectionHeadingProps> = ({
         {heading}
       </h2>
       {subheading && (
-        <p className="text-sm sm:text-base text-dark-300 leading-relaxed font-normal">
+        <p className="text-sm sm:text-base text-dark-200 leading-relaxed font-normal">
           {subheading}
         </p>
       )}

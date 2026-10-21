@@ -51,7 +51,7 @@ export const ScoreMeter: React.FC<ScoreMeterProps> = ({
           <span className="text-2xl sm:text-3xl font-black tracking-tight" style={{ color }}>
             {score}%
           </span>
-          <span className="text-[10px] uppercase font-mono font-bold text-dark-400">
+          <span className="text-[10px] uppercase font-mono font-bold text-dark-300">
             {score >= 85 ? 'Optimal' : 'Good Fit'}
           </span>
         </div>
@@ -59,7 +59,7 @@ export const ScoreMeter: React.FC<ScoreMeterProps> = ({
 
       <div className="text-center mt-3">
         <div className="text-xs font-bold text-dark-50">{label}</div>
-        {sublabel && <div className="text-[10px] text-dark-400 font-mono mt-0.5">{sublabel}</div>}
+        {sublabel && <div className="text-[10px] text-dark-300 font-mono mt-0.5">{sublabel}</div>}
       </div>
     </div>
   );

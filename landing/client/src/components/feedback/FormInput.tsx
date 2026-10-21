@@ -15,7 +15,7 @@ export const FormInput: React.FC<FormInputProps> = ({
 }) => {
   return (
     <div className="space-y-1.5 text-left">
-      <label htmlFor={id} className="block text-xs font-mono uppercase tracking-wider font-bold text-dark-300">
+      <label htmlFor={id} className="block text-xs font-mono uppercase tracking-wider font-bold text-dark-200">
         {label}
       </label>
       <input

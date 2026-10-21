@@ -50,7 +50,7 @@ export const Navbar: React.FC = () => {
             <div className="font-black text-base sm:text-lg tracking-tight text-dark-50">
               AI-Job-Hunt<span className="text-accent">-Agent</span>
             </div>
-            <div className="text-[10px] font-mono text-dark-300 leading-none">
+            <div className="text-[10px] font-mono text-dark-200 leading-none">
               Autonomous Operations
             </div>
           </div>

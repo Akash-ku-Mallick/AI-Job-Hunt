@@ -29,7 +29,7 @@ export const PrepTopicsList: React.FC<PrepTopicsListProps> = ({
             <div className="p-1 mt-0.5 rounded-full bg-accent text-white">
               <Check className="w-3 h-3" />
             </div>
-            <span className="text-xs text-dark-100 font-medium leading-relaxed">
+            <span className="text-xs text-dark-50 font-medium leading-relaxed">
               {topic}
             </span>
           </div>

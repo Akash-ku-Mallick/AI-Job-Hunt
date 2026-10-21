@@ -55,7 +55,7 @@ export const HeroSection: React.FC = () => {
         </h1>
 
         {/* Subtitle */}
-        <p className="reveal max-w-3xl mx-auto text-base sm:text-lg text-dark-300 mb-8 leading-relaxed font-normal">
+        <p className="reveal max-w-3xl mx-auto text-base sm:text-lg text-dark-200 mb-8 leading-relaxed font-normal">
           {t(
             'hero.subtitle',
             'An autonomous open-source agent that extracts your master CV, tailors resumes with 100% factual accuracy, compiles print-ready PDFs & Word docs, and tracks recruiter communications.'

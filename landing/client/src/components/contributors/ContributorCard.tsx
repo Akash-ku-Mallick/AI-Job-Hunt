@@ -37,11 +37,11 @@ export const ContributorCard: React.FC<ContributorCardProps> = ({ contributor, i
             <h3 className="text-base font-bold text-dark-50 truncate group-hover:text-accent transition-colors">
               {contributor.name}
             </h3>
-            <p className="text-xs text-dark-300 truncate font-medium">
+            <p className="text-xs text-dark-200 truncate font-medium">
               {contributor.role}
             </p>
             {contributor.commits && (
-              <div className="flex items-center gap-1 text-[11px] font-mono text-dark-400 mt-1 font-semibold">
+              <div className="flex items-center gap-1 text-[11px] font-mono text-dark-300 mt-1 font-semibold">
                 <GitCommit className="w-3 h-3 text-accent" />
                 <span>{contributor.commits}+ commits</span>
               </div>
@@ -50,7 +50,7 @@ export const ContributorCard: React.FC<ContributorCardProps> = ({ contributor, i
         </div>
 
         <div className="mb-4">
-          <div className="text-[10px] font-mono uppercase tracking-wider text-dark-400 font-bold mb-2">
+          <div className="text-[10px] font-mono uppercase tracking-wider text-dark-300 font-bold mb-2">
             Focus Areas
           </div>
           <div className="flex flex-wrap gap-1.5">
