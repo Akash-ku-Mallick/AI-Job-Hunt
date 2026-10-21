@@ -89,22 +89,21 @@ export const SimulatorSection: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left: Job Selector */}
-        <div className="lg:col-span-5 space-y-4 text-left">
-          <div className="text-xs font-mono font-bold uppercase tracking-wider text-[#794220] flex items-center gap-2">
-            <Briefcase className="w-4 h-4 text-[#c96e36]" />
+        <div className="lg:col-span-5 space-y-4 text-left reveal-left">
+          <div className="text-xs font-mono font-bold uppercase tracking-wider text-dark-300 flex items-center gap-2">
+            <Briefcase className="w-4 h-4 text-accent" />
             <span>{t('simulator.selectJob', 'Select Target Role')}</span>
           </div>
 
-          {/* Quick Select via NatureSelect (react-select) */}
           <NatureSelect
             aria-label={t('simulator.selectJob', 'Select Target Role')}
             options={SAMPLE_JOBS.map((j) => ({
               value: j.id,
-              label: `${j.title} • ${j.company}`,
+              label: `${j.title} \u2022 ${j.company}`,
             }))}
             value={{
               value: currentJob.id,
-              label: `${currentJob.title} • ${currentJob.company}`,
+              label: `${currentJob.title} \u2022 ${currentJob.company}`,
             }}
             onChange={(selected) => {
               if (selected) {
@@ -113,7 +112,6 @@ export const SimulatorSection: React.FC = () => {
             }}
           />
 
-          {/* Role Cards List */}
           <div className="space-y-3 pt-2">
             {SAMPLE_JOBS.map((job) => {
               const isSelected = job.id === selectedJobId;
@@ -124,19 +122,19 @@ export const SimulatorSection: React.FC = () => {
                   onClick={() => setSelectedJobId(job.id)}
                   className={`w-full p-4 rounded-3xl border text-left transition-all duration-200 flex items-center justify-between ${
                     isSelected
-                      ? 'bg-[#f4e2d7] border-[#c96e36] shadow-bronze-sm'
-                      : 'bg-[#faf1eb] border-[#eac5ae] hover:border-[#dfa886] hover:bg-[#f4e2d7]/50'
+                      ? 'bg-accent/10 border-accent/30 shadow-glow-sm'
+                      : 'bg-dark-800 border-white/[0.06] hover:border-white/[0.1] hover:bg-dark-700'
                   }`}
                 >
                   <div>
-                    <div className="text-sm font-bold text-[#28160b] mb-1">{job.title}</div>
-                    <div className="text-xs text-[#794220] flex items-center gap-2 font-medium">
+                    <div className="text-sm font-bold text-dark-50 mb-1">{job.title}</div>
+                    <div className="text-xs text-dark-300 flex items-center gap-2 font-medium">
                       <span>{job.company}</span>
-                      <span>•</span>
+                      <span className="text-dark-500">&bull;</span>
                       <span className="font-mono text-[11px]">{job.location}</span>
                     </div>
                   </div>
-                  <div className={`p-2 rounded-xl ${isSelected ? 'bg-[#c96e36] text-white' : 'text-[#794220]'}`}>
+                  <div className={`p-2 rounded-xl ${isSelected ? 'bg-accent text-white' : 'text-dark-400'}`}>
                     <ChevronRight className="w-4 h-4" />
                   </div>
                 </button>
@@ -144,17 +142,16 @@ export const SimulatorSection: React.FC = () => {
             })}
           </div>
 
-          {/* Target Role Competencies Card */}
-          <div className="p-5 rounded-3xl bg-[#f4e2d7]/60 border border-[#eac5ae]">
-            <div className="flex items-center gap-2 text-xs font-bold text-[#28160b] mb-3">
-              <FileCode className="w-4 h-4 text-[#c96e36]" />
+          <div className="p-5 rounded-3xl bg-dark-800/60 border border-white/[0.04]">
+            <div className="flex items-center gap-2 text-xs font-bold text-dark-50 mb-3">
+              <FileCode className="w-4 h-4 text-accent" />
               <span>Target Role Competencies</span>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {currentJob.skills.map((skill, idx) => (
                 <span
                   key={idx}
-                  className="px-2.5 py-1 rounded-xl text-[11px] font-mono font-medium bg-[#faf1eb] text-[#512c15] border border-[#eac5ae]"
+                  className="px-2.5 py-1 rounded-xl text-[11px] font-mono font-medium bg-dark-700 text-dark-100 border border-white/[0.06]"
                 >
                   {skill}
                 </span>
@@ -164,19 +161,18 @@ export const SimulatorSection: React.FC = () => {
         </div>
 
         {/* Right: AI Analysis Output */}
-        <div className="lg:col-span-7 bg-[#faf1eb] p-7 sm:p-9 rounded-3xl border border-[#eac5ae] shadow-bronze-md text-left space-y-6">
-          <div className="flex items-center justify-between pb-4 border-b border-[#eac5ae]">
+        <div className="lg:col-span-7 bg-dark-800 p-7 sm:p-9 rounded-3xl border border-white/[0.06] shadow-dark-md text-left space-y-6 reveal-right">
+          <div className="flex items-center justify-between pb-4 border-b border-white/[0.04]">
             <div>
-              <span className="text-[11px] font-mono uppercase text-[#794220] font-bold">Evaluating Match</span>
-              <h3 className="text-xl font-black text-[#28160b] tracking-tight">{currentJob.title}</h3>
+              <span className="text-[11px] font-mono uppercase text-dark-400 font-bold">Evaluating Match</span>
+              <h3 className="text-xl font-black text-dark-50 tracking-tight">{currentJob.title}</h3>
             </div>
-            <div className="px-3.5 py-1.5 rounded-full bg-[#f4e2d7] border border-[#eac5ae] text-xs font-mono font-bold text-[#794220] flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-[#c96e36]" />
+            <div className="px-3.5 py-1.5 rounded-full bg-accent/10 border border-accent/20 text-xs font-mono font-bold text-accent flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-accent" />
               <span>Llama 3.2 / Groq</span>
             </div>
           </div>
 
-          {/* Radial Score Meters + Stats Donut Chart */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
             <ScoreMeter
               score={currentJob.matchScore}
@@ -190,24 +186,21 @@ export const SimulatorSection: React.FC = () => {
               sublabel="Statistical Callback"
               size={130}
             />
-            {/* Donut Chart from Reference Design */}
-            <div className="p-3 bg-[#faf1eb] rounded-3xl border border-[#eac5ae] shadow-bronze-sm">
+            <div className="p-3 bg-dark-700 rounded-3xl border border-white/[0.04] shadow-dark-sm">
               <BronzeDonutChart total="1.7K" />
             </div>
           </div>
 
-          {/* Recruiter Assessment Reasoning */}
-          <div className="p-5 rounded-3xl bg-[#f4e2d7]/50 border border-[#eac5ae]">
-            <div className="text-xs font-mono text-[#794220] font-bold uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-[#c96e36]" />
+          <div className="p-5 rounded-3xl bg-dark-700/50 border border-white/[0.04]">
+            <div className="text-xs font-mono text-dark-300 font-bold uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4 text-accent" />
               <span>{t('simulator.reasoning', 'Recruiter Assessment Reasoning')}</span>
             </div>
-            <p className="text-xs sm:text-sm text-[#28160b] leading-relaxed font-normal">
-              "{currentJob.reasoning}"
+            <p className="text-xs sm:text-sm text-dark-100 leading-relaxed font-normal">
+              &ldquo;{currentJob.reasoning}&rdquo;
             </p>
           </div>
 
-          {/* Prep Topics List */}
           <PrepTopicsList
             topics={currentJob.prepTopics}
             title={t('simulator.prepTopics', 'Recommended Interview Prep Topics')}

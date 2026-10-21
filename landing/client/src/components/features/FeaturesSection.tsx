@@ -76,7 +76,7 @@ export const FeaturesSection: React.FC = () => {
         )}
       />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-12">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-12 reveal-stagger">
         {featuresList.map((item, idx) => (
           <FeatureCard
             key={idx}
@@ -84,16 +84,16 @@ export const FeaturesSection: React.FC = () => {
             title={item.title}
             description={item.description}
             tag={item.tag}
+            index={idx}
           />
         ))}
       </div>
 
-      {/* Visual Handbook & Activity Calendar Showcase matching the reference photo */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-stretch">
-        <div className="md:col-span-7">
+        <div className="md:col-span-7 reveal-left">
           <GradientHandbookCard />
         </div>
-        <div className="md:col-span-5">
+        <div className="md:col-span-5 reveal-right">
           <ActivityCalendarWidget />
         </div>
       </div>

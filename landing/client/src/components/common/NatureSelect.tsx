@@ -16,25 +16,25 @@ interface NatureSelectProps extends Omit<SelectProps<OptionType, false, GroupBas
 const customStyles: StylesConfig<OptionType, false, GroupBase<OptionType>> = {
   control: (base, state) => ({
     ...base,
-    backgroundColor: '#faf1eb',
-    borderColor: state.isFocused ? '#c96e36' : '#eac5ae',
-    borderRadius: '0.75rem', // rounded-xl
+    backgroundColor: '#09090b',
+    borderColor: state.isFocused ? '#f97316' : 'rgba(255,255,255,0.06)',
+    borderRadius: '0.75rem',
     padding: '2px 4px',
-    boxShadow: state.isFocused ? '0 0 0 1px rgba(201, 110, 54, 0.35)' : 'none',
+    boxShadow: state.isFocused ? '0 0 0 1px rgba(249,115,22,0.35)' : 'none',
     '&:hover': {
-      borderColor: state.isFocused ? '#c96e36' : '#dfa886',
+      borderColor: state.isFocused ? '#f97316' : 'rgba(255,255,255,0.1)',
     },
-    fontSize: '0.75rem', // text-xs
+    fontSize: '0.75rem',
     minHeight: '42px',
     cursor: 'pointer',
   }),
   menu: (base) => ({
     ...base,
-    backgroundColor: '#faf1eb',
-    border: '1px solid #eac5ae',
+    backgroundColor: '#18181b',
+    border: '1px solid rgba(255,255,255,0.06)',
     borderRadius: '0.75rem',
     overflow: 'hidden',
-    boxShadow: '0 20px 25px -5px rgba(81, 44, 21, 0.15), 0 8px 10px -6px rgba(81, 44, 21, 0.1)',
+    boxShadow: '0 20px 40px -10px rgba(0,0,0,0.6)',
     zIndex: 9999,
   }),
   menuList: (base) => ({
@@ -44,11 +44,11 @@ const customStyles: StylesConfig<OptionType, false, GroupBase<OptionType>> = {
   option: (base, state) => ({
     ...base,
     backgroundColor: state.isSelected
-      ? '#c96e36'
+      ? '#f97316'
       : state.isFocused
-      ? '#f4e2d7'
+      ? 'rgba(255,255,255,0.06)'
       : 'transparent',
-    color: state.isSelected ? '#faf1eb' : '#28160b',
+    color: state.isSelected ? '#ffffff' : '#d4d4d8',
     fontWeight: state.isSelected ? 600 : 400,
     fontSize: '0.75rem',
     borderRadius: '0.5rem',
@@ -56,37 +56,37 @@ const customStyles: StylesConfig<OptionType, false, GroupBase<OptionType>> = {
     cursor: 'pointer',
     transition: 'background-color 0.15s ease',
     '&:active': {
-      backgroundColor: '#c96e36',
+      backgroundColor: '#f97316',
     },
   }),
   singleValue: (base) => ({
     ...base,
-    color: '#28160b',
+    color: '#fafafa',
     fontSize: '0.75rem',
     fontWeight: 500,
   }),
   placeholder: (base) => ({
     ...base,
-    color: 'rgba(121, 66, 32, 0.6)',
+    color: 'rgba(161,161,170,0.6)',
     fontSize: '0.75rem',
   }),
   indicatorSeparator: (base) => ({
     ...base,
-    backgroundColor: 'rgba(234, 197, 174, 0.6)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
   }),
   dropdownIndicator: (base, state) => ({
     ...base,
-    color: state.isFocused ? '#c96e36' : '#794220',
+    color: state.isFocused ? '#f97316' : '#71717a',
     padding: '6px',
     '&:hover': {
-      color: '#c96e36',
+      color: '#f97316',
     },
   }),
   clearIndicator: (base) => ({
     ...base,
-    color: '#794220',
+    color: '#71717a',
     '&:hover': {
-      color: '#c96e36',
+      color: '#f97316',
     },
   }),
 };
@@ -101,7 +101,7 @@ export const NatureSelect: React.FC<NatureSelectProps> = ({
   return (
     <div className={`space-y-1.5 text-left ${className}`}>
       {label && (
-        <label htmlFor={id} className="block text-xs font-mono uppercase tracking-wider text-[#794220]">
+        <label htmlFor={id} className="block text-xs font-mono uppercase tracking-wider text-dark-300">
           {label}
         </label>
       )}
@@ -113,7 +113,7 @@ export const NatureSelect: React.FC<NatureSelectProps> = ({
       />
       {error && (
         <p className="text-[11px] text-red-500 font-mono flex items-center gap-1">
-          <span>⚠</span>
+          <span>!</span>
           <span>{error.message}</span>
         </p>
       )}
