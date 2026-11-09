@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Sparkles, FileSearch, History } from "lucide-react";
+import { Sparkles, FileSearch, History, Sliders } from "lucide-react";
 import PageHeader from "@/components/ui/PageHeader";
 
 export default function JdAutomationHeader() {
   const pathname = usePathname();
-  const activeTab = pathname === "/jd-automation/history" ? "history" : "analyze";
+  const activeTab = pathname === "/jd-automation/history" ? "history" : pathname === "/jd-automation/config" ? "config" : "analyze";
 
   const tabClass = (active: boolean) =>
     `flex items-center gap-2 px-3 py-2 -mb-px border-b-2 text-xs font-bold transition-all ${
@@ -31,6 +31,10 @@ export default function JdAutomationHeader() {
         <Link href="/jd-automation/history" className={tabClass(activeTab === "history")}>
           <History size={15} />
           <span>History & Follow-Up</span>
+        </Link>
+        <Link href="/jd-automation/config" className={tabClass(activeTab === "config")}>
+          <Sliders size={15} />
+          <span>Outreach Config</span>
         </Link>
       </nav>
     </PageHeader>

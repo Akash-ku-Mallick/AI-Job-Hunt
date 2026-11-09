@@ -223,20 +223,21 @@ def _corpus_words(text):
 
 # --- deterministic checker -----------------------------------------------------------------------------
 
-def check_message(kind, core, subject, greeting, full_body, corpus, recent_drafts=None):
+def check_message(kind, core, subject, greeting, full_body, corpus, recent_drafts=None, limits=None, banned_patterns=None):
     """Return a list of human-readable failure reasons (empty list = pass). No LLM involved."""
     problems = []
     text = core or ""
     both = f"{subject or ''}\n{text}"
 
-    for pat in BANNED_PATTERNS:
+    patterns = banned_patterns if banned_patterns is not None else BANNED_PATTERNS
+    for pat in patterns:
         m = re.search(pat, both, flags=re.I)
         if m:
             problems.append(f"banned phrase: '{m.group(0).strip()}'")
     if both.count("—") > 1:
         problems.append("too many em dashes (use at most one)")
 
-    lo, hi, max_chars = LIMITS[kind]
+    lo, hi, max_chars = (limits or LIMITS)[kind]
     wc = word_count(text)
     if wc < lo:
         problems.append(f"too short: {wc} words (min {lo})")
@@ -303,10 +304,11 @@ TRUTH_RULES = (
 )
 
 
-def build_messages(kind, job, candidate, recruiter, research, previous, samples, archetype, opener, greeting, rng_note=""):
+def build_messages(kind, job, candidate, recruiter, research, previous, samples, archetype, opener, greeting, rng_note="", limits=None, extra_style=""):
     arche_text = ARCHETYPES[kind][archetype]
     opener_text = OPENER_STYLES[opener]
-    lo, hi, max_chars = LIMITS[kind]
+    lo, hi, max_chars = (limits or LIMITS)[kind]
+    user_style = f"\nCUSTOM USER STYLE GUIDELINES:\n{extra_style}\n" if extra_style else ""
     system = (
         "You write outreach messages for a job seeker. You are given the job, the candidate's profile built "
         "from their resume, and optional recruiter details, company research and the candidate's own writing samples.\n\n"
@@ -315,7 +317,7 @@ def build_messages(kind, job, candidate, recruiter, research, previous, samples,
         "2. For each, find a concrete achievement that literally exists in the CANDIDATE PROFILE.\n"
         "3. Choose the ONE strongest (requirement, achievement) pair as the hook of the message.\n"
         "4. Use the research hook (if given) and the recruiter's role (if given) to make it specific to them.\n\n"
-        f"{TRUTH_RULES}\n{STYLE_GUIDE}\n\n"
+        f"{TRUTH_RULES}\n{STYLE_GUIDE}\n{user_style}\n"
         f"KIND: {KIND_RULES[kind]}\n"
         f"ARCHETYPE for this message: {arche_text}\n"
         f"OPENER for this message: {opener_text}\n"
@@ -423,20 +425,40 @@ def _clean_core(text, greeting_first=""):
     return t
 
 
-def _signature(kind, candidate):
+def _signature(kind, candidate, sig_cfg=None):
     name = _s(candidate.get("name"))
     mode = SIGNATURE_KINDS[kind]
     if mode == "none":
         return ""
     if mode == "name":
         return name
-    contact = " | ".join(x for x in (_s(candidate.get("phone")), _s(candidate.get("linkedin")), _s(candidate.get("github"))) if x)
-    sig = f"Best,\n{name}" if name else "Best,"
+    sig_cfg = sig_cfg or {}
+    signoff = _s(sig_cfg.get("signoff")) or "Best,"
+    include_phone = sig_cfg.get("includePhone", True)
+    include_linkedin = sig_cfg.get("includeLinkedin", True)
+    include_github = sig_cfg.get("includeGithub", True)
+    custom_links = [
+        f"{_s(l.get('label'))}: {_s(l.get('url'))}" if isinstance(l, dict) and _s(l.get('url')) else _s(str(l))
+        for l in (sig_cfg.get("customLinks") or [])
+        if _s(str(l))
+    ]
+
+    parts = []
+    if include_phone and _s(candidate.get("phone")):
+        parts.append(_s(candidate.get("phone")))
+    if include_linkedin and _s(candidate.get("linkedin")):
+        parts.append(_s(candidate.get("linkedin")))
+    if include_github and _s(candidate.get("github")):
+        parts.append(_s(candidate.get("github")))
+    parts.extend([c for c in custom_links if c])
+
+    contact = " | ".join(parts)
+    sig = f"{signoff}\n{name}" if name else signoff
     return sig + (f"\n{contact}" if contact else "")
 
 
-def assemble(kind, greeting, core, candidate):
-    sig = _signature(kind, candidate)
+def assemble(kind, greeting, core, candidate, sig_cfg=None):
+    sig = _signature(kind, candidate, sig_cfg)
     body = f"{greeting}\n\n{core}" if kind != "linkedin_note" else f"{greeting} {core}"
     if sig:
         body += f"\n\n{sig}"
@@ -495,8 +517,32 @@ def template_message(kind, job, candidate, recruiter, research, previous, greeti
 
 # --- public API ----------------------------------------------------------------------------------------
 
+def load_outreach_config(user_id, db=None):
+    """Loads user outreach configuration record from jd_outreach_configs collection."""
+    if not user_id:
+        return {}
+    if db is None:
+        try:
+            from mongo_client import get_db
+            db = get_db()
+        except Exception:
+            db = None
+    if db is None:
+        return {}
+    try:
+        from bson import ObjectId
+        oid = ObjectId(str(user_id))
+        doc = db["jd_outreach_configs"].find_one({"user_id": oid})
+        if not doc:
+            doc = db["jd_outreach_configs"].find_one({"user_id": str(user_id)})
+        return doc or {}
+    except Exception as e:
+        print(f"Error loading jd_outreach_configs: {e}", file=sys.stderr)
+        return {}
+
+
 def write_message(kind, job, candidate, recruiter=None, research="", previous=None, samples=None,
-                  recent_drafts=None, rng=None, llm=None):
+                  recent_drafts=None, rng=None, llm=None, config=None):
     """Write one outreach message. See module docstring. `llm(messages, model)` is injectable for tests."""
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {KINDS}")
@@ -504,12 +550,72 @@ def write_message(kind, job, candidate, recruiter=None, research="", previous=No
     llm = llm or _default_llm
     job = job or {}
     candidate = candidate or {}
+    
+    # Resolve user configuration if not explicitly provided
+    if config is None:
+        user_id = candidate.get("userId") or candidate.get("user_id")
+        if user_id:
+            config = load_outreach_config(user_id)
+    config = config or {}
+
+    # 1. Custom or default limits
+    active_limits = dict(LIMITS)
+    cfg_limits = config.get("limits") or {}
+    for k, v in cfg_limits.items():
+        if k in active_limits and isinstance(v, dict):
+            min_w = v.get("minWords", active_limits[k][0])
+            max_w = v.get("maxWords", active_limits[k][1])
+            max_c = v.get("maxChars", active_limits[k][2])
+            active_limits[k] = (min_w, max_w, max_c)
+
+    # 2. Custom or default banned patterns
+    active_banned = list(BANNED_PATTERNS)
+    user_banned = config.get("bannedPhrases")
+    if user_banned and isinstance(user_banned, list):
+        for p in user_banned:
+            if p and isinstance(p, str):
+                cleaned = p.strip()
+                if cleaned and cleaned not in active_banned:
+                    pattern = rf"\b{re.escape(cleaned)}\b" if re.match(r"^\w", cleaned) else re.escape(cleaned)
+                    active_banned.append(pattern)
+
+    # 3. Archetype selection
+    cfg_arch = config.get("archetypes") or {}
+    pref_arch = cfg_arch.get("preference")
+    enabled_arch = cfg_arch.get("enabled")
+    allowed_archetypes = list(ARCHETYPES[kind].keys())
+    if enabled_arch and isinstance(enabled_arch, list):
+        valid = [a for a in enabled_arch if a in allowed_archetypes]
+        if valid:
+            allowed_archetypes = valid
+    if pref_arch and pref_arch in allowed_archetypes:
+        archetype = pref_arch
+    else:
+        archetype = rng.choice(allowed_archetypes)
+
+    # 4. Opener style selection
+    cfg_opener = (config.get("opener") or {}).get("preference", "auto")
+    if cfg_opener in OPENER_STYLES:
+        opener = cfg_opener
+    else:
+        opener = rng.choice(list(OPENER_STYLES.keys()))
+
+    # 5. Model & Temperature overrides
+    cfg_model = config.get("aiModel") or {}
+    writer_model = cfg_model.get("model") or WRITER_MODEL
+    try:
+        call_temp = float(cfg_model.get("temperature", TEMPERATURE))
+    except Exception:
+        call_temp = TEMPERATURE
+
+    # 6. Style guidelines & Signature
+    extra_style = config.get("styleGuidelines", "")
+    sig_cfg = config.get("signature") or {}
+
     recent = [d for d in (recent_drafts or []) if _s(d)]
     if kind == "followup" and previous and _s(previous.get("body")):
         recent = recent + [previous["body"]]
 
-    archetype = rng.choice(list(ARCHETYPES[kind].keys()))
-    opener = rng.choice(list(OPENER_STYLES.keys()))
     greeting, _first = pick_greeting(recruiter, job.get("company"), rng)
     usable_samples = [s.strip() for s in (samples or []) if isinstance(s, str) and len(s.strip()) > 30]
     chosen = rng.sample(usable_samples, min(2, len(usable_samples))) if usable_samples else []
@@ -519,7 +625,8 @@ def write_message(kind, job, candidate, recruiter=None, research="", previous=No
         _s(research), _s((recruiter or {}).get("name")), _s((recruiter or {}).get("title")),
         _s((previous or {}).get("body")), _s((previous or {}).get("subject")), _s((previous or {}).get("ourMessage")),
     ])
-    messages = build_messages(kind, job, candidate, recruiter, research, previous, chosen, archetype, opener, greeting)
+    messages = build_messages(kind, job, candidate, recruiter, research, previous, chosen, archetype, opener, greeting,
+                              limits=active_limits, extra_style=extra_style)
 
     checks = []
     data = None
@@ -529,17 +636,18 @@ def write_message(kind, job, candidate, recruiter=None, research="", previous=No
     for attempt in (0, 1):
         try:
             if attempt == 0:
-                raw = llm(messages, WRITER_MODEL)
+                raw = llm(messages, writer_model, temperature=call_temp)
             else:
-                raw = llm(_repair_messages(messages, raw or "{}", checks), REPAIR_MODEL)
+                raw = llm(_repair_messages(messages, raw or "{}", checks), REPAIR_MODEL, temperature=call_temp)
             data = _parse(raw)
         except Exception as e:
             checks = [f"llm error: {str(e)[:160]}"]
             break
         core = _clean_core(data.get("message") or data.get("body"), _first)
         subject = _subject_for(kind, data.get("subject"), job, previous)
-        body = assemble(kind, greeting, core, candidate)
-        problems = check_message(kind, core, subject, greeting, body, corpus, recent)
+        body = assemble(kind, greeting, core, candidate, sig_cfg=sig_cfg)
+        problems = check_message(kind, core, subject, greeting, body, corpus, recent,
+                                 limits=active_limits, banned_patterns=active_banned)
         pair = data.get("pair") if isinstance(data.get("pair"), dict) else {}
         pair = {"requirement": _s(pair.get("requirement")), "achievement": _s(pair.get("achievement"))}
         if _s(candidate.get("resumeContext")) and pair["achievement"]:
@@ -571,6 +679,7 @@ def load_candidate(user_doc):
         "name": _s(u.get("name")), "email": _s(u.get("email")), "phone": _s(u.get("phone")),
         "linkedin": _s(u.get("linkedin")), "github": _s(u.get("github")),
         "resumeContext": _s(u.get("resumeContext")),
+        "userId": str(u.get("_id")) if u.get("_id") else "",
     }
 
 
@@ -609,11 +718,15 @@ def main(argv=None):
         recent = list(jf.get("recentDrafts") or [])
         if _s(jf.get("currentDraft")):
             recent.append(jf["currentDraft"])
+        cfg = load_outreach_config(args.user_id, db)
+        cand = load_candidate(user)
+        cand["userId"] = str(args.user_id)
         res = write_message(
             args.kind,
             {"title": jf.get("title", ""), "company": jf.get("company", ""), "description": jf.get("description", "")},
-            load_candidate(user), recruiter=jf.get("recruiter"), research=jf.get("research", ""),
+            cand, recruiter=jf.get("recruiter"), research=jf.get("research", ""),
             previous=jf.get("previous"), samples=user.get("writingSamples") or [], recent_drafts=recent,
+            config=cfg,
         )
         print(json.dumps({"success": True, **res}))
         return 0

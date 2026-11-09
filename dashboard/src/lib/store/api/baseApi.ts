@@ -103,7 +103,8 @@ export const baseApi = createApi({
     'OutreachProspects',
     'OutreachInbox',
     'OutreachAnalytics',
-    'OutreachMailbox'
+    'OutreachMailbox',
+    'JdOutreachConfig'
   ],
   endpoints: () => ({}),
 });

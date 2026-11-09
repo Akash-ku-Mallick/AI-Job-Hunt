@@ -232,6 +232,32 @@ def test_no_hardcoded_identity_in_writer_or_prompt():
         assert token not in email["body"] and token not in email["subject"], token
 
 
+def test_custom_config_overrides():
+    custom_cfg = {
+        "archetypes": {"enabled": ["direct"], "preference": "direct"},
+        "opener": {"preference": "achievement"},
+        "signature": {
+            "signoff": "Warm regards,",
+            "includePhone": False,
+            "includeLinkedin": True,
+            "includeGithub": False,
+            "customLinks": [{"label": "Portfolio", "url": "https://example.com/me"}]
+        },
+        "limits": {
+            "email": {"minWords": 20, "maxWords": 300}
+        },
+        "bannedPhrases": ["custom_forbidden_word"]
+    }
+    llm = Stub(reply(GOOD_EMAIL))
+    res = run(llm=llm, config=custom_cfg)
+    assert res["source"] == "ai"
+    assert res["archetype"] == "direct"
+    assert "Warm regards," in res["body"]
+    assert "+1 555 0100" not in res["body"]
+    assert "https://linkedin.com/in/test" in res["body"]
+    assert "Portfolio: https://example.com/me" in res["body"]
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in sorted(globals().items()):

@@ -514,6 +514,7 @@ def load_outreach_identity(user_id, db, profile_config):
         "name": pick("name"), "email": pick("email"), "phone": pick("phone"),
         "linkedin": pick("linkedin"), "github": pick("github"),
         "resumeContext": u.get("resumeContext") or "",
+        "userId": str(u.get("_id")) if u.get("_id") else (str(user_id) if user_id else ""),
     }
     return candidate, list(u.get("writingSamples") or [])
 

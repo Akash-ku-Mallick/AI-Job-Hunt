@@ -1,4 +1,5 @@
 import { baseApi } from './baseApi';
+import { IJdOutreachConfig } from '@/types/jdOutreachConfig';
 
 export interface JdAutomationHistoryResponse {
   success: boolean;
@@ -120,6 +121,20 @@ export const jdAutomationApi = baseApi.injectEndpoints({
       }),
       providesTags: (_result, _error, { referenceUrl }) => [{ type: 'TailoredResume', id: referenceUrl }],
     }),
+
+    getJdOutreachConfig: builder.query<IJdOutreachConfig, void>({
+      query: () => '/jd-automation/config',
+      providesTags: ['JdOutreachConfig'],
+    }),
+
+    updateJdOutreachConfig: builder.mutation<{ success: boolean; config: IJdOutreachConfig }, Partial<IJdOutreachConfig>>({
+      query: (body) => ({
+        url: '/jd-automation/config',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['JdOutreachConfig'],
+    }),
   }),
 });
 
@@ -131,4 +146,6 @@ export const {
   useWriteOutreachMessageMutation,
   useGenerateTailoredResumeMutation,
   useGetTailoredResumeQuery,
+  useGetJdOutreachConfigQuery,
+  useUpdateJdOutreachConfigMutation,
 } = jdAutomationApi;

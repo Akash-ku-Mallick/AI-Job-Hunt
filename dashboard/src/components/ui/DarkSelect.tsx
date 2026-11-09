@@ -18,7 +18,7 @@ export interface DarkSelectProps<
   options: Option[];
   value?: any;
   onChange?: (value: any, actionMeta?: any) => void;
-  accentColor?: "indigo" | "cyan" | "emerald" | "amber" | "blue";
+  accentColor?: "indigo" | "cyan" | "emerald" | "amber" | "blue" | "rose";
   compact?: boolean;
 }
 
@@ -96,6 +96,7 @@ export default function DarkSelect<
     emerald: "#10b981",
     amber: "#f59e0b",
     blue: "#3b82f6",
+    rose: "#f43f5e",
   }[accentColor];
 
   const accentFocusBg = {
@@ -104,6 +105,7 @@ export default function DarkSelect<
     emerald: "rgba(16, 185, 129, 0.15)",
     amber: "rgba(245, 158, 11, 0.15)",
     blue: "rgba(59, 130, 246, 0.15)",
+    rose: "rgba(244, 63, 94, 0.15)",
   }[accentColor];
 
   const accentSelectedBg = {
@@ -112,6 +114,7 @@ export default function DarkSelect<
     emerald: "#059669",
     amber: "#d97706",
     blue: "#2563eb",
+    rose: "#e11d48",
   }[accentColor];
 
   // Resolve matching value object if a primitive (string | number) is passed
