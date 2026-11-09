@@ -12,7 +12,7 @@ QUEUE = "automation_queue"
 COMMANDS = "automation_commands"
 RUNS = "automation_runs"
 DEFAULT_COMMAND_TTL_SECONDS = 900
-VALID_SOURCES = ("linkedin", "indeed", "hirist", "naukri")
+VALID_SOURCES = ("linkedin", "indeed", "hirist", "naukri", "wellfound")
 DEDUPE_DAYS = 30
 MIN_INTERVAL_MINUTES = 30
 

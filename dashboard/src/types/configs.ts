@@ -107,6 +107,30 @@ export interface NaukriConfigData {
   [key: string]: any;
 }
 
+export interface WellfoundConfigData {
+  isEnabled?: boolean;
+  role?: string;
+  locationTagIds?: string;
+  remoteCompanyLocationTagIds?: string;
+  roleTagIds?: string;
+  skillTagIds?: string;
+  yearsExperienceMin?: string;
+  yearsExperienceMax?: string;
+  includeJobsWithoutExperience?: boolean;
+  jobTypes?: string;
+  workMode?: string;
+  salaryMin?: string;
+  salaryMax?: string;
+  maxJobs?: number;
+  apolloSignature?: string;
+  wfCfp?: string;
+  operationId?: string;
+  customInstructions?: string;
+  minScore?: number;
+  llmModel?: string;
+  [key: string]: any;
+}
+
 export interface UserSearchConfig {
   _id?: string;
   userId?: string;
@@ -117,6 +141,7 @@ export interface UserSearchConfig {
     indeed: IndeedConfigData;
     hirist: HiristConfigData;
     naukri: NaukriConfigData;
+    wellfound: WellfoundConfigData;
     [key: string]: any;
   };
   updatedAt?: string | Date;
@@ -130,6 +155,7 @@ export const DEFAULT_SEARCH_CONFIG: UserSearchConfig = {
     indeed: false,
     hirist: true,
     naukri: true,
+    wellfound: false,
   },
   autoApply: false,
   providers: {
@@ -213,6 +239,28 @@ export const DEFAULT_SEARCH_CONFIG: UserSearchConfig = {
       salaryMin: "",
       salaryCurrency: "INR",
       salaryPeriod: "Yearly",
+      customInstructions: "",
+      minScore: 75,
+      llmModel: "openai/gpt-oss-120b"
+    },
+    wellfound: {
+      isEnabled: false,
+      role: "",
+      locationTagIds: "",
+      remoteCompanyLocationTagIds: "",
+      roleTagIds: "",
+      skillTagIds: "",
+      yearsExperienceMin: "3",
+      yearsExperienceMax: "4",
+      includeJobsWithoutExperience: true,
+      jobTypes: "full_time",
+      workMode: "remote",
+      salaryMin: "",
+      salaryMax: "",
+      maxJobs: 30,
+      apolloSignature: "",
+      wfCfp: "",
+      operationId: "",
       customInstructions: "",
       minScore: 75,
       llmModel: "openai/gpt-oss-120b"

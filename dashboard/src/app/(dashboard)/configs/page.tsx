@@ -2,6 +2,7 @@ import LinkedInConfigurator from '@/components/ui/LinkedInConfigurator';
 import IndeedConfigurator from '@/components/ui/IndeedConfigurator';
 import HiristConfigurator from '@/components/ui/HiristConfigurator';
 import NaukriConfigurator from '@/components/ui/NaukriConfigurator';
+import WellfoundConfigurator from '@/components/ui/WellfoundConfigurator';
 import TemplateConfigurator from '@/components/ui/TemplateConfigurator';
 import AIPromptConfigurator from '@/components/ui/AIPromptConfigurator';
 import OffersTracker from '@/components/ui/OffersTracker';
@@ -25,6 +26,7 @@ export default function ConfigsPage() {
           <IndeedConfigurator />
           <HiristConfigurator />
           <NaukriConfigurator />
+          <WellfoundConfigurator />
           <AIPromptConfigurator />
         </div>
 

@@ -25,7 +25,7 @@ MCP_MARKER_FILE = os.path.join(ROOT_DIR, ".mcp_scrape.json")
 AUTH_STATUS_FILE = os.path.join(ROOT_DIR, ".pipeline_auth.json")
 RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scrape_runner.py")
 
-PROVIDERS = ("linkedin", "indeed", "hirist", "naukri")
+PROVIDERS = ("linkedin", "indeed", "hirist", "naukri", "wellfound")
 EXIT_RE = re.compile(r"\[MCP_SCRAPE_EXIT\] code=(-?\d+)")
 
 

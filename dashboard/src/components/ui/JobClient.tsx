@@ -475,7 +475,7 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
           <div className="flex flex-wrap items-center gap-2">
             {/* Source Selector */}
             <div className="flex flex-wrap items-center max-w-full bg-slate-950 rounded-xl p-1 border border-slate-800 text-xs">
-              {["ALL", "LINKEDIN", "INDEED", "HIRIST", "NAUKRI"].map(src => (
+              {["ALL", "LINKEDIN", "INDEED", "HIRIST", "NAUKRI", "WELLFOUND"].map(src => (
                 <button
                   key={src}
                   onClick={() => { setSourceFilter(src); setCurrentPage(1); }}
@@ -484,7 +484,7 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
                     : "text-slate-400 hover:text-slate-200"
                     }`}
                 >
-                  {src === "ALL" ? "All Sources" : src === "HIRIST" ? "Hirist" : src === "NAUKRI" ? "Naukri" : src}
+                  {src === "ALL" ? "All Sources" : src === "HIRIST" ? "Hirist" : src === "NAUKRI" ? "Naukri" : src === "WELLFOUND" ? "Wellfound" : src}
                 </button>
               ))}
             </div>

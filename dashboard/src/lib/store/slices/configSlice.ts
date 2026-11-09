@@ -153,6 +153,14 @@ export const configSlice = createSlice({
         }
       }
     );
+    builder.addMatcher(
+      configsApi.endpoints.getWellfoundConfig.matchFulfilled,
+      (state, action) => {
+        if (action.payload) {
+          state.config.providers.wellfound = action.payload;
+        }
+      }
+    );
 
     // 4. Provider-specific UPDATE matchers
     builder.addMatcher(
@@ -188,6 +196,15 @@ export const configSlice = createSlice({
         const updated = (action.payload as any)?.config || action.payload;
         if (updated) {
           state.config.providers.naukri = { ...state.config.providers.naukri, ...updated };
+        }
+      }
+    );
+    builder.addMatcher(
+      configsApi.endpoints.updateWellfoundConfig.matchFulfilled,
+      (state, action) => {
+        const updated = (action.payload as any)?.config || action.payload;
+        if (updated) {
+          state.config.providers.wellfound = { ...state.config.providers.wellfound, ...updated };
         }
       }
     );

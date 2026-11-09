@@ -39,8 +39,9 @@ import LinkedInConfigurator from "@/components/ui/LinkedInConfigurator";
 import IndeedConfigurator from "@/components/ui/IndeedConfigurator";
 import HiristConfigurator from "@/components/ui/HiristConfigurator";
 import NaukriConfigurator from "@/components/ui/NaukriConfigurator";
+import WellfoundConfigurator from "@/components/ui/WellfoundConfigurator";
 
-type ActiveTab = "console" | "linkedin" | "indeed" | "hirist" | "naukri" | string;
+type ActiveTab = "console" | "linkedin" | "indeed" | "hirist" | "naukri" | "wellfound" | string;
 
 const PROVIDER_STYLES: Record<string, { activeText: string; activeBg: string; activeBorder: string; dot: string; checkboxText: string }> = {
   linkedin: {
@@ -71,6 +72,13 @@ const PROVIDER_STYLES: Record<string, { activeText: string; activeBg: string; ac
     dot: "bg-amber-400",
     checkboxText: "text-amber-600 focus:ring-amber-500",
   },
+  wellfound: {
+    activeText: "text-rose-300",
+    activeBg: "bg-rose-950/50",
+    activeBorder: "border-rose-800/60",
+    dot: "bg-rose-400",
+    checkboxText: "text-rose-600 focus:ring-rose-500",
+  },
 };
 
 const DEFAULT_PROVIDER_LIST: ProviderMeta[] = [
@@ -78,6 +86,7 @@ const DEFAULT_PROVIDER_LIST: ProviderMeta[] = [
   { id: "indeed", name: "Indeed", description: "Indeed Jobs", isEnabled: false, isSelected: false },
   { id: "hirist", name: "Hirist", description: "Hirist.tech Jobs", isEnabled: true, isSelected: true },
   { id: "naukri", name: "Naukri", description: "Naukri.com Jobs", isEnabled: true, isSelected: true },
+  { id: "wellfound", name: "Wellfound", description: "Wellfound (AngelList) Startup Jobs", isEnabled: false, isSelected: false },
 ];
 
 export default function PipelineRunner() {
@@ -606,6 +615,13 @@ export default function PipelineRunner() {
       {activeTab === "naukri" && (
         <div>
           <NaukriConfigurator />
+        </div>
+      )}
+
+      {/* Tab 6: Wellfound Configurator */}
+      {activeTab === "wellfound" && (
+        <div>
+          <WellfoundConfigurator />
         </div>
       )}
 
