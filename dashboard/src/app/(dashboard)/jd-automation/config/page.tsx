@@ -14,6 +14,7 @@ import {
   HelpCircle,
   Lock,
   ChevronDown,
+  Layers,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
@@ -214,17 +215,17 @@ export default function JdAutomationConfigPage() {
   }
 
   return (
-    <div className="space-y-8 pb-16">
+    <div className="space-y-6 pb-16">
       {/* RLS Security Banner */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 bg-slate-900/60 border border-slate-800 rounded-2xl gap-3">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-3.5 bg-[var(--surface)] border border-[var(--border-hairline)] rounded-xl gap-3">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-xl">
-            <ShieldCheck className="w-5 h-5" />
+          <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/[0.08] text-slate-300 flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-4 h-4" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">Application-Level RLS Active</span>
-              <span className="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded-full border border-slate-700">user_id scoped</span>
+              <span className="text-xs font-semibold text-white">Application-level isolation active</span>
+              <span className="text-[10px] font-mono bg-white/[0.04] text-slate-400 px-2 py-0.5 rounded-md border border-white/[0.08]">user_id scoped</span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5">
               These outreach parameters are isolated to your account in MongoDB and govern all email, WhatsApp, and InMail drafts.
@@ -234,42 +235,42 @@ export default function JdAutomationConfigPage() {
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={handleResetAll}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200 bg-slate-800/80 hover:bg-slate-800 border border-slate-700 rounded-xl transition"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200 bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] rounded-lg transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset Defaults</span>
+            <span>Reset defaults</span>
           </button>
           <button
             onClick={handleSave}
             disabled={isSaving || !hasChanges}
-            className={`flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-xl transition shadow-lg ${
+            className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors ${
               hasChanges
-                ? "bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-amber-500/20"
-                : "bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed"
+                ? "bg-blue-600 hover:bg-blue-500 text-white"
+                : "bg-white/[0.02] text-slate-600 border border-white/[0.04] cursor-not-allowed"
             }`}
           >
             <Save className="w-3.5 h-3.5" />
-            <span>{isSaving ? "Saving..." : hasChanges ? "Save Changes" : "Saved"}</span>
+            <span>{isSaving ? "Saving..." : hasChanges ? "Save changes" : "Saved"}</span>
           </button>
         </div>
       </div>
 
       {/* Grid: Main Sections */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
         
         {/* SECTION 1: ARCHETYPES & STRATEGY */}
-        <div className="p-6 bg-slate-900/60 border border-slate-800/80 rounded-3xl space-y-5">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+        <div className="p-5 bg-[var(--surface)] border border-[var(--border-hairline)] rounded-xl space-y-4 shadow-sm">
+          <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
             <div>
-              <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-amber-400" />
-                Writing Archetypes
+              <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-2">
+                <Layers className="w-3.5 h-3.5 text-slate-400" />
+                Writing archetypes
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">Toggle allowed AI message frameworks and define default preference.</p>
             </div>
           </div>
 
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             {(Object.keys(ARCHETYPE_DESCRIPTIONS) as OutreachArchetype[]).map((archKey) => {
               const meta = ARCHETYPE_DESCRIPTIONS[archKey];
               const isEnabled = form.archetypes?.enabled?.includes(archKey) ?? true;
@@ -277,40 +278,40 @@ export default function JdAutomationConfigPage() {
                 <div
                   key={archKey}
                   onClick={() => toggleArchetype(archKey)}
-                  className={`p-3.5 rounded-2xl border transition cursor-pointer select-none ${
+                  className={`p-3 rounded-lg border transition-colors cursor-pointer select-none ${
                     isEnabled
-                      ? "bg-slate-800/50 border-amber-500/40 text-slate-200 shadow-sm"
-                      : "bg-slate-950/40 border-slate-800/60 text-slate-500 opacity-60"
+                      ? "bg-white/[0.06] border-white/[0.12] text-slate-200"
+                      : "bg-black/20 border-white/[0.04] text-slate-500 opacity-60"
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1">
                     <div className="flex items-center gap-2">
                       <div
-                        className={`w-4 h-4 rounded-md border flex items-center justify-center ${
+                        className={`w-3.5 h-3.5 rounded border flex items-center justify-center ${
                           isEnabled
-                            ? "bg-amber-500 border-amber-400 text-slate-950"
-                            : "border-slate-700 bg-slate-900"
+                            ? "bg-blue-600 border-blue-500 text-white"
+                            : "border-slate-700 bg-black/40"
                         }`}
                       >
-                        {isEnabled && <CheckCircle2 className="w-3.5 h-3.5 stroke-[3]" />}
+                        {isEnabled && <CheckCircle2 className="w-3 h-3 stroke-[3]" />}
                       </div>
-                      <span className="text-xs font-bold text-slate-200">{meta.name}</span>
+                      <span className="text-xs font-medium text-slate-200">{meta.name}</span>
                     </div>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-amber-400/90">
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-slate-300">
                       {meta.tag}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-400 pl-6">{meta.description}</p>
-                  <p className="text-[11px] text-slate-500 pl-6 mt-1 italic font-mono">{meta.example}</p>
+                  <p className="text-xs text-slate-400 pl-5">{meta.description}</p>
+                  <p className="text-[11px] text-slate-500 pl-5 mt-1 italic font-mono">{meta.example}</p>
                 </div>
               );
             })}
           </div>
 
           {/* Archetype Preference */}
-          <div className="pt-2 border-t border-slate-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="pt-2 border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <label className="text-xs font-semibold text-slate-300">Default Archetype Strategy</label>
+              <label className="text-xs font-medium text-slate-300">Default archetype strategy</label>
               <p className="text-[11px] text-slate-500">Pick a forced archetype or rotate dynamically.</p>
             </div>
             <select
@@ -321,9 +322,9 @@ export default function JdAutomationConfigPage() {
                   archetypes: { ...prev.archetypes, preference: e.target.value as any },
                 }))
               }
-              className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-amber-400"
+              className="bg-black/30 border border-white/[0.08] text-slate-200 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-white/20 font-mono"
             >
-              <option value="random">Dynamic Rotation (Random)</option>
+              <option value="random">Dynamic rotation (random)</option>
               {form.archetypes?.enabled?.map((a) => (
                 <option key={a} value={a}>
                   Always use {ARCHETYPE_DESCRIPTIONS[a]?.name}
@@ -334,14 +335,14 @@ export default function JdAutomationConfigPage() {
         </div>
 
         {/* SECTION 2: OPENER STYLE & INFERENCE MODEL */}
-        <div className="space-y-8">
+        <div className="space-y-6">
           
           {/* Opener Style */}
-          <div className="p-6 bg-slate-900/60 border border-slate-800/80 rounded-3xl space-y-4">
-            <div className="border-b border-slate-800 pb-3">
-              <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-                <Sliders className="w-4 h-4 text-amber-400" />
-                Opener Hook Style
+          <div className="p-5 bg-[var(--surface)] border border-[var(--border-hairline)] rounded-xl space-y-3.5 shadow-sm">
+            <div className="border-b border-white/[0.06] pb-2.5">
+              <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-2">
+                <Sliders className="w-3.5 h-3.5 text-slate-400" />
+                Opener hook style
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">Controls how the first sentence introduces your value proposition.</p>
             </div>
@@ -358,10 +359,10 @@ export default function JdAutomationConfigPage() {
                         opener: { preference: opt.id },
                       }))
                     }
-                    className={`flex items-start gap-3 p-3 rounded-2xl border transition cursor-pointer ${
+                    className={`flex items-start gap-2.5 p-2.5 rounded-lg border transition-colors cursor-pointer ${
                       selected
-                        ? "bg-slate-800/60 border-amber-500/50 text-slate-200"
-                        : "bg-slate-950/30 border-slate-800/60 text-slate-400 hover:bg-slate-800/30"
+                        ? "bg-white/[0.08] border-white/[0.14] text-slate-200"
+                        : "bg-black/20 border-white/[0.04] text-slate-400 hover:bg-white/[0.02]"
                     }`}
                   >
                     <input
@@ -369,10 +370,10 @@ export default function JdAutomationConfigPage() {
                       name="openerPreference"
                       checked={selected}
                       onChange={() => {}}
-                      className="mt-0.5 text-amber-500 focus:ring-0 cursor-pointer"
+                      className="mt-0.5 text-blue-500 focus:ring-0 cursor-pointer"
                     />
                     <div>
-                      <div className="text-xs font-bold text-slate-200">{opt.label}</div>
+                      <div className="text-xs font-medium text-slate-200">{opt.label}</div>
                       <div className="text-[11px] text-slate-400 mt-0.5">{opt.desc}</div>
                     </div>
                   </label>
@@ -382,18 +383,18 @@ export default function JdAutomationConfigPage() {
           </div>
 
           {/* AI Model & Generation Engine */}
-          <div className="p-6 bg-slate-900/60 border border-slate-800/80 rounded-3xl space-y-4">
-            <div className="border-b border-slate-800 pb-3">
-              <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-amber-400" />
-                LLM Inference & Generation Engine
+          <div className="p-5 bg-[var(--surface)] border border-[var(--border-hairline)] rounded-xl space-y-3.5 shadow-sm">
+            <div className="border-b border-white/[0.06] pb-2.5">
+              <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-2">
+                <Sliders className="w-3.5 h-3.5 text-slate-400" />
+                LLM inference & generation engine
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">Model parameters driving outreach generation via Groq.</p>
             </div>
 
-            <div className="space-y-4">
+            <div className="space-y-3">
               <div>
-                <label className="text-xs font-semibold text-slate-300 block mb-1.5">Writer Model</label>
+                <label className="text-xs font-medium text-slate-300 block mb-1">Writer model</label>
                 <select
                   value={form.aiModel?.model || "openai/gpt-oss-120b"}
                   onChange={(e) =>
@@ -402,7 +403,7 @@ export default function JdAutomationConfigPage() {
                       aiModel: { ...prev.aiModel, model: e.target.value },
                     }))
                   }
-                  className="w-full bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-xl px-3 py-2.5 focus:outline-none focus:border-amber-400"
+                  className="w-full bg-black/30 border border-white/[0.08] text-slate-200 text-xs rounded-lg px-3 py-2 focus:outline-none focus:border-white/20 font-mono"
                 >
                   {AVAILABLE_MODELS.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -414,8 +415,8 @@ export default function JdAutomationConfigPage() {
 
               <div>
                 <div className="flex justify-between items-center mb-1">
-                  <label className="text-xs font-semibold text-slate-300">Creativity / Temperature</label>
-                  <span className="text-xs font-mono text-amber-400 font-bold">{form.aiModel?.temperature ?? 0.8}</span>
+                  <label className="text-xs font-medium text-slate-300">Creativity / Temperature</label>
+                  <span className="text-xs font-mono text-slate-200 font-medium">{form.aiModel?.temperature ?? 0.8}</span>
                 </div>
                 <input
                   type="range"
@@ -429,19 +430,19 @@ export default function JdAutomationConfigPage() {
                       aiModel: { ...prev.aiModel, temperature: parseFloat(e.target.value) },
                     }))
                   }
-                  className="w-full accent-amber-500 cursor-pointer"
+                  className="w-full accent-blue-500 cursor-pointer"
                 />
-                <div className="flex justify-between text-[10px] text-slate-500 font-mono mt-1">
-                  <span>0.2 (Strict / Precise)</span>
-                  <span>0.8 (Balanced Default)</span>
-                  <span>1.0 (Highly Creative)</span>
+                <div className="flex justify-between text-[10px] text-slate-500 font-mono mt-0.5">
+                  <span>0.2 (strict)</span>
+                  <span>0.8 (balanced)</span>
+                  <span>1.0 (creative)</span>
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-slate-800/60 flex items-center justify-between">
+              <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between">
                 <div>
-                  <span className="text-xs font-semibold text-slate-300 block">Default JD Automation Mode</span>
-                  <span className="text-[11px] text-slate-500">Choose between immediate heuristic parsing or deep AI outreach generation.</span>
+                  <span className="text-xs font-medium text-slate-300 block">Default JD automation mode</span>
+                  <span className="text-[11px] text-slate-500">Choose between heuristic parsing or deep AI outreach generation.</span>
                 </div>
                 <select
                   value={form.aiModel?.defaultMode || "full"}
@@ -451,10 +452,10 @@ export default function JdAutomationConfigPage() {
                       aiModel: { ...prev.aiModel, defaultMode: e.target.value as any },
                     }))
                   }
-                  className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-xl px-3 py-2 focus:outline-none focus:border-amber-400"
+                  className="bg-black/30 border border-white/[0.08] text-slate-200 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-white/20 font-mono"
                 >
-                  <option value="full">Full AI Draft Generation</option>
-                  <option value="fast">Fast Heuristic Only</option>
+                  <option value="full">Full AI draft generation</option>
+                  <option value="fast">Fast heuristic only</option>
                 </select>
               </div>
             </div>
@@ -465,12 +466,12 @@ export default function JdAutomationConfigPage() {
       </div>
 
       {/* SECTION 3: WORD LIMITS & CONSTRAINTS */}
-      <div className="p-6 bg-slate-900/60 border border-slate-800/80 rounded-3xl space-y-5">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+      <div className="p-5 bg-[var(--surface)] border border-[var(--border-hairline)] rounded-xl space-y-4 shadow-sm">
+        <div className="flex items-center justify-between border-b border-white/[0.06] pb-2.5">
           <div>
-            <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-amber-400" />
-              Word Count & Channel Constraints
+            <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-2">
+              <Sliders className="w-3.5 h-3.5 text-slate-400" />
+              Word count & channel constraints
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
               The deterministic checker rejects drafts outside these limits and triggers an automatic repair pass.
@@ -478,13 +479,13 @@ export default function JdAutomationConfigPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {/* Email */}
-          <div className="p-4 bg-slate-950/40 border border-slate-800/70 rounded-2xl space-y-3">
-            <span className="text-xs font-bold text-slate-200 block">Cold Email</span>
-            <div className="flex items-center gap-3">
+          <div className="p-3 bg-black/20 border border-white/[0.06] rounded-lg space-y-2.5">
+            <span className="text-xs font-medium text-slate-200 block">Cold email</span>
+            <div className="flex items-center gap-2.5">
               <div className="flex-1">
-                <label className="text-[10px] text-slate-400 block mb-1">Min Words</label>
+                <label className="text-[10px] text-slate-400 block mb-1">Min words</label>
                 <input
                   type="number"
                   min="30"
@@ -499,11 +500,11 @@ export default function JdAutomationConfigPage() {
                       },
                     }))
                   }
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 font-mono"
+                  className="w-full bg-black/30 border border-white/[0.08] rounded-md px-2 py-1 text-xs text-slate-200 font-mono"
                 />
               </div>
               <div className="flex-1">
-                <label className="text-[10px] text-slate-400 block mb-1">Max Words</label>
+                <label className="text-[10px] text-slate-400 block mb-1">Max words</label>
                 <input
                   type="number"
                   min="80"
@@ -518,19 +519,19 @@ export default function JdAutomationConfigPage() {
                       },
                     }))
                   }
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 font-mono"
+                  className="w-full bg-black/30 border border-white/[0.08] rounded-md px-2 py-1 text-xs text-slate-200 font-mono"
                 />
               </div>
             </div>
-            <p className="text-[11px] text-slate-500">Default: 70–160 words (target: ~75 words).</p>
+            <p className="text-[11px] font-mono text-slate-500">Target: ~75 words (70–160)</p>
           </div>
 
           {/* Follow-up */}
-          <div className="p-4 bg-slate-950/40 border border-slate-800/70 rounded-2xl space-y-3">
-            <span className="text-xs font-bold text-slate-200 block">Follow-Up Email</span>
-            <div className="flex items-center gap-3">
+          <div className="p-3 bg-black/20 border border-white/[0.06] rounded-lg space-y-2.5">
+            <span className="text-xs font-medium text-slate-200 block">Follow-up email</span>
+            <div className="flex items-center gap-2.5">
               <div className="flex-1">
-                <label className="text-[10px] text-slate-400 block mb-1">Min Words</label>
+                <label className="text-[10px] text-slate-400 block mb-1">Min words</label>
                 <input
                   type="number"
                   min="15"
@@ -545,11 +546,11 @@ export default function JdAutomationConfigPage() {
                       },
                     }))
                   }
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 font-mono"
+                  className="w-full bg-black/30 border border-white/[0.08] rounded-md px-2 py-1 text-xs text-slate-200 font-mono"
                 />
               </div>
               <div className="flex-1">
-                <label className="text-[10px] text-slate-400 block mb-1">Max Words</label>
+                <label className="text-[10px] text-slate-400 block mb-1">Max words</label>
                 <input
                   type="number"
                   min="40"
@@ -564,19 +565,19 @@ export default function JdAutomationConfigPage() {
                       },
                     }))
                   }
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 font-mono"
+                  className="w-full bg-black/30 border border-white/[0.08] rounded-md px-2 py-1 text-xs text-slate-200 font-mono"
                 />
               </div>
             </div>
-            <p className="text-[11px] text-slate-500">Default: 25–80 words.</p>
+            <p className="text-[11px] font-mono text-slate-500">Target: 25–80 words</p>
           </div>
 
           {/* InMail */}
-          <div className="p-4 bg-slate-950/40 border border-slate-800/70 rounded-2xl space-y-3">
-            <span className="text-xs font-bold text-slate-200 block">LinkedIn InMail</span>
-            <div className="flex items-center gap-3">
+          <div className="p-3 bg-black/20 border border-white/[0.06] rounded-lg space-y-2.5">
+            <span className="text-xs font-medium text-slate-200 block">LinkedIn InMail</span>
+            <div className="flex items-center gap-2.5">
               <div className="flex-1">
-                <label className="text-[10px] text-slate-400 block mb-1">Min Words</label>
+                <label className="text-[10px] text-slate-400 block mb-1">Min words</label>
                 <input
                   type="number"
                   min="20"
@@ -591,11 +592,11 @@ export default function JdAutomationConfigPage() {
                       },
                     }))
                   }
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 font-mono"
+                  className="w-full bg-black/30 border border-white/[0.08] rounded-md px-2 py-1 text-xs text-slate-200 font-mono"
                 />
               </div>
               <div className="flex-1">
-                <label className="text-[10px] text-slate-400 block mb-1">Max Words</label>
+                <label className="text-[10px] text-slate-400 block mb-1">Max words</label>
                 <input
                   type="number"
                   min="70"
@@ -610,19 +611,19 @@ export default function JdAutomationConfigPage() {
                       },
                     }))
                   }
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 font-mono"
+                  className="w-full bg-black/30 border border-white/[0.08] rounded-md px-2 py-1 text-xs text-slate-200 font-mono"
                 />
               </div>
             </div>
-            <p className="text-[11px] text-slate-500">Default: 50–120 words.</p>
+            <p className="text-[11px] font-mono text-slate-500">Target: 50–120 words</p>
           </div>
 
           {/* WhatsApp */}
-          <div className="p-4 bg-slate-950/40 border border-slate-800/70 rounded-2xl space-y-3">
-            <span className="text-xs font-bold text-slate-200 block">WhatsApp Message</span>
-            <div className="flex items-center gap-3">
+          <div className="p-3 bg-black/20 border border-white/[0.06] rounded-lg space-y-2.5">
+            <span className="text-xs font-medium text-slate-200 block">WhatsApp message</span>
+            <div className="flex items-center gap-2.5">
               <div className="flex-1">
-                <label className="text-[10px] text-slate-400 block mb-1">Min Words</label>
+                <label className="text-[10px] text-slate-400 block mb-1">Min words</label>
                 <input
                   type="number"
                   min="10"
@@ -637,11 +638,11 @@ export default function JdAutomationConfigPage() {
                       },
                     }))
                   }
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 font-mono"
+                  className="w-full bg-black/30 border border-white/[0.08] rounded-md px-2 py-1 text-xs text-slate-200 font-mono"
                 />
               </div>
               <div className="flex-1">
-                <label className="text-[10px] text-slate-400 block mb-1">Max Words</label>
+                <label className="text-[10px] text-slate-400 block mb-1">Max words</label>
                 <input
                   type="number"
                   min="30"
@@ -656,19 +657,19 @@ export default function JdAutomationConfigPage() {
                       },
                     }))
                   }
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 font-mono"
+                  className="w-full bg-black/30 border border-white/[0.08] rounded-md px-2 py-1 text-xs text-slate-200 font-mono"
                 />
               </div>
             </div>
-            <p className="text-[11px] text-slate-500">Default: 20–60 words.</p>
+            <p className="text-[11px] font-mono text-slate-500">Target: 20–60 words</p>
           </div>
 
           {/* LinkedIn Note */}
-          <div className="p-4 bg-slate-950/40 border border-slate-800/70 rounded-2xl space-y-3">
-            <span className="text-xs font-bold text-slate-200 block">LinkedIn Connection Note</span>
-            <div className="flex items-center gap-3">
+          <div className="p-3 bg-black/20 border border-white/[0.06] rounded-lg space-y-2.5">
+            <span className="text-xs font-medium text-slate-200 block">LinkedIn connection note</span>
+            <div className="flex items-center gap-2.5">
               <div className="flex-1">
-                <label className="text-[10px] text-slate-400 block mb-1">Max Words</label>
+                <label className="text-[10px] text-slate-400 block mb-1">Max words</label>
                 <input
                   type="number"
                   min="20"
@@ -683,11 +684,11 @@ export default function JdAutomationConfigPage() {
                       },
                     }))
                   }
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 font-mono"
+                  className="w-full bg-black/30 border border-white/[0.08] rounded-md px-2 py-1 text-xs text-slate-200 font-mono"
                 />
               </div>
               <div className="flex-1">
-                <label className="text-[10px] text-slate-400 block mb-1">Max Characters</label>
+                <label className="text-[10px] text-slate-400 block mb-1">Max chars</label>
                 <input
                   type="number"
                   min="150"
@@ -702,22 +703,22 @@ export default function JdAutomationConfigPage() {
                       },
                     }))
                   }
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 font-mono"
+                  className="w-full bg-black/30 border border-white/[0.08] rounded-md px-2 py-1 text-xs text-slate-200 font-mono"
                 />
               </div>
             </div>
-            <p className="text-[11px] text-slate-500">LinkedIn hard limit: 300 characters.</p>
+            <p className="text-[11px] font-mono text-slate-500">Hard limit: 300 characters</p>
           </div>
         </div>
       </div>
 
       {/* SECTION 4: BANNED PHRASES & CLICHES */}
-      <div className="p-6 bg-slate-900/60 border border-slate-800/80 rounded-3xl space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-800 pb-3 gap-2">
+      <div className="p-5 bg-[var(--surface)] border border-[var(--border-hairline)] rounded-xl space-y-3.5 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-white/[0.06] pb-2.5 gap-2">
           <div>
-            <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-amber-400" />
-              Banned Words, Buzzwords & Clichés
+            <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-2">
+              <AlertCircle className="w-3.5 h-3.5 text-slate-400" />
+              Banned words & clichés
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
               Any generated draft containing these words will be rejected by the deterministic checker.
@@ -725,9 +726,9 @@ export default function JdAutomationConfigPage() {
           </div>
           <button
             onClick={handleResetBannedPhrases}
-            className="text-xs text-amber-400/90 hover:text-amber-300 transition"
+            className="text-xs text-slate-400 hover:text-white transition-colors"
           >
-            Reset Banned Words
+            Reset defaults
           </button>
         </div>
 
@@ -739,11 +740,11 @@ export default function JdAutomationConfigPage() {
             value={newBannedPhrase}
             onChange={(e) => setNewBannedPhrase(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleAddBannedPhrase()}
-            className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-amber-400"
+            className="flex-1 bg-black/30 border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs font-mono text-slate-200 focus:outline-none focus:border-white/20"
           />
           <button
             onClick={handleAddBannedPhrase}
-            className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl flex items-center gap-1 border border-slate-700"
+            className="px-3 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 text-xs font-medium rounded-lg flex items-center gap-1 border border-white/[0.08] transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add</span>
@@ -751,16 +752,16 @@ export default function JdAutomationConfigPage() {
         </div>
 
         {/* Tag chips */}
-        <div className="flex flex-wrap gap-2 pt-2">
+        <div className="flex flex-wrap gap-1.5 pt-1">
           {(form.bannedPhrases || []).map((phrase) => (
             <span
               key={phrase}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-950/80 border border-slate-800 text-xs text-slate-300 font-mono group hover:border-slate-700"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/[0.08] text-xs text-slate-300 font-mono group hover:border-white/[0.14]"
             >
               <span>{phrase}</span>
               <button
                 onClick={() => handleRemoveBannedPhrase(phrase)}
-                className="text-slate-500 hover:text-red-400 transition"
+                className="text-slate-500 hover:text-rose-400 transition-colors"
                 title="Remove phrase"
               >
                 ×
@@ -771,14 +772,14 @@ export default function JdAutomationConfigPage() {
       </div>
 
       {/* SECTION 5: CUSTOM STYLE GUIDELINES */}
-      <div className="p-6 bg-slate-900/60 border border-slate-800/80 rounded-3xl space-y-4">
-        <div className="border-b border-slate-800 pb-3">
-          <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-amber-400" />
-            Custom Tone & Persona Directives
+      <div className="p-5 bg-[var(--surface)] border border-[var(--border-hairline)] rounded-xl space-y-3.5 shadow-sm">
+        <div className="border-b border-white/[0.06] pb-2.5">
+          <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-2">
+            <Sliders className="w-3.5 h-3.5 text-slate-400" />
+            Custom tone & persona directives
           </h3>
           <p className="text-xs text-slate-400 mt-0.5">
-            Additional instructions appended to the LLM system prompt. Use this to focus on specific strengths or personality traits.
+            Additional instructions appended to the LLM system prompt. Focus on specific strengths or personality traits.
           </p>
         </div>
 
@@ -792,26 +793,26 @@ export default function JdAutomationConfigPage() {
               styleGuidelines: e.target.value,
             }))
           }
-          className="w-full bg-slate-950 border border-slate-700 rounded-2xl p-4 text-xs text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-amber-400 font-sans leading-relaxed"
+          className="w-full bg-black/30 border border-white/[0.08] rounded-lg p-3 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-white/20 font-sans leading-relaxed"
         />
       </div>
 
       {/* SECTION 6: SIGNATURE & CONTACT DETAILS */}
-      <div className="p-6 bg-slate-900/60 border border-slate-800/80 rounded-3xl space-y-5">
-        <div className="border-b border-slate-800 pb-3">
-          <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-            <Lock className="w-4 h-4 text-amber-400" />
-            Deterministic Signature & Contact Details
+      <div className="p-5 bg-[var(--surface)] border border-[var(--border-hairline)] rounded-xl space-y-4 shadow-sm">
+        <div className="border-b border-white/[0.06] pb-2.5">
+          <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-2">
+            <Lock className="w-3.5 h-3.5 text-slate-400" />
+            Deterministic signature & contact details
           </h3>
           <p className="text-xs text-slate-400 mt-0.5">
             The signature is attached deterministically outside of LLM generation so candidate details are never hallucinated.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="space-y-3">
             <div>
-              <label className="text-xs font-semibold text-slate-300 block mb-1.5">Sign-off Salutation</label>
+              <label className="text-xs font-medium text-slate-300 block mb-1">Sign-off salutation</label>
               <input
                 type="text"
                 placeholder="Best, / Regards, / Cheers,"
@@ -822,23 +823,23 @@ export default function JdAutomationConfigPage() {
                     signature: { ...prev.signature, signoff: e.target.value },
                   }))
                 }
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-amber-400"
+                className="w-full bg-black/30 border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-white/20 font-mono"
               />
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-slate-300 block">Include Contact Badges in Signature</label>
-              <div className="space-y-2">
+              <label className="text-xs font-medium text-slate-300 block">Include contact badges</label>
+              <div className="space-y-1.5">
                 {[
-                  { key: "includePhone", label: "Candidate Phone Number" },
-                  { key: "includeLinkedin", label: "LinkedIn Profile URL" },
-                  { key: "includeGithub", label: "GitHub Profile URL" },
+                  { key: "includePhone", label: "Candidate phone number" },
+                  { key: "includeLinkedin", label: "LinkedIn profile URL" },
+                  { key: "includeGithub", label: "GitHub profile URL" },
                 ].map(({ key, label }) => {
                   const checked = (form.signature as any)?.[key] ?? true;
                   return (
                     <label
                       key={key}
-                      className="flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer select-none"
+                      className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none"
                     >
                       <input
                         type="checkbox"
@@ -849,7 +850,7 @@ export default function JdAutomationConfigPage() {
                             signature: { ...prev.signature, [key]: e.target.checked },
                           }))
                         }
-                        className="rounded border-slate-700 bg-slate-950 text-amber-500 focus:ring-0"
+                        className="w-3.5 h-3.5 rounded border-slate-700 bg-black/40 text-blue-500 focus:ring-0 cursor-pointer"
                       />
                       <span>{label}</span>
                     </label>
@@ -860,16 +861,16 @@ export default function JdAutomationConfigPage() {
           </div>
 
           {/* Custom links */}
-          <div className="space-y-3">
-            <label className="text-xs font-semibold text-slate-300 block">Custom Portfolio & Project Links</label>
-            <div className="space-y-2">
+          <div className="space-y-2.5">
+            <label className="text-xs font-medium text-slate-300 block">Custom portfolio & project links</label>
+            <div className="space-y-1.5">
               {(form.signature?.customLinks || []).map((link, idx) => (
-                <div key={idx} className="flex items-center gap-2 p-2 bg-slate-950 rounded-xl border border-slate-800 text-xs">
-                  <span className="font-semibold text-slate-200">{link.label}:</span>
+                <div key={idx} className="flex items-center gap-2 p-2 bg-black/20 rounded-lg border border-white/[0.06] text-xs">
+                  <span className="font-medium text-slate-200">{link.label}:</span>
                   <span className="text-slate-400 font-mono truncate flex-1">{link.url}</span>
                   <button
                     onClick={() => handleRemoveCustomLink(idx)}
-                    className="text-slate-500 hover:text-red-400 p-1"
+                    className="text-slate-500 hover:text-rose-400 p-1 transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -882,18 +883,18 @@ export default function JdAutomationConfigPage() {
                   placeholder="Label (e.g. Portfolio)"
                   value={newLink.label}
                   onChange={(e) => setNewLink((p) => ({ ...p, label: e.target.value }))}
-                  className="w-1/3 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200"
+                  className="w-1/3 bg-black/30 border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 font-mono"
                 />
                 <input
                   type="url"
                   placeholder="https://..."
                   value={newLink.url}
                   onChange={(e) => setNewLink((p) => ({ ...p, url: e.target.value }))}
-                  className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200"
+                  className="flex-1 bg-black/30 border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 font-mono"
                 />
                 <button
                   onClick={handleAddCustomLink}
-                  className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl border border-slate-700"
+                  className="px-3 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-slate-200 text-xs font-medium rounded-lg border border-white/[0.08] transition-colors"
                 >
                   Add
                 </button>
@@ -905,10 +906,10 @@ export default function JdAutomationConfigPage() {
 
       {/* Floating Save Action Bar */}
       {hasChanges && (
-        <div className="sticky bottom-6 z-20 max-w-xl mx-auto p-4 bg-slate-900/90 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl flex items-center justify-between gap-4 animate-in fade-in slide-in-from-bottom-3 duration-200">
-          <div className="flex items-center gap-2 text-xs text-amber-400 font-medium">
-            <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-            <span>You have unsaved configuration changes.</span>
+        <div className="sticky bottom-6 z-20 max-w-lg mx-auto p-3 bg-black/80 backdrop-blur-md border border-white/[0.12] rounded-xl shadow-xl flex items-center justify-between gap-4 animate-in fade-in slide-in-from-bottom-2 duration-150">
+          <div className="flex items-center gap-2 text-xs text-slate-300 font-medium">
+            <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
+            <span>Unsaved configuration changes</span>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -916,16 +917,16 @@ export default function JdAutomationConfigPage() {
                 if (serverConfig) setForm(serverConfig);
                 setHasChanges(false);
               }}
-              className="px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200 transition"
+              className="px-2.5 py-1 text-xs text-slate-400 hover:text-slate-200 transition-colors"
             >
               Discard
             </button>
             <button
               onClick={handleSave}
               disabled={isSaving}
-              className="px-4 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl transition shadow-md shadow-amber-500/20"
+              className="px-3.5 py-1 bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs rounded-lg transition-colors"
             >
-              {isSaving ? "Saving..." : "Save Changes"}
+              {isSaving ? "Saving..." : "Save changes"}
             </button>
           </div>
         </div>

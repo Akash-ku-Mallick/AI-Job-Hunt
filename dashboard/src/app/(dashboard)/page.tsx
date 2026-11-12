@@ -12,11 +12,11 @@ export const dynamic = 'force-dynamic';
 export default function Home() {
 
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 font-sans antialiased">
+    <main className="min-h-screen bg-[var(--background)] text-slate-100 font-sans antialiased">
       <PageHeader
-        title="Job Hunt Dashboard"
+        title="Overview"
         icon={Briefcase}
-        description="Pluggable multi-provider scraper, 2-tier fast filtering, and AI outreach automation."
+        description="Multi-provider ingestion telemetry, candidate filtering, and dispatch pipelines."
       />
       <div className="p-4 sm:p-6 lg:p-8">
       <div className="max-w-7xl mx-auto space-y-6">
@@ -34,8 +34,8 @@ export default function Home() {
         <OffersTracker />
 
         {/* Filtered Scraped Jobs Grid - Powered by GET /api/jobs via RTK Query */}
-        <div className="pt-4 border-t border-slate-800/80">
-          <Suspense fallback={<div className="p-8 text-center text-xs text-slate-500">Loading jobs...</div>}>
+        <div className="pt-4 border-t border-[var(--border-hairline)]">
+          <Suspense fallback={<div className="p-8 text-center text-xs text-slate-500 font-mono">Loading jobs...</div>}>
             <JobClient />
           </Suspense>
         </div>

@@ -45,39 +45,39 @@ type ActiveTab = "console" | "linkedin" | "indeed" | "hirist" | "naukri" | "well
 
 const PROVIDER_STYLES: Record<string, { activeText: string; activeBg: string; activeBorder: string; dot: string; checkboxText: string }> = {
   linkedin: {
-    activeText: "text-sky-300",
-    activeBg: "bg-sky-950/50",
-    activeBorder: "border-sky-800/60",
+    activeText: "text-slate-200",
+    activeBg: "bg-white/[0.08]",
+    activeBorder: "border-white/[0.14]",
     dot: "bg-sky-400",
-    checkboxText: "text-sky-600 focus:ring-sky-500",
+    checkboxText: "text-blue-500 focus:ring-0",
   },
   indeed: {
-    activeText: "text-blue-300",
-    activeBg: "bg-blue-950/50",
-    activeBorder: "border-blue-800/60",
+    activeText: "text-slate-200",
+    activeBg: "bg-white/[0.08]",
+    activeBorder: "border-white/[0.14]",
     dot: "bg-blue-400",
-    checkboxText: "text-blue-600 focus:ring-blue-500",
+    checkboxText: "text-blue-500 focus:ring-0",
   },
   hirist: {
-    activeText: "text-teal-300",
-    activeBg: "bg-teal-950/50",
-    activeBorder: "border-teal-800/60",
+    activeText: "text-slate-200",
+    activeBg: "bg-white/[0.08]",
+    activeBorder: "border-white/[0.14]",
     dot: "bg-teal-400",
-    checkboxText: "text-teal-600 focus:ring-teal-500",
+    checkboxText: "text-blue-500 focus:ring-0",
   },
   naukri: {
-    activeText: "text-amber-300",
-    activeBg: "bg-amber-950/50",
-    activeBorder: "border-amber-800/60",
+    activeText: "text-slate-200",
+    activeBg: "bg-white/[0.08]",
+    activeBorder: "border-white/[0.14]",
     dot: "bg-amber-400",
-    checkboxText: "text-amber-600 focus:ring-amber-500",
+    checkboxText: "text-blue-500 focus:ring-0",
   },
   wellfound: {
-    activeText: "text-rose-300",
-    activeBg: "bg-rose-950/50",
-    activeBorder: "border-rose-800/60",
+    activeText: "text-slate-200",
+    activeBg: "bg-white/[0.08]",
+    activeBorder: "border-white/[0.14]",
     dot: "bg-rose-400",
-    checkboxText: "text-rose-600 focus:ring-rose-500",
+    checkboxText: "text-blue-500 focus:ring-0",
   },
 };
 
@@ -297,12 +297,12 @@ export default function PipelineRunner() {
 
   const getStartButtonClass = () => {
     if (!hasSelectedSources) {
-      return "bg-slate-800/60 text-slate-500 border border-slate-700/50 cursor-not-allowed shadow-none";
+      return "bg-white/[0.04] text-slate-500 border border-white/[0.06] cursor-not-allowed";
     }
     if (status === "Failed") {
-      return "bg-rose-600/90 hover:bg-rose-500 text-white shadow-md shadow-rose-600/20 border border-rose-500/30 active:scale-95 cursor-pointer";
+      return "bg-rose-600 hover:bg-rose-500 text-white cursor-pointer";
     }
-    return "bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/25 border border-indigo-500/30 active:scale-95 cursor-pointer";
+    return "bg-blue-600 hover:bg-blue-500 text-white cursor-pointer";
   };
 
   const getRunningStatusLabel = () => {
@@ -319,78 +319,89 @@ export default function PipelineRunner() {
   };
 
   return (
-    <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-4 sm:p-6 shadow-xl flex flex-col w-full min-w-0 space-y-5">
+    <div className="bg-[var(--surface)] border border-[var(--border-hairline)] rounded-xl p-4 sm:p-5 shadow-sm flex flex-col w-full min-w-0 space-y-4">
       <AuthRequiredBanner providers={pipelineData?.authRequired} message={pipelineData?.authMessage} />
 
       {/* Header & Controls Bar */}
-      <div className="flex justify-between items-center flex-wrap gap-4 border-b border-slate-800 pb-5">
+      <div className="flex justify-between items-center flex-wrap gap-4 border-b border-white/[0.06] pb-4">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 shrink-0 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center">
-            <Zap className="w-5 h-5" />
+          <div className="w-8 h-8 shrink-0 rounded-lg bg-white/[0.04] border border-white/[0.08] text-slate-300 flex items-center justify-center">
+            <Terminal className="w-4 h-4 text-slate-300" />
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-lg font-bold text-white tracking-tight">AI Scraper & Smart Filter Engine</h2>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
-                2-Tier Fast Filter
+              <h2 className="text-sm font-semibold text-white tracking-tight">Scraper & qualification pipeline</h2>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white/[0.04] text-slate-400 border border-white/[0.08]">
+                Tier 1 & 2
               </span>
             </div>
             <div className="flex items-center gap-2 mt-0.5">
-              <span className="text-xs font-mono text-slate-400">Status:</span>
+              <span className="text-xs font-mono text-slate-500">Status:</span>
               {status === "Running" && (
-                <span className="text-xs font-mono font-bold text-indigo-400 animate-pulse flex items-center gap-1">
+                <span className="text-xs font-mono text-blue-400 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse" />
                   {getRunningStatusLabel()}
                 </span>
               )}
-              {status === "Paused" && <span className="text-xs font-mono font-bold text-amber-400 animate-pulse">Paused</span>}
-              {status === "Success" && <span className="text-xs font-mono font-bold text-emerald-400 flex items-center gap-1"><CheckCircle className="w-3.5 h-3.5" /> Ready</span>}
-              {status === "Failed" && <span className="text-xs font-mono font-bold text-rose-400 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> Failed</span>}
-              {status === "Idle" && <span className="text-xs font-mono font-bold text-slate-500">Idle</span>}
+              {status === "Paused" && (
+                <span className="text-xs font-mono text-amber-400 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                  Paused
+                </span>
+              )}
+              {status === "Success" && (
+                <span className="text-xs font-mono text-emerald-400 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                  Ready
+                </span>
+              )}
+              {status === "Failed" && (
+                <span className="text-xs font-mono text-rose-400 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
+                  Failed
+                </span>
+              )}
+              {status === "Idle" && (
+                <span className="text-xs font-mono text-slate-400 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-slate-500" />
+                  Idle
+                </span>
+              )}
             </div>
           </div>
         </div>
 
         {/* Global Pipeline Action Controls */}
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
 
           {/* Auto-Apply Toggle */}
-          <div className="flex items-center gap-2.5 bg-slate-950 px-3.5 py-1.5 rounded-full border border-slate-800" title="When ON: automatically parses newly scraped jobs in background and sends emails to resolved HR contacts">
-            <div className="flex flex-col">
-              <span className="text-xs font-semibold text-slate-200 flex items-center gap-1">
-                <Sparkles size={12} className={autoApply ? "text-emerald-400" : "text-slate-500"} />
-                Auto-Apply
-              </span>
-            </div>
+          <div className="flex items-center gap-2 bg-black/20 px-3 py-1.5 rounded-lg border border-white/[0.08]" title="When on: automatically parses newly scraped jobs in background and sends emails to resolved HR contacts">
+            <span className="text-xs font-medium text-slate-300">
+              Auto-apply
+            </span>
             <button
               onClick={handleToggleAutoApply}
-              className={`w-9 h-5 rounded-full transition-colors relative flex items-center ${autoApply ? 'bg-emerald-600' : 'bg-slate-700'}`}
+              className={`w-8 h-4 rounded-full transition-colors relative flex items-center ${autoApply ? 'bg-blue-600' : 'bg-slate-700'}`}
             >
-              <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-sm absolute transition-transform ${autoApply ? 'translate-x-4' : 'translate-x-0.5'}`} />
+              <div className={`w-3 h-3 bg-white rounded-full shadow-sm absolute transition-transform ${autoApply ? 'translate-x-4' : 'translate-x-0.5'}`} />
             </button>
           </div>
 
           {/* Sources Checkboxes */}
-          <div className={`flex flex-wrap items-center gap-2 px-3.5 py-1.5 rounded-2xl sm:rounded-full border text-xs transition-colors max-w-full ${!hasSelectedSources
-              ? "bg-slate-950 border-amber-500/50 shadow-sm shadow-amber-500/10"
-              : "bg-slate-950 border-slate-800"
+          <div className={`flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs transition-colors max-w-full ${!hasSelectedSources
+              ? "bg-black/20 border-amber-500/40"
+              : "bg-black/20 border-white/[0.08]"
             }`}>
-            <span className="text-[10px] uppercase font-bold text-slate-500 mr-0.5">Sources:</span>
+            <span className="text-[10px] uppercase font-mono tracking-wider text-slate-500 mr-0.5">Sources:</span>
 
             {enabledProviders.map((provider) => {
               const isSelected = Boolean(selectedSources[provider.id]);
-              const style = PROVIDER_STYLES[provider.id] || {
-                activeText: "text-indigo-300",
-                activeBg: "bg-indigo-950/50",
-                activeBorder: "border-indigo-800/60",
-                dot: "bg-indigo-400",
-                checkboxText: "text-indigo-600 focus:ring-indigo-500",
-              };
               return (
                 <label
                   key={provider.id}
                   title={status === "Running" ? "Cannot change sources while scraper is running" : `Toggle ${provider.name} as scraper source`}
-                  className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md cursor-pointer text-xs font-medium transition-all ${isSelected
-                      ? `${style.activeText} ${style.activeBg} border ${style.activeBorder} font-semibold`
+                  className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md cursor-pointer text-xs transition-colors ${isSelected
+                      ? "text-slate-100 bg-white/[0.08] border border-white/[0.12] font-medium"
                       : "text-slate-400 hover:text-slate-200 border border-transparent"
                     } ${isLoading || status === "Running" ? "cursor-not-allowed opacity-60" : ""}`}
                 >
@@ -398,7 +409,7 @@ export default function PipelineRunner() {
                     type="checkbox"
                     checked={isSelected}
                     onChange={() => handleToggleSource(provider.id)}
-                    className={`w-3.5 h-3.5 rounded cursor-pointer bg-slate-900 border-slate-700 ${style.checkboxText}`}
+                    className="w-3.5 h-3.5 rounded cursor-pointer bg-black/40 border-slate-700 text-blue-500 focus:ring-0"
                     disabled={isLoading || status === "Running"}
                   />
                   {provider.name}
@@ -407,7 +418,7 @@ export default function PipelineRunner() {
             })}
 
             {!hasSelectedSources && (
-              <span className="text-[10px] text-amber-400 font-semibold flex items-center gap-1 ml-1 animate-pulse" title="Please check at least one source">
+              <span className="text-[10px] text-amber-400 font-medium flex items-center gap-1 ml-1" title="Please check at least one source">
                 <AlertCircle size={12} />
                 None selected
               </span>
@@ -419,7 +430,7 @@ export default function PipelineRunner() {
             <button
               onClick={handlePause}
               disabled={isLoading}
-              className="flex items-center gap-1.5 px-4 py-2.5 sm:py-2 rounded-full font-semibold text-xs transition-all bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-600/30 active:scale-95"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-medium text-xs transition-colors bg-amber-600 hover:bg-amber-500 text-white"
             >
               <Pause className="w-3.5 h-3.5" />
               Pause
@@ -429,7 +440,7 @@ export default function PipelineRunner() {
               <button
                 onClick={handleResume}
                 disabled={isLoading}
-                className="flex items-center gap-1.5 px-4 py-2.5 sm:py-2 rounded-full font-semibold text-xs transition-all bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30 active:scale-95"
+                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-medium text-xs transition-colors bg-emerald-600 hover:bg-emerald-500 text-white"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
                 Resume
@@ -447,12 +458,12 @@ export default function PipelineRunner() {
                   !hasSelectedSources
                     ? "Select a source to restart scraper"
                     : activeSources.length === 1
-                      ? `Clear Data & Restart ${enabledProviders.find(p => p.id === activeSources[0])?.name || activeSources[0]} Scraper`
-                      : "Clear Data & Restart (All Sources)"
+                      ? `Clear data & restart ${enabledProviders.find(p => p.id === activeSources[0])?.name || activeSources[0]} scraper`
+                      : "Clear data & restart (all sources)"
                 }
-                className={`p-2 rounded-full transition-all border ${hasSelectedSources
-                    ? "bg-rose-950/80 text-rose-300 border-rose-800 hover:bg-rose-900 active:scale-90"
-                    : "bg-slate-800/50 text-slate-600 border-slate-700/50 cursor-not-allowed opacity-50"
+                className={`p-1.5 rounded-lg transition-colors border ${hasSelectedSources
+                    ? "bg-white/[0.04] text-slate-300 border-white/[0.08] hover:bg-white/[0.08]"
+                    : "bg-white/[0.02] text-slate-600 border-white/[0.04] cursor-not-allowed opacity-50"
                   }`}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -470,7 +481,7 @@ export default function PipelineRunner() {
                 }}
                 disabled={isLoading || !hasSelectedSources}
                 title={getStartButtonTooltip()}
-                className={`flex items-center gap-1.5 px-5 py-2.5 sm:py-2 rounded-full font-semibold text-xs transition-all ${getStartButtonClass()}`}
+                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-medium text-xs transition-colors ${getStartButtonClass()}`}
               >
                 {!hasSelectedSources ? (
                   <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
@@ -488,52 +499,45 @@ export default function PipelineRunner() {
       </div>
 
       {/* Provider & Console Tabs Navigation */}
-      <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-2">
-        <div className="flex items-center gap-2 overflow-x-auto min-w-0 pb-1 [&>button]:whitespace-nowrap [&>button]:shrink-0">
+      <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] pb-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto min-w-0 pb-1 [&>button]:whitespace-nowrap [&>button]:shrink-0">
           <button
             onClick={() => setActiveTab("console")}
-            className={`px-4 py-2.5 sm:py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${activeTab === "console"
-                ? "bg-indigo-600/20 text-indigo-400 border border-indigo-500/30"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${activeTab === "console"
+                ? "bg-white/[0.08] text-white border border-white/[0.1]"
+                : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.03] border border-transparent"
               }`}
           >
             <Terminal size={14} />
-            Execution Console
+            Execution console
           </button>
 
           {enabledProviders.map((provider) => {
             const isSelected = Boolean(selectedSources[provider.id]);
-            const style = PROVIDER_STYLES[provider.id] || {
-              activeText: "text-indigo-400",
-              activeBg: "bg-indigo-600/20",
-              activeBorder: "border-indigo-500/30",
-              dot: "bg-indigo-400",
-              checkboxText: "",
-            };
             const isActive = activeTab === provider.id;
 
             return (
               <button
                 key={provider.id}
                 onClick={() => setActiveTab(provider.id)}
-                className={`px-4 py-2.5 sm:py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${isActive
-                    ? `${style.activeBg} ${style.activeText} border ${style.activeBorder}`
-                    : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${isActive
+                    ? "bg-white/[0.08] text-white border border-white/[0.1]"
+                    : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.03] border border-transparent"
                   }`}
               >
                 <Sliders size={14} />
-                {provider.name} Rules
+                {provider.name} rules
                 {isSelected && (
-                  <span className={`w-1.5 h-1.5 rounded-full ${style.dot}`} title="Active source" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-blue-400" title="Active source" />
                 )}
               </button>
             );
           })}
         </div>
 
-        <span className="text-[11px] text-slate-500 hidden xl:inline-flex shrink-0 items-center gap-1">
+        <span className="text-[11px] font-mono text-slate-500 hidden xl:inline-flex shrink-0 items-center gap-1">
           <Info size={12} />
-          Configs are auto-applied during 2-tier filtering
+          Auto-applied during 2-tier filtering
         </span>
       </div>
 
@@ -542,46 +546,46 @@ export default function PipelineRunner() {
         <div className="space-y-3">
           <div className="relative">
             {logs && (
-              <div className="absolute top-3 right-3 z-10">
+              <div className="absolute top-2.5 right-2.5 z-10">
                 <button
                   type="button"
                   onClick={handleCopyLogs}
-                  className="flex items-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-xl bg-slate-900/95 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700 text-xs font-medium transition-all backdrop-blur-md shadow-lg shadow-slate-950/60 active:scale-95"
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-black/60 hover:bg-black/80 text-slate-300 hover:text-white border border-white/[0.08] text-xs font-medium transition-colors backdrop-blur-md"
                   title="Copy terminal logs to clipboard"
                 >
                   {copiedLogs ? (
                     <>
                       <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      <span className="text-emerald-400 font-semibold">Copied!</span>
+                      <span className="text-emerald-400 font-medium">Copied</span>
                     </>
                   ) : (
                     <>
                       <Copy className="w-3.5 h-3.5 text-slate-400" />
-                      <span>Copy Logs</span>
+                      <span>Copy logs</span>
                     </>
                   )}
                 </button>
               </div>
             )}
-            <div ref={logContainerRef} className="bg-slate-950 rounded-2xl p-4 pr-32 overflow-x-auto overflow-y-auto font-mono text-xs scrollbar-thin scrollbar-thumb-slate-700 scrollbar-track-slate-950 text-emerald-400 h-[340px] border border-slate-800 shadow-inner relative w-full leading-relaxed">
+            <div ref={logContainerRef} className="bg-black/50 rounded-lg p-4 pr-32 overflow-x-auto overflow-y-auto font-mono text-xs scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent text-emerald-400/90 h-[340px] border border-white/[0.08] relative w-full leading-relaxed">
               {logs ? (
                 <pre className="whitespace-pre-wrap break-all">{logs}</pre>
               ) : (
                 <div className="text-slate-500 italic py-16 text-center space-y-2">
-                  <Terminal className="w-8 h-8 text-slate-600 mx-auto" />
-                  <p>No active scraper logs. Click <span className="text-indigo-400 font-semibold">'Start Scraper'</span> to extract and filter jobs.</p>
-                  <p className="text-[11px] text-slate-600">Tier 1 rules filter irrelevant JDs in milliseconds. Tier 2 scores fit in seconds.</p>
+                  <Terminal className="w-6 h-6 text-slate-600 mx-auto" />
+                  <p>No active scraper logs. Click <span className="text-slate-200 font-medium">Start scraper</span> to extract and filter jobs.</p>
+                  <p className="text-[11px] text-slate-600 font-mono">Tier 1 filters irrelevant JDs in milliseconds. Tier 2 scores fit in seconds.</p>
                 </div>
               )}
             </div>
           </div>
 
           {status === "Failed" && (
-            <div className="p-3.5 bg-rose-950/80 border border-rose-800/80 rounded-xl flex items-start gap-3">
+            <div className="p-3 bg-rose-950/40 border border-rose-800/40 rounded-lg flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 text-rose-400 mt-0.5 shrink-0" />
               <div>
-                <h4 className="font-semibold text-rose-200 text-xs">Scraper Execution Failed</h4>
-                <p className="text-[11px] text-rose-300 mt-0.5">
+                <h4 className="font-medium text-rose-200 text-xs">Scraper execution failed</h4>
+                <p className="text-[11px] text-rose-300/80 mt-0.5">
                   Check the terminal logs above for traceback and error details.
                 </p>
               </div>

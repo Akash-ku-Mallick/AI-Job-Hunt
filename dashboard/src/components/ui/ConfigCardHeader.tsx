@@ -15,13 +15,13 @@ interface ConfigCardHeaderProps {
 /** Shared header for configurator cards: icon + single-line title, badge, description, wrapping controls. */
 export default function ConfigCardHeader({ icon, iconClassName, title, badge, description, children }: ConfigCardHeaderProps) {
   return (
-    <div className="border-b border-slate-800 pb-4 space-y-3">
+    <div className="border-b border-white/[0.06] pb-4 space-y-3">
       <div className="flex items-start gap-3 min-w-0">
-        <div className={`w-10 h-10 shrink-0 rounded-2xl border flex items-center justify-center ${iconClassName}`}>
+        <div className={`w-9 h-9 shrink-0 rounded-lg border flex items-center justify-center ${iconClassName}`}>
           {icon}
         </div>
         <div className="min-w-0 flex-1">
-          <h2 className="text-lg font-bold text-white tracking-tight truncate" title={title}>{title}</h2>
+          <h2 className="text-sm font-semibold text-slate-100 truncate" title={title}>{title}</h2>
           {badge ? <div className="mt-1 flex flex-wrap gap-1.5 min-w-0">{badge}</div> : null}
         </div>
       </div>
