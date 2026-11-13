@@ -1,9 +1,29 @@
 import { baseApi } from './baseApi';
 import { IJdOutreachConfig } from '@/types/jdOutreachConfig';
 
+export interface JdAutomationHistoryParams {
+  page?: number;
+  pageSize?: number;
+  status?: string;
+  search?: string;
+}
+
+export interface JdAutomationHistoryCounts {
+  all: number;
+  autoApplied: number;
+  sent: number;
+  filtered: number;
+  pending: number;
+}
+
 export interface JdAutomationHistoryResponse {
   success: boolean;
   count: number;
+  total?: number;
+  page?: number;
+  pageSize?: number;
+  totalPages?: number;
+  counts?: JdAutomationHistoryCounts;
   jobs: any[];
 }
 
@@ -52,8 +72,18 @@ export interface WriteMessageResponse {
 
 export const jdAutomationApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
-    getJdHistory: builder.query<JdAutomationHistoryResponse, void>({
-      query: () => '/jd-automation/history',
+    getJdHistory: builder.query<JdAutomationHistoryResponse, JdAutomationHistoryParams | void>({
+      query: (params) => ({
+        url: '/jd-automation/history',
+        params: params
+          ? {
+              page: params.page,
+              pageSize: params.pageSize,
+              status: params.status,
+              search: params.search || undefined,
+            }
+          : undefined,
+      }),
       providesTags: ['JdHistory'],
     }),
 

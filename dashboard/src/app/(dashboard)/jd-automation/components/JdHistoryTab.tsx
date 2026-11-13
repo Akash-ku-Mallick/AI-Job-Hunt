@@ -8,218 +8,263 @@ import {
   Building2, 
   MapPin, 
   Mail, 
-  Phone, 
-  ExternalLink, 
-  Layers, 
-  CheckCircle2, 
-  Sparkles, 
   Clock, 
   X, 
   Send, 
-  MessageSquare,
-  ChevronRight,
-  ShieldCheck,
-  FileText
+  ChevronRight, 
+  FileText,
+  Layers,
+  ArrowRight
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { Job } from "../types";
-
 import { useGetJdHistoryQuery } from "@/lib/store/api/jdAutomationApi";
+import { Pagination } from "@/components/Pagination";
 
 interface JdHistoryTabProps {
   onLoadJobForFollowUp: (job: Job) => void;
 }
 
 export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps) {
-  const { data: historyData, isFetching: loading, refetch } = useGetJdHistoryQuery();
-  const historyJobs: Job[] = historyData?.jobs || [];
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(12);
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [selectedHistoryJob, setSelectedHistoryJob] = useState<Job | null>(null);
 
-  const filteredJobs = historyJobs.filter((j) => {
-    const searchLower = searchTerm.toLowerCase();
-    const matchesSearch = 
-      !searchTerm.trim() ||
-      (j.Title && j.Title.toLowerCase().includes(searchLower)) ||
-      (j.Company && j.Company.toLowerCase().includes(searchLower)) ||
-      (j.Location && j.Location.toLowerCase().includes(searchLower)) ||
-      (j.ContactEmail && j.ContactEmail.toLowerCase().includes(searchLower));
+  // Debounce search query so typing sends queries without spamming
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchTerm);
+      setCurrentPage(1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
 
-    const status = (j.Status || "").toUpperCase();
-    const isAutoApplied = status.includes("AUTO-APPLIED") || !!j.autoApplied;
-    const isOutreachSent = status.includes("OUTREACH SENT") || (j.sent_emails && j.sent_emails.length > 0);
-
-    const matchesStatus = 
-      statusFilter === "ALL" ||
-      (statusFilter === "AUTO-APPLIED" && isAutoApplied) ||
-      (statusFilter === "SENT" && isOutreachSent) ||
-      (statusFilter === "FILTERED" && (status.includes("FILTERED") || status.includes("SCRAPED"))) ||
-      (statusFilter === "PENDING" && !isOutreachSent && !isAutoApplied);
-
-    return matchesSearch && matchesStatus;
+  const { data: historyData, isFetching: loading, refetch } = useGetJdHistoryQuery({
+    page: currentPage,
+    pageSize,
+    status: statusFilter,
+    search: debouncedSearch,
   });
+
+  const jobs: Job[] = historyData?.jobs || [];
+  const totalItems = historyData?.total ?? 0;
+  const totalPages = historyData?.totalPages ?? 1;
+  const counts = historyData?.counts || {
+    all: totalItems,
+    autoApplied: 0,
+    sent: 0,
+    filtered: 0,
+    pending: 0,
+  };
+
+  const handleStatusChange = (status: string) => {
+    setStatusFilter(status);
+    setCurrentPage(1);
+  };
 
   return (
     <div className="space-y-6">
       {/* Header & Controls Bar */}
-      <div className="bg-slate-900/40 backdrop-blur-md border border-slate-800/80 rounded-2xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xl">
+      <div className="bg-[var(--surface)] border border-[var(--border-hairline)] rounded-xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400">
-            <History size={22} />
+          <div className="p-2 rounded-lg bg-white/[0.04] border border-white/[0.08] text-slate-300">
+            <History size={18} />
           </div>
           <div>
-            <h2 className="text-xl font-bold text-white tracking-tight">Analyzed JD & Outreach History</h2>
-            <p className="text-xs text-slate-400">
-              Review saved job descriptions, AI match reasoning, research excerpts, and sent email/WhatsApp copy for follow-ups.
+            <h2 className="text-sm font-semibold text-slate-100">Analyzed JD & outreach history</h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Review saved job descriptions, AI match reasoning, research excerpts, and sent outreach copy.
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           {/* Search Input */}
           <div className="relative min-w-[220px]">
-            <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-500" />
+            <Search className="absolute left-3 top-2.5 w-3.5 h-3.5 text-slate-500" />
             <input
               type="text"
               placeholder="Search company, title, email..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 focus:border-amber-500 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 outline-none transition-all"
+              className="w-full bg-black/30 border border-white/[0.08] focus:border-white/20 rounded-lg pl-8 pr-8 py-1.5 text-xs text-slate-100 placeholder-slate-500 outline-none transition-colors font-sans"
             />
+            {searchTerm && (
+              <button
+                onClick={() => setSearchTerm("")}
+                className="absolute right-2.5 top-2 text-slate-500 hover:text-slate-300 cursor-pointer"
+                title="Clear search"
+              >
+                <X size={13} />
+              </button>
+            )}
           </div>
 
           {/* Filter Status Switcher */}
-          <div className="flex items-center bg-slate-950 rounded-xl p-1 border border-slate-800/80 text-xs overflow-x-auto">
+          <div className="flex items-center bg-black/30 rounded-lg p-0.5 border border-white/[0.06] text-xs overflow-x-auto">
             <button
-              onClick={() => setStatusFilter("ALL")}
-              className={`px-3 py-1 min-h-8 sm:min-h-0 shrink-0 rounded-lg font-semibold transition-all whitespace-nowrap ${
-                statusFilter === "ALL" ? "bg-amber-500/20 text-amber-400 border border-amber-500/30" : "text-slate-400 hover:text-slate-200"
+              onClick={() => handleStatusChange("ALL")}
+              className={`px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+                statusFilter === "ALL"
+                  ? "bg-white/[0.08] text-white border border-white/[0.1]"
+                  : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              All ({historyJobs.length})
+              <span>All</span>
+              <span className="font-mono text-[10px] tabular-nums text-slate-400">({counts.all})</span>
             </button>
             <button
-              onClick={() => setStatusFilter("AUTO-APPLIED")}
-              className={`px-3 py-1 min-h-8 sm:min-h-0 shrink-0 rounded-lg font-semibold transition-all whitespace-nowrap ${
-                statusFilter === "AUTO-APPLIED" ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" : "text-slate-400 hover:text-slate-200"
+              onClick={() => handleStatusChange("AUTO-APPLIED")}
+              className={`px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+                statusFilter === "AUTO-APPLIED"
+                  ? "bg-white/[0.08] text-white border border-white/[0.1]"
+                  : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              Auto-Applied
+              <span>Auto-applied</span>
+              <span className="font-mono text-[10px] tabular-nums text-slate-400">({counts.autoApplied})</span>
             </button>
             <button
-              onClick={() => setStatusFilter("SENT")}
-              className={`px-3 py-1 min-h-8 sm:min-h-0 shrink-0 rounded-lg font-semibold transition-all whitespace-nowrap ${
-                statusFilter === "SENT" ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" : "text-slate-400 hover:text-slate-200"
+              onClick={() => handleStatusChange("SENT")}
+              className={`px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+                statusFilter === "SENT"
+                  ? "bg-white/[0.08] text-white border border-white/[0.1]"
+                  : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              Outreach Sent
+              <span>Outreach sent</span>
+              <span className="font-mono text-[10px] tabular-nums text-slate-400">({counts.sent})</span>
             </button>
             <button
-              onClick={() => setStatusFilter("FILTERED")}
-              className={`px-3 py-1 min-h-8 sm:min-h-0 shrink-0 rounded-lg font-semibold transition-all whitespace-nowrap ${
-                statusFilter === "FILTERED" ? "bg-indigo-500/20 text-indigo-400 border border-indigo-500/30" : "text-slate-400 hover:text-slate-200"
+              onClick={() => handleStatusChange("FILTERED")}
+              className={`px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+                statusFilter === "FILTERED"
+                  ? "bg-white/[0.08] text-white border border-white/[0.1]"
+                  : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              Filtered
+              <span>Filtered</span>
+              <span className="font-mono text-[10px] tabular-nums text-slate-400">({counts.filtered})</span>
             </button>
             <button
-              onClick={() => setStatusFilter("PENDING")}
-              className={`px-3 py-1 min-h-8 sm:min-h-0 shrink-0 rounded-lg font-semibold transition-all whitespace-nowrap ${
-                statusFilter === "PENDING" ? "bg-slate-800 text-slate-300" : "text-slate-400 hover:text-slate-200"
+              onClick={() => handleStatusChange("PENDING")}
+              className={`px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+                statusFilter === "PENDING"
+                  ? "bg-white/[0.08] text-white border border-white/[0.1]"
+                  : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              Pending
+              <span>Pending</span>
+              <span className="font-mono text-[10px] tabular-nums text-slate-400">({counts.pending})</span>
             </button>
           </div>
 
           <button
             onClick={() => refetch()}
-            className="p-2 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 hover:text-white hover:border-slate-700 transition-all"
-            title="Refresh History"
+            className="p-1.5 rounded-lg bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.08] text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+            title="Refresh history"
           >
-            <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
           </button>
         </div>
       </div>
 
       {/* History Grid List */}
-      {loading ? (
-        <div className="bg-slate-900/30 border border-slate-800/80 rounded-2xl p-12 flex flex-col items-center justify-center space-y-3">
-          <RefreshCw className="w-8 h-8 text-amber-400 animate-spin" />
-          <p className="text-xs text-slate-400 font-mono">Loading saved JD history & outreach records...</p>
+      {loading && jobs.length === 0 ? (
+        <div className="bg-[var(--surface)] border border-[var(--border-hairline)] rounded-xl p-12 flex flex-col items-center justify-center space-y-2">
+          <RefreshCw className="w-5 h-5 text-slate-400 animate-spin" />
+          <p className="text-xs text-slate-400 font-mono">Loading saved records...</p>
         </div>
-      ) : filteredJobs.length === 0 ? (
-        <div className="bg-slate-900/30 border border-slate-800/80 rounded-2xl p-12 text-center space-y-3">
-          <History className="w-10 h-10 text-slate-600 mx-auto" />
-          <h4 className="text-sm font-bold text-slate-300">No JD History Found</h4>
-          <p className="text-xs text-slate-500 max-w-sm mx-auto">
-            {searchTerm ? "No job records match your search query." : "You haven't analyzed any job descriptions yet. Parse a new JD to start tracking history."}
+      ) : jobs.length === 0 ? (
+        <div className="bg-[var(--surface)] border border-[var(--border-hairline)] rounded-xl p-12 text-center space-y-2.5">
+          <div className="w-10 h-10 rounded-lg bg-white/[0.04] text-slate-400 border border-white/[0.08] flex items-center justify-center mx-auto">
+            <History size={18} />
+          </div>
+          <h4 className="text-sm font-semibold text-slate-200">No JD history found</h4>
+          <p className="text-xs text-slate-400 max-w-sm mx-auto">
+            {searchTerm ? "No job records match your search query." : "You haven't analyzed any job descriptions matching this criteria."}
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredJobs.map((job, idx) => {
-            const isSent = job.Status === "Outreach Sent" || job.Status?.includes("Outreach Sent");
-            const outreachCount = (job.sent_emails?.length || 0) + (job.sent_phone_outreaches?.length || 0) + (job.outreach_history?.length || 0);
+        <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 transition-opacity duration-150 ${loading ? "opacity-60" : "opacity-100"}`}>
+          {jobs.map((job, idx) => {
+            const isSent =
+              job.Status === "Outreach Sent" ||
+              job.Status?.includes("Outreach Sent") ||
+              Boolean(job.sent_emails && job.sent_emails.length > 0) ||
+              Boolean(job.outreach_history && job.outreach_history.length > 0);
+            const isAutoApplied =
+              job.Status?.toLowerCase().includes("auto-applied") || Boolean(job.autoApplied);
+            const score = typeof job.Score === "number" ? job.Score : 0;
+
+            const displayStatus = isAutoApplied
+              ? "Auto-applied"
+              : isSent
+              ? "Outreach sent"
+              : job.Status || "Pending";
 
             return (
               <div
-                key={idx}
+                key={job._id || job.id || idx}
                 onClick={() => setSelectedHistoryJob(job)}
-                className="bg-slate-900/40 hover:bg-slate-900/70 border border-slate-800/80 hover:border-amber-500/40 rounded-2xl p-5 space-y-4 cursor-pointer transition-all hover:shadow-xl group flex flex-col justify-between"
+                className="bg-[var(--surface)] hover:bg-[var(--surface-raised)] border border-[var(--border-hairline)] hover:border-white/[0.12] rounded-xl p-4 sm:p-5 space-y-3.5 cursor-pointer transition-colors group flex flex-col justify-between"
               >
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-400">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-slate-300 truncate max-w-[150px]">
                       {job.Company}
                     </span>
-                    <span className={`text-[10px] font-bold font-mono px-2.5 py-0.5 rounded-full border ${
-                      job.Status?.toLowerCase().includes("auto-applied") || job.autoApplied
-                        ? "bg-emerald-950/80 text-emerald-300 border-emerald-800/80"
+                    <span className={`text-[10px] font-mono px-2 py-0.5 rounded-md border ${
+                      isAutoApplied
+                        ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/20"
                         : isSent
-                        ? "bg-emerald-950/80 text-emerald-400 border-emerald-800/80"
+                        ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
                         : job.Status === "Filtered"
-                        ? "bg-indigo-950/80 text-indigo-300 border-indigo-800/80"
-                        : "bg-amber-950/60 text-amber-400 border-amber-800/60"
+                        ? "bg-blue-500/10 text-blue-300 border-blue-500/20"
+                        : "bg-white/[0.04] text-slate-300 border-white/[0.08]"
                     }`}>
-                      {job.Status || "Pending"}
+                      {displayStatus}
                     </span>
                   </div>
 
                   <div>
-                    <h3 className="text-base font-extrabold text-white group-hover:text-amber-400 transition-colors line-clamp-1">
+                    <h3 className="text-sm font-semibold text-slate-100 group-hover:text-blue-300 transition-colors line-clamp-1 leading-snug">
                       {job.Title}
                     </h3>
-                    <div className="flex items-center gap-1 mt-1 text-slate-400 text-xs">
-                      <MapPin size={12} className="text-slate-500" />
+                    <div className="flex items-center gap-1.5 mt-1 text-slate-400 text-xs">
+                      <MapPin size={12} className="text-slate-500 shrink-0" />
                       <span className="truncate">{job.Location || "Remote"}</span>
                     </div>
                   </div>
 
                   {/* Match score bar */}
-                  <div className="space-y-1 pt-1">
-                    <div className="flex justify-between text-[11px] font-mono">
-                      <span className="text-slate-500">CV Match:</span>
-                      <span className="font-extrabold text-amber-400">{job.Score || 0}%</span>
+                  <div className="bg-black/30 p-2.5 rounded-lg border border-white/[0.06] space-y-1.5">
+                    <div className="flex justify-between items-center text-xs">
+                      <span className="text-slate-400 text-[11px]">Fit score</span>
+                      <span className="font-mono font-semibold tabular-nums text-xs text-slate-200">
+                        {score > 0 ? `${score}%` : "Not scored"}
+                      </span>
                     </div>
-                    <div className="w-full bg-slate-950 h-1.5 rounded-full overflow-hidden border border-slate-800/80">
+                    <div className="w-full bg-white/[0.06] h-1.5 rounded-full overflow-hidden">
                       <div 
-                        className="bg-gradient-to-r from-amber-500 to-emerald-500 h-full rounded-full" 
-                        style={{ width: `${job.Score || 0}%` }}
-                      ></div>
+                        className="bg-blue-500 h-full rounded-full transition-all" 
+                        style={{ width: `${score}%` }}
+                      />
                     </div>
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-slate-800/60 flex items-center justify-between text-xs">
-                  <span className="text-[10px] text-slate-500 flex items-center gap-1 font-mono">
+                <div className="pt-3 border-t border-white/[0.06] flex items-center justify-between text-xs mt-auto">
+                  <span className="text-[11px] text-slate-500 flex items-center gap-1 font-mono tabular-nums">
                     <Clock size={11} />
                     {job.updated_at ? new Date(job.updated_at).toLocaleDateString() : "Saved"}
                   </span>
 
-                  <span className="text-amber-400 font-bold flex items-center gap-1 text-[11px] group-hover:translate-x-0.5 transition-transform">
-                    View Record Details <ChevronRight size={13} />
+                  <span className="text-blue-400 font-medium flex items-center gap-1 text-xs group-hover:text-blue-300 transition-colors">
+                    View record <ChevronRight size={12} />
                   </span>
                 </div>
               </div>
@@ -228,30 +273,45 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
         </div>
       )}
 
-      {/* History Detail Drawer Modal */}
+      {/* Pagination Controls */}
+      {totalItems > 0 && (
+        <div className="pt-4 border-t border-white/[0.06] flex justify-center">
+          <Pagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            totalItems={totalItems}
+            pageSize={pageSize}
+            pageSizeOptions={[12, 24, 48, 96]}
+            itemLabel="records"
+            onPageChange={(p) => setCurrentPage(p)}
+            onPageSizeChange={(sz) => {
+              setPageSize(sz);
+              setCurrentPage(1);
+            }}
+          />
+        </div>
+      )}
+
+      {/* History Detail Modal */}
       {selectedHistoryJob && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-6 shadow-2xl relative">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-[var(--surface)] border border-white/[0.1] rounded-xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-5 shadow-2xl relative">
             
             {/* Header */}
-            <div className="flex items-start justify-between border-b border-slate-800/80 pb-4">
+            <div className="flex items-start justify-between border-b border-white/[0.06] pb-4">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/20 text-amber-400 uppercase">
-                    Stored Record Detail
+                  <span className="text-[10px] font-mono font-medium px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-slate-300 uppercase">
+                    Stored record detail
                   </span>
-                  <span className={`text-[10px] font-bold font-mono px-2.5 py-0.5 rounded-full border ${
-                    selectedHistoryJob.Status?.includes("Outreach Sent")
-                      ? "bg-emerald-950/80 text-emerald-400 border-emerald-800/80"
-                      : "bg-slate-950/80 text-slate-400 border-slate-800/80"
-                  }`}>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-slate-400">
                     {selectedHistoryJob.Status}
                   </span>
                 </div>
-                <h2 className="text-2xl font-extrabold text-white mt-1">{selectedHistoryJob.Title}</h2>
-                <div className="text-sm font-semibold text-amber-400 flex items-center gap-1 mt-0.5">
-                  <Building2 size={14} />
-                  {selectedHistoryJob.Company}
+                <h2 className="text-lg font-semibold text-white mt-1.5">{selectedHistoryJob.Title}</h2>
+                <div className="text-xs text-slate-400 flex items-center gap-1.5 mt-0.5">
+                  <Building2 size={13} className="text-slate-500" />
+                  <span>{selectedHistoryJob.Company}</span>
                 </div>
                 {(() => {
                   const lastEmailEntry = (selectedHistoryJob.outreach_history || [])
@@ -268,8 +328,8 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
                   return (
                     <div className="text-[11px] text-slate-400 flex items-center gap-1.5 mt-1">
                       <FileText size={12} className="text-slate-500" />
-                      <span className="font-semibold text-slate-500">Resume last used:</span>
-                      <span className="text-slate-300">{resumeLabel}</span>
+                      <span className="text-slate-500">Resume last used:</span>
+                      <span className="text-slate-300 font-mono text-[10px]">{resumeLabel}</span>
                     </div>
                   );
                 })()}
@@ -277,21 +337,21 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
 
               <button
                 onClick={() => setSelectedHistoryJob(null)}
-                className="p-1.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 hover:text-white"
+                className="p-1.5 rounded-lg bg-white/[0.03] border border-white/[0.08] text-slate-400 hover:text-white"
+                aria-label="Close"
               >
-                <X size={18} />
+                <X size={16} />
               </button>
             </div>
 
             {/* Quick Action: Reload into Outreach Suite for Follow-Up */}
-            <div className="bg-amber-950/30 border border-amber-500/30 rounded-xl p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="bg-blue-500/[0.04] border border-blue-500/20 rounded-lg p-3.5 flex flex-col sm:flex-row items-center justify-between gap-3">
               <div>
-                <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
-                  <Sparkles size={14} className="text-amber-400" />
-                  Follow-Up Outreach Action
+                <h4 className="text-xs font-semibold text-slate-200">
+                  Follow-up outreach action
                 </h4>
-                <p className="text-[11px] text-slate-300 mt-0.5">
-                  Load this stored JD directly into the Outreach Suite to draft a follow-up email or WhatsApp message.
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Load this stored JD directly into Outreach Suite to draft a tailored follow-up message.
                 </p>
               </div>
 
@@ -299,39 +359,38 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
                 onClick={() => {
                   onLoadJobForFollowUp(selectedHistoryJob);
                   setSelectedHistoryJob(null);
-                  toast.success(`Loaded ${selectedHistoryJob.Title} into Outreach Suite!`);
+                  toast.success(`Loaded ${selectedHistoryJob.Title} into Outreach Suite`);
                 }}
-                className="bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 transition-all shadow-md shrink-0"
+                className="bg-blue-600 hover:bg-blue-500 text-white font-medium px-3.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
               >
                 <Send size={13} />
-                Load for Follow-Up
+                Load for follow-up
               </button>
             </div>
 
             {/* CV Match & AI Reasoning */}
-            <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-4 space-y-3">
+            <div className="bg-black/30 border border-white/[0.06] rounded-lg p-3.5 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-300 flex items-center gap-1">
-                  <Layers size={14} className="text-amber-400" />
-                  CV Match Score & Reasoning
+                <span className="text-xs font-medium text-slate-300">
+                  CV match score & reasoning
                 </span>
-                <span className="text-sm font-extrabold text-amber-400 font-mono">
-                  {selectedHistoryJob.Score || 0}% Match
+                <span className="text-xs font-mono font-semibold tabular-nums text-slate-200">
+                  {selectedHistoryJob.Score || 0}% match
                 </span>
               </div>
               
               {selectedHistoryJob.reasoning && (
-                <p className="text-xs text-slate-300 leading-relaxed bg-slate-900/80 p-3 rounded-lg border border-slate-800/60">
+                <p className="text-xs text-slate-300 leading-relaxed bg-white/[0.02] p-3 rounded-lg border border-white/[0.06]">
                   {selectedHistoryJob.reasoning}
                 </p>
               )}
 
               {selectedHistoryJob.prepTopics && selectedHistoryJob.prepTopics.length > 0 && (
                 <div className="space-y-1.5 pt-1">
-                  <span className="text-[11px] font-bold text-slate-400 block">Interview Topics to Prep:</span>
+                  <span className="text-[11px] font-medium text-slate-400 block">Interview topics to prep:</span>
                   <div className="flex flex-wrap gap-1.5">
                     {selectedHistoryJob.prepTopics.map((topic, i) => (
-                      <span key={i} className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">
+                      <span key={i} className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-slate-300">
                         {topic}
                       </span>
                     ))}
@@ -340,38 +399,38 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
               )}
             </div>
 
-            {/* Sent Outreach Messages Log (THE SENT EMAIL BODY) */}
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-                <Mail size={14} className="text-emerald-400" />
-                Sent Outreach History Log
+            {/* Sent Outreach Messages Log */}
+            <div className="space-y-2.5">
+              <h4 className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+                <Mail size={13} className="text-slate-400" />
+                Sent outreach history log
               </h4>
 
               {selectedHistoryJob.outreach_history && selectedHistoryJob.outreach_history.length > 0 ? (
-                <div className="space-y-3">
+                <div className="space-y-2.5">
                   {selectedHistoryJob.outreach_history.map((entry, eIdx) => (
-                    <div key={eIdx} className="bg-slate-950 border border-slate-800/90 rounded-xl p-4 space-y-2 text-xs">
-                      <div className="flex items-center justify-between border-b border-slate-800/60 pb-2">
+                    <div key={eIdx} className="bg-black/30 border border-white/[0.06] rounded-lg p-3.5 space-y-2 text-xs">
+                      <div className="flex items-center justify-between border-b border-white/[0.06] pb-2">
                         <div className="flex items-center gap-2">
-                          <span className="font-bold text-emerald-400 font-mono">
-                            {entry.channel === "whatsapp" ? "WhatsApp Pitch" : "Email Sent"}
+                          <span className="font-medium text-blue-400 font-mono text-xs">
+                            {entry.channel === "whatsapp" ? "WhatsApp pitch" : "Email sent"}
                           </span>
-                          <span className="text-slate-400 font-mono">To: {entry.to}</span>
+                          <span className="text-slate-400 font-mono text-[11px]">To: {entry.to}</span>
                         </div>
-                        <span className="text-[10px] text-slate-500 font-mono">
+                        <span className="text-[10px] text-slate-500 font-mono tabular-nums">
                           {entry.sentAt ? new Date(entry.sentAt).toLocaleString() : ""}
                         </span>
                       </div>
 
                       {entry.subject && (
                         <div>
-                          <span className="text-slate-500 font-semibold">Subject: </span>
-                          <span className="text-white font-medium">{entry.subject}</span>
+                          <span className="text-slate-500 text-xs">Subject: </span>
+                          <span className="text-slate-200 font-medium text-xs">{entry.subject}</span>
                         </div>
                       )}
 
                       {entry.body && (
-                        <div className="bg-slate-900/90 p-3 rounded-lg border border-slate-800/80 font-mono text-[11px] text-slate-300 whitespace-pre-wrap leading-relaxed">
+                        <div className="bg-black/40 p-3 rounded-lg border border-white/[0.06] font-mono text-[11px] text-slate-300 whitespace-pre-wrap leading-relaxed">
                           {entry.body}
                         </div>
                       )}
@@ -379,8 +438,8 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
                       {entry.channel === "email" && (
                         <div className="flex items-center gap-1.5 text-[10px] text-slate-400 pt-1">
                           <FileText size={11} className="text-slate-500" />
-                          <span className="font-semibold text-slate-500">Resume attached:</span>
-                          <span className="text-slate-300">
+                          <span className="text-slate-500">Resume attached:</span>
+                          <span className="text-slate-300 font-mono text-[10px]">
                             {!entry.resume
                               ? "Not recorded"
                               : entry.resume.mode === "tailored"
@@ -395,7 +454,7 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
                   ))}
                 </div>
               ) : (
-                <div className="bg-slate-950/40 p-4 rounded-xl border border-slate-800/60 text-xs text-slate-500 text-center">
+                <div className="bg-black/20 p-3.5 rounded-lg border border-white/[0.06] text-xs text-slate-500 text-center">
                   No outreach email or message has been sent yet for this position.
                 </div>
               )}
@@ -403,12 +462,12 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
 
             {/* Raw JD Text Preview */}
             {selectedHistoryJob.Description && (
-              <div className="space-y-2 pt-2 border-t border-slate-800/60">
-                <span className="text-xs font-bold text-slate-400 flex items-center gap-1">
+              <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
+                <span className="text-xs font-medium text-slate-400 flex items-center gap-1">
                   <FileText size={13} />
-                  Raw Job Description Text
+                  Raw job description text
                 </span>
-                <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 text-xs font-mono text-slate-400 max-h-48 overflow-y-auto leading-relaxed whitespace-pre-wrap">
+                <div className="bg-black/40 p-3.5 rounded-lg border border-white/[0.06] text-xs font-mono text-slate-400 max-h-48 overflow-y-auto leading-relaxed whitespace-pre-wrap">
                   {selectedHistoryJob.Description}
                 </div>
               </div>
