@@ -28,6 +28,7 @@ import {
   OutreachArchetype,
   OpenerPreference,
 } from "@/types/jdOutreachConfig";
+import DarkSelect from "@/components/ui/DarkSelect";
 
 const ARCHETYPE_DESCRIPTIONS: Record<
   OutreachArchetype,
@@ -314,23 +315,26 @@ export default function JdAutomationConfigPage() {
               <label className="text-xs font-medium text-slate-300">Default archetype strategy</label>
               <p className="text-[11px] text-slate-500">Pick a forced archetype or rotate dynamically.</p>
             </div>
-            <select
-              value={form.archetypes?.preference || "random"}
-              onChange={(e) =>
-                handleChange((prev) => ({
-                  ...prev,
-                  archetypes: { ...prev.archetypes, preference: e.target.value as any },
-                }))
-              }
-              className="bg-black/30 border border-white/[0.08] text-slate-200 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-white/20 font-mono"
-            >
-              <option value="random">Dynamic rotation (random)</option>
-              {form.archetypes?.enabled?.map((a) => (
-                <option key={a} value={a}>
-                  Always use {ARCHETYPE_DESCRIPTIONS[a]?.name}
-                </option>
-              ))}
-            </select>
+            <div className="w-full sm:w-64">
+              <DarkSelect
+                instanceId="jd-config-archetype-select"
+                options={[
+                  { value: "random", label: "Dynamic rotation (random)" },
+                  ...(form.archetypes?.enabled || []).map((a) => ({
+                    value: a,
+                    label: `Always use ${ARCHETYPE_DESCRIPTIONS[a]?.name || a}`,
+                  })),
+                ]}
+                value={form.archetypes?.preference || "random"}
+                onChange={(val) =>
+                  handleChange((prev) => ({
+                    ...prev,
+                    archetypes: { ...prev.archetypes, preference: val as any },
+                  }))
+                }
+                compact
+              />
+            </div>
           </div>
         </div>
 
@@ -395,22 +399,20 @@ export default function JdAutomationConfigPage() {
             <div className="space-y-3">
               <div>
                 <label className="text-xs font-medium text-slate-300 block mb-1">Writer model</label>
-                <select
+                <DarkSelect
+                  instanceId="jd-config-writer-model"
+                  options={AVAILABLE_MODELS.map((m) => ({
+                    value: m.id,
+                    label: `${m.name} — [${m.badge}]`,
+                  }))}
                   value={form.aiModel?.model || "openai/gpt-oss-120b"}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     handleChange((prev) => ({
                       ...prev,
-                      aiModel: { ...prev.aiModel, model: e.target.value },
+                      aiModel: { ...prev.aiModel, model: val },
                     }))
                   }
-                  className="w-full bg-black/30 border border-white/[0.08] text-slate-200 text-xs rounded-lg px-3 py-2 focus:outline-none focus:border-white/20 font-mono"
-                >
-                  {AVAILABLE_MODELS.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} — [{m.badge}]
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
 
               <div>
@@ -444,19 +446,23 @@ export default function JdAutomationConfigPage() {
                   <span className="text-xs font-medium text-slate-300 block">Default JD automation mode</span>
                   <span className="text-[11px] text-slate-500">Choose between heuristic parsing or deep AI outreach generation.</span>
                 </div>
-                <select
-                  value={form.aiModel?.defaultMode || "full"}
-                  onChange={(e) =>
-                    handleChange((prev) => ({
-                      ...prev,
-                      aiModel: { ...prev.aiModel, defaultMode: e.target.value as any },
-                    }))
-                  }
-                  className="bg-black/30 border border-white/[0.08] text-slate-200 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-white/20 font-mono"
-                >
-                  <option value="full">Full AI draft generation</option>
-                  <option value="fast">Fast heuristic only</option>
-                </select>
+                <div className="w-56 shrink-0">
+                  <DarkSelect
+                    instanceId="jd-config-default-mode"
+                    compact
+                    options={[
+                      { value: "full", label: "Full AI draft generation" },
+                      { value: "fast", label: "Fast heuristic only" },
+                    ]}
+                    value={form.aiModel?.defaultMode || "full"}
+                    onChange={(val) =>
+                      handleChange((prev) => ({
+                        ...prev,
+                        aiModel: { ...prev.aiModel, defaultMode: val as any },
+                      }))
+                    }
+                  />
+                </div>
               </div>
             </div>
           </div>

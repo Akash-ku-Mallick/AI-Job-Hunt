@@ -2,6 +2,7 @@
 
 import { ArrowDown, ArrowUp, Mail, Plus, Trash2, UserRoundPlus } from "lucide-react";
 import type { CampaignStep } from "@/lib/store/api/campaignsApi";
+import { DarkSelect } from "@/components/ui/DarkSelect";
 import { Btn, delayText, inputCls } from "./ui";
 
 const VARS = ["{firstName}", "{lastName}", "{company}", "{title}", "{role}", "{senderName}"];
@@ -50,14 +51,27 @@ export default function StepsEditor({ steps, onChange, readOnlyCount = 0 }: {
               </span>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
-              <select className={inputCls} value={s.type} onChange={(e) => update(i, { type: e.target.value as CampaignStep["type"] })} disabled={locked}>
-                <option value="email">Email</option>
-                <option value="linkedin_task">LinkedIn note (task)</option>
-              </select>
-              <select className={inputCls} value={s.ai.mode} onChange={(e) => update(i, { ai: { mode: e.target.value as "ai" | "template" } })}>
-                <option value="ai">AI writes it</option>
-                <option value="template">My template</option>
-              </select>
+              <DarkSelect
+                instanceId={`step-type-${s.stepId}`}
+                compact
+                isDisabled={locked}
+                value={s.type}
+                onChange={(val) => update(i, { type: val as CampaignStep["type"] })}
+                options={[
+                  { value: "email", label: "Email" },
+                  { value: "linkedin_task", label: "LinkedIn note (task)" },
+                ]}
+              />
+              <DarkSelect
+                instanceId={`step-aimode-${s.stepId}`}
+                compact
+                value={s.ai.mode}
+                onChange={(val) => update(i, { ai: { mode: val as "ai" | "template" } })}
+                options={[
+                  { value: "ai", label: "AI writes it" },
+                  { value: "template", label: "My template" },
+                ]}
+              />
               <label className="flex items-center gap-1 text-[11px] text-slate-400">
                 <input type="number" min={0} max={60} className={inputCls} value={s.delay.days}
                   onChange={(e) => update(i, { delay: { ...s.delay, days: Number(e.target.value) } })} /> d

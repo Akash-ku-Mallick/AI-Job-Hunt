@@ -18,6 +18,37 @@ async function ensureIndex(db: any) {
   }
 }
 
+function formatConfigDoc(doc: any, userId: string): IJdOutreachConfig {
+  return {
+    ...DEFAULT_JD_OUTREACH_CONFIG,
+    ...doc,
+    _id: doc._id ? doc._id.toString() : undefined,
+    user_id: userId,
+    archetypes: {
+      ...DEFAULT_JD_OUTREACH_CONFIG.archetypes,
+      ...(doc.archetypes || {}),
+    },
+    opener: {
+      ...DEFAULT_JD_OUTREACH_CONFIG.opener,
+      ...(doc.opener || {}),
+    },
+    limits: {
+      ...DEFAULT_JD_OUTREACH_CONFIG.limits,
+      ...(doc.limits || {}),
+    },
+    signature: {
+      ...DEFAULT_JD_OUTREACH_CONFIG.signature,
+      ...(doc.signature || {}),
+    },
+    aiModel: {
+      ...DEFAULT_JD_OUTREACH_CONFIG.aiModel,
+      ...(doc.aiModel || {}),
+    },
+    bannedPhrases: Array.isArray(doc.bannedPhrases) ? doc.bannedPhrases : DEFAULT_JD_OUTREACH_CONFIG.bannedPhrases,
+    styleGuidelines: typeof doc.styleGuidelines === 'string' ? doc.styleGuidelines : '',
+  };
+}
+
 /**
  * GET /api/jd-automation/config
  * Retrieves the outreach configuration for the authenticated user (enforced via Application-Level RLS).
@@ -51,37 +82,7 @@ export async function GET(request: Request) {
       });
     }
 
-    // Merge with defaults to ensure all newly added config fields are populated
-    const mergedConfig: IJdOutreachConfig = {
-      ...DEFAULT_JD_OUTREACH_CONFIG,
-      ...doc,
-      _id: doc._id.toString(),
-      user_id: authCheck.user.userId,
-      archetypes: {
-        ...DEFAULT_JD_OUTREACH_CONFIG.archetypes,
-        ...(doc.archetypes || {}),
-      },
-      opener: {
-        ...DEFAULT_JD_OUTREACH_CONFIG.opener,
-        ...(doc.opener || {}),
-      },
-      limits: {
-        ...DEFAULT_JD_OUTREACH_CONFIG.limits,
-        ...(doc.limits || {}),
-      },
-      signature: {
-        ...DEFAULT_JD_OUTREACH_CONFIG.signature,
-        ...(doc.signature || {}),
-      },
-      aiModel: {
-        ...DEFAULT_JD_OUTREACH_CONFIG.aiModel,
-        ...(doc.aiModel || {}),
-      },
-      bannedPhrases: Array.isArray(doc.bannedPhrases) ? doc.bannedPhrases : DEFAULT_JD_OUTREACH_CONFIG.bannedPhrases,
-      styleGuidelines: typeof doc.styleGuidelines === 'string' ? doc.styleGuidelines : '',
-    };
-
-    return NextResponse.json(mergedConfig);
+    return NextResponse.json(formatConfigDoc(doc, authCheck.user.userId));
   } catch (error: any) {
     console.error('Error fetching jd outreach config:', error);
     return NextResponse.json({ error: error.message || 'Failed to read outreach config' }, { status: 500 });
@@ -112,8 +113,18 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Invalid configuration payload' }, { status: 400 });
     }
 
-    // Anti-tamper: strip any user_id or _id sent by client to prevent privilege escalation
-    const { _id: _ignoredId, user_id: _ignoredUserId, ...safePayload } = incoming;
+    // Anti-tamper & conflict prevention: strip internal IDs, user IDs, and timestamp fields
+    const {
+      _id: _ignoredId,
+      id: _ignoredIdAlt,
+      user_id: _ignoredUserId,
+      userId: _ignoredUserIdAlt,
+      created_at: _ignoredCreatedAt,
+      createdAt: _ignoredCreatedAtAlt,
+      updated_at: _ignoredUpdatedAt,
+      updatedAt: _ignoredUpdatedAtAlt,
+      ...safePayload
+    } = incoming;
 
     const userObjectId = new ObjectId(authCheck.user.userId);
     const now = new Date();
@@ -134,11 +145,13 @@ export async function POST(request: Request) {
       { upsert: true, returnDocument: 'after' }
     );
 
-    const updated = result;
+    const updated = result || (await db.collection('jd_outreach_configs').findOne({ user_id: userObjectId }));
     return NextResponse.json({
       success: true,
       message: 'Outreach configuration saved successfully!',
-      config: updated ? { ...updated, _id: updated._id.toString(), user_id: authCheck.user.userId } : safePayload,
+      config: updated
+        ? formatConfigDoc(updated, authCheck.user.userId)
+        : formatConfigDoc({ ...safePayload, created_at: now, updated_at: now }, authCheck.user.userId),
     });
   } catch (error: any) {
     console.error('Error saving jd outreach config:', error);

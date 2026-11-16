@@ -69,7 +69,7 @@ function formatOptionWithDescription(option: DarkSelectOption, meta: { context: 
   );
 }
 
-export default function DarkSelect<
+export function DarkSelect<
   Option extends DarkSelectOption = DarkSelectOption,
   IsMulti extends boolean = false
 >({
@@ -134,14 +134,14 @@ export default function DarkSelect<
   const customStyles: StylesConfig<Option, IsMulti> = {
     control: (base, state) => ({
       ...base,
-      backgroundColor: "#020617", // slate-950
-      borderColor: state.isFocused ? accentBorder : "#1e293b", // slate-800
-      borderRadius: compact ? "0.75rem" : "1rem", // rounded-xl or rounded-2xl
-      padding: compact ? "0px 4px" : "2px 6px",
-      minHeight: compact ? "34px" : "40px",
-      boxShadow: state.isFocused ? `0 0 0 2px ${accentFocusBg}` : "none",
+      backgroundColor: "rgba(0, 0, 0, 0.3)",
+      borderColor: state.isFocused ? "rgba(255, 255, 255, 0.2)" : "rgba(255, 255, 255, 0.08)",
+      borderRadius: "0.5rem", // rounded-lg
+      padding: compact ? "0px 2px" : "1px 4px",
+      minHeight: compact ? "32px" : "36px",
+      boxShadow: state.isFocused ? "0 0 0 1px rgba(255, 255, 255, 0.15)" : "none",
       "&:hover": {
-        borderColor: state.isFocused ? accentBorder : "#334155",
+        borderColor: state.isFocused ? "rgba(255, 255, 255, 0.2)" : "rgba(255, 255, 255, 0.14)",
       },
       fontSize: "0.75rem", // text-xs
       cursor: "pointer",
@@ -149,12 +149,12 @@ export default function DarkSelect<
     }),
     menu: (base) => ({
       ...base,
-      backgroundColor: "#0f172a", // slate-900
-      border: "1px solid #1e293b",
-      borderRadius: "0.875rem",
+      backgroundColor: "#141720", // surface
+      border: "1px solid rgba(255, 255, 255, 0.08)",
+      borderRadius: "0.5rem",
       overflow: "hidden",
       zIndex: 60,
-      boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.6), 0 8px 10px -6px rgba(0, 0, 0, 0.5)",
+      boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.6), 0 8px 10px -6px rgba(0, 0, 0, 0.5)",
       padding: "4px",
     }),
     menuPortal: (base) => ({ ...base, zIndex: 9999 }),
@@ -167,24 +167,24 @@ export default function DarkSelect<
         width: "6px",
       },
       "::-webkit-scrollbar-thumb": {
-        backgroundColor: "#334155",
+        backgroundColor: "rgba(255, 255, 255, 0.1)",
         borderRadius: "3px",
       },
     }),
     option: (base, state) => ({
       ...base,
       backgroundColor: state.isSelected
-        ? state.isDisabled ? "#1e293b" : accentSelectedBg
+        ? state.isDisabled ? "rgba(255, 255, 255, 0.04)" : "rgba(255, 255, 255, 0.1)"
         : state.isFocused
-        ? "#1e293b"
+        ? "rgba(255, 255, 255, 0.05)"
         : "transparent",
       color: state.isDisabled ? "#64748b" : state.isSelected ? "#ffffff" : state.isFocused ? "#f8fafc" : "#cbd5e1",
       fontSize: "0.75rem",
-      fontWeight: state.isSelected ? 600 : 500,
+      fontWeight: state.isSelected ? 600 : 400,
       cursor: state.isDisabled ? "not-allowed" : "pointer",
-      padding: "7px 12px",
-      borderRadius: "0.5rem",
-      margin: "2px 0",
+      padding: "6px 10px",
+      borderRadius: "0.375rem",
+      margin: "1px 0",
       transition: "background-color 0.1s ease",
       display: "flex",
       alignItems: "center",
@@ -208,12 +208,12 @@ export default function DarkSelect<
     }),
     indicatorSeparator: (base) => ({
       ...base,
-      backgroundColor: "#1e293b",
-      margin: "6px 0",
+      backgroundColor: "rgba(255, 255, 255, 0.06)",
+      margin: "5px 0",
     }),
     dropdownIndicator: (base, state) => ({
       ...base,
-      color: state.isFocused ? accentBorder : "#64748b",
+      color: state.isFocused ? "#94a3b8" : "#64748b",
       padding: "4px",
       "&:hover": {
         color: "#cbd5e1",
@@ -230,9 +230,9 @@ export default function DarkSelect<
     }),
     multiValue: (base) => ({
       ...base,
-      backgroundColor: "#1e293b",
-      borderRadius: "0.5rem",
-      border: "1px solid #334155",
+      backgroundColor: "rgba(255, 255, 255, 0.06)",
+      borderRadius: "0.375rem",
+      border: "1px solid rgba(255, 255, 255, 0.08)",
     }),
     multiValueLabel: (base) => ({
       ...base,
@@ -283,3 +283,5 @@ export default function DarkSelect<
     />
   );
 }
+
+export default DarkSelect;
