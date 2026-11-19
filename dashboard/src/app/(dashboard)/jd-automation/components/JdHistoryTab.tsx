@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { 
   History, 
   Search, 
@@ -16,22 +17,21 @@ import {
   Layers,
   ArrowRight
 } from "lucide-react";
-import { toast } from "react-hot-toast";
 import { Job } from "../types";
 import { useGetJdHistoryQuery } from "@/lib/store/api/jdAutomationApi";
 import { Pagination } from "@/components/Pagination";
 
 interface JdHistoryTabProps {
-  onLoadJobForFollowUp: (job: Job) => void;
+  onLoadJobForFollowUp?: (job: Job) => void;
 }
 
 export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps) {
+  const router = useRouter();
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(12);
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
-  const [selectedHistoryJob, setSelectedHistoryJob] = useState<Job | null>(null);
 
   // Debounce search query so typing sends queries without spamming
   useEffect(() => {
@@ -206,10 +206,11 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
               ? "Outreach sent"
               : job.Status || "Pending";
 
+            const recordId = job._id || job.id || job.ReferenceURL;
             return (
               <div
-                key={job._id || job.id || idx}
-                onClick={() => setSelectedHistoryJob(job)}
+                key={recordId || idx}
+                onClick={() => router.push(`/jd-automation/history/${encodeURIComponent(recordId)}`)}
                 className="bg-[var(--surface)] hover:bg-[var(--surface-raised)] border border-[var(--border-hairline)] hover:border-white/[0.12] rounded-xl p-4 sm:p-5 space-y-3.5 cursor-pointer transition-colors group flex flex-col justify-between"
               >
                 <div className="space-y-3">
@@ -264,7 +265,7 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
                   </span>
 
                   <span className="text-blue-400 font-medium flex items-center gap-1 text-xs group-hover:text-blue-300 transition-colors">
-                    View record <ChevronRight size={12} />
+                    View thread <ChevronRight size={12} />
                   </span>
                 </div>
               </div>
@@ -289,191 +290,6 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
               setCurrentPage(1);
             }}
           />
-        </div>
-      )}
-
-      {/* History Detail Modal */}
-      {selectedHistoryJob && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[var(--surface)] border border-white/[0.1] rounded-xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-5 shadow-2xl relative">
-            
-            {/* Header */}
-            <div className="flex items-start justify-between border-b border-white/[0.06] pb-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-mono font-medium px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-slate-300 uppercase">
-                    Stored record detail
-                  </span>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-slate-400">
-                    {selectedHistoryJob.Status}
-                  </span>
-                </div>
-                <h2 className="text-lg font-semibold text-white mt-1.5">{selectedHistoryJob.Title}</h2>
-                <div className="text-xs text-slate-400 flex items-center gap-1.5 mt-0.5">
-                  <Building2 size={13} className="text-slate-500" />
-                  <span>{selectedHistoryJob.Company}</span>
-                </div>
-                {(() => {
-                  const lastEmailEntry = (selectedHistoryJob.outreach_history || [])
-                    .filter((e) => e.channel === "email")
-                    .slice(-1)[0];
-                  if (!lastEmailEntry) return null;
-                  const resumeLabel = !lastEmailEntry.resume
-                    ? "Not recorded"
-                    : lastEmailEntry.resume.mode === "tailored"
-                    ? `Tailored — ${lastEmailEntry.resume.filename || "tailored resume"}`
-                    : lastEmailEntry.resume.mode === "none"
-                    ? "No attachment"
-                    : "Original resume";
-                  return (
-                    <div className="text-[11px] text-slate-400 flex items-center gap-1.5 mt-1">
-                      <FileText size={12} className="text-slate-500" />
-                      <span className="text-slate-500">Resume last used:</span>
-                      <span className="text-slate-300 font-mono text-[10px]">{resumeLabel}</span>
-                    </div>
-                  );
-                })()}
-              </div>
-
-              <button
-                onClick={() => setSelectedHistoryJob(null)}
-                className="p-1.5 rounded-lg bg-white/[0.03] border border-white/[0.08] text-slate-400 hover:text-white"
-                aria-label="Close"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            {/* Quick Action: Reload into Outreach Suite for Follow-Up */}
-            <div className="bg-blue-500/[0.04] border border-blue-500/20 rounded-lg p-3.5 flex flex-col sm:flex-row items-center justify-between gap-3">
-              <div>
-                <h4 className="text-xs font-semibold text-slate-200">
-                  Follow-up outreach action
-                </h4>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  Load this stored JD directly into Outreach Suite to draft a tailored follow-up message.
-                </p>
-              </div>
-
-              <button
-                onClick={() => {
-                  onLoadJobForFollowUp(selectedHistoryJob);
-                  setSelectedHistoryJob(null);
-                  toast.success(`Loaded ${selectedHistoryJob.Title} into Outreach Suite`);
-                }}
-                className="bg-blue-600 hover:bg-blue-500 text-white font-medium px-3.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
-              >
-                <Send size={13} />
-                Load for follow-up
-              </button>
-            </div>
-
-            {/* CV Match & AI Reasoning */}
-            <div className="bg-black/30 border border-white/[0.06] rounded-lg p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-300">
-                  CV match score & reasoning
-                </span>
-                <span className="text-xs font-mono font-semibold tabular-nums text-slate-200">
-                  {selectedHistoryJob.Score || 0}% match
-                </span>
-              </div>
-              
-              {selectedHistoryJob.reasoning && (
-                <p className="text-xs text-slate-300 leading-relaxed bg-white/[0.02] p-3 rounded-lg border border-white/[0.06]">
-                  {selectedHistoryJob.reasoning}
-                </p>
-              )}
-
-              {selectedHistoryJob.prepTopics && selectedHistoryJob.prepTopics.length > 0 && (
-                <div className="space-y-1.5 pt-1">
-                  <span className="text-[11px] font-medium text-slate-400 block">Interview topics to prep:</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {selectedHistoryJob.prepTopics.map((topic, i) => (
-                      <span key={i} className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-slate-300">
-                        {topic}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Sent Outreach Messages Log */}
-            <div className="space-y-2.5">
-              <h4 className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
-                <Mail size={13} className="text-slate-400" />
-                Sent outreach history log
-              </h4>
-
-              {selectedHistoryJob.outreach_history && selectedHistoryJob.outreach_history.length > 0 ? (
-                <div className="space-y-2.5">
-                  {selectedHistoryJob.outreach_history.map((entry, eIdx) => (
-                    <div key={eIdx} className="bg-black/30 border border-white/[0.06] rounded-lg p-3.5 space-y-2 text-xs">
-                      <div className="flex items-center justify-between border-b border-white/[0.06] pb-2">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium text-blue-400 font-mono text-xs">
-                            {entry.channel === "whatsapp" ? "WhatsApp pitch" : "Email sent"}
-                          </span>
-                          <span className="text-slate-400 font-mono text-[11px]">To: {entry.to}</span>
-                        </div>
-                        <span className="text-[10px] text-slate-500 font-mono tabular-nums">
-                          {entry.sentAt ? new Date(entry.sentAt).toLocaleString() : ""}
-                        </span>
-                      </div>
-
-                      {entry.subject && (
-                        <div>
-                          <span className="text-slate-500 text-xs">Subject: </span>
-                          <span className="text-slate-200 font-medium text-xs">{entry.subject}</span>
-                        </div>
-                      )}
-
-                      {entry.body && (
-                        <div className="bg-black/40 p-3 rounded-lg border border-white/[0.06] font-mono text-[11px] text-slate-300 whitespace-pre-wrap leading-relaxed">
-                          {entry.body}
-                        </div>
-                      )}
-
-                      {entry.channel === "email" && (
-                        <div className="flex items-center gap-1.5 text-[10px] text-slate-400 pt-1">
-                          <FileText size={11} className="text-slate-500" />
-                          <span className="text-slate-500">Resume attached:</span>
-                          <span className="text-slate-300 font-mono text-[10px]">
-                            {!entry.resume
-                              ? "Not recorded"
-                              : entry.resume.mode === "tailored"
-                              ? `Tailored — ${entry.resume.filename || "tailored resume"}`
-                              : entry.resume.mode === "none"
-                              ? "No attachment"
-                              : "Original resume"}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="bg-black/20 p-3.5 rounded-lg border border-white/[0.06] text-xs text-slate-500 text-center">
-                  No outreach email or message has been sent yet for this position.
-                </div>
-              )}
-            </div>
-
-            {/* Raw JD Text Preview */}
-            {selectedHistoryJob.Description && (
-              <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
-                <span className="text-xs font-medium text-slate-400 flex items-center gap-1">
-                  <FileText size={13} />
-                  Raw job description text
-                </span>
-                <div className="bg-black/40 p-3.5 rounded-lg border border-white/[0.06] text-xs font-mono text-slate-400 max-h-48 overflow-y-auto leading-relaxed whitespace-pre-wrap">
-                  {selectedHistoryJob.Description}
-                </div>
-              </div>
-            )}
-
-          </div>
         </div>
       )}
     </div>

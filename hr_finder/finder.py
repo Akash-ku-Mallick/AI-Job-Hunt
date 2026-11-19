@@ -116,6 +116,10 @@ def _find(res, job, user_id, allow_ai, allow_background, persist, db, mode, allo
 
     domain, dsource, trusted = C.fast_domain(company, norm, company_docs, cd_doc, post)
     res["company"].update(domain=domain, domainSource=dsource)
+    if cd_doc and cd_doc.get("externalMailBlocked"):
+        res.setdefault("warnings", []).append(
+            "Recipient organization blocks external cold email (5.7.1). Outreach via LinkedIn is recommended."
+        )
     patterns = []
     if domain and trusted:
         patterns = C.merge_patterns((cd_doc or {}).get("patterns") if (cd_doc or {}).get("domain") == domain else [],
@@ -315,6 +319,8 @@ def _build(person, patterns, domain):
     if person.get("doc"):
         rejected |= {e for e in C.doc_emails(person["doc"]) if C.label_for(person["doc"], e) == "invalid"}
     for p in patterns:
+        if p.get("status") == "invalidated":
+            continue
         e = C.build_email(p["pattern"], person.get("firstName"), person.get("lastName"), domain)
         if e and e not in rejected:
             return e, p["pattern"]

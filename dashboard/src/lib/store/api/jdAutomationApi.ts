@@ -87,6 +87,11 @@ export const jdAutomationApi = baseApi.injectEndpoints({
       providesTags: ['JdHistory'],
     }),
 
+    getJdHistoryById: builder.query<{ success: boolean; job: any }, string>({
+      query: (id) => `/jd-automation/history/${encodeURIComponent(id)}`,
+      providesTags: (_res, _err, id) => [{ type: 'JdHistory', id }],
+    }),
+
     analyzeJd: builder.mutation<any, { url?: string; text?: string }>({
       query: (body) => ({
         url: '/jd-automation',
@@ -170,6 +175,7 @@ export const jdAutomationApi = baseApi.injectEndpoints({
 
 export const {
   useGetJdHistoryQuery,
+  useGetJdHistoryByIdQuery,
   useAnalyzeJdMutation,
   useRefineEmailPromptMutation,
   useRecordJdOutreachMutation,

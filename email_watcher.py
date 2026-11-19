@@ -702,6 +702,27 @@ def process_message(msg):
     is_auto = is_prefiltered_autoreply(msg)
     
     if is_bounce:
+        from hr_finder.delivery.bounce import parse_bounce
+        from hr_finder.delivery.feedback import record_bounce
+
+        bounce_raw = f"{msg.get('subject', '')}\n{msg.get('bodySnippet', '')}"
+        fallback_rcpt = None
+        if matched_job and matched_job.get("sent_emails"):
+            fallback_rcpt = matched_job["sent_emails"][0] if matched_job["sent_emails"] else None
+
+        bounce_info = parse_bounce(bounce_raw, fallback_recipient=fallback_rcpt)
+        ref_url = matched_job.get("ReferenceURL") if matched_job else None
+        job_uid = matched_job.get("userId") if matched_job else None
+        record_bounce(db, bounce_info, user_id=job_uid, job_ref=ref_url, source="email_watcher")
+
+        diag_summary = bounce_info.get("diagnostic") or bounce_info.get("smtpCode") or "Delivery failure"
+        cat_desc = {
+            "undeliverable": "Mailbox does not exist (5.1.1)",
+            "policy_blocked": "Recipient organization blocks external mail (5.7.1 policy)",
+            "sender_blocked": "Sender reputation / anti-spam block (5.7.x)",
+            "temporarily_unavailable": "Temporary mail server deferral / greylisted",
+        }.get(bounce_info.get("category"), "Email Delivery Failed")
+
         classification = {
             "is_job_offer": False,
             "intent": "BOUNCE",
@@ -710,7 +731,8 @@ def process_message(msg):
             "role_title": matched_job.get("Title") if matched_job else None,
             "salary_mentioned": None,
             "deadline_to_respond": None,
-            "summary": "Email Delivery Status Notification (Failure) - Recipient email address not found or mailbox full."
+            "summary": f"{cat_desc}: {diag_summary[:180]}",
+            "delivery": bounce_info,
         }
     elif is_auto:
         classification = {

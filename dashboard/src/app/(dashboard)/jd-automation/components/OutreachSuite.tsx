@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   Building2,
   Mail,
@@ -17,6 +17,7 @@ import {
   RefreshCw,
   AlertCircle
 } from "lucide-react";
+import MultiEmailInput, { parseEmailList } from "@/components/ui/MultiEmailInput";
 
 const LinkedinIcon = ({ className = "w-4 h-4" }: { className?: string }) => (
   <svg className={className} fill="currentColor" viewBox="0 0 24 24">
@@ -59,12 +60,13 @@ export default function OutreachSuite({
   const [sendOutreachEmail] = useSendOutreachEmailMutation();
   const [sendPhoneOutreach] = useSendPhoneOutreachMutation();
 
-  // Email state
-  const [emailTo, setEmailTo] = useState(
-    selectedContact?.proEmail || selectedContact?.linkedinEmail || result.extractedEmail || ""
-  );
-  const [emailCc, setEmailCc] = useState("");
-  const [emailBcc, setEmailBcc] = useState("");
+  // Email state (multiple recipients supported for To, CC, and BCC)
+  const [toEmails, setToEmails] = useState<string[]>(() => {
+    const initial = selectedContact?.proEmail || selectedContact?.linkedinEmail || result.extractedEmail || "";
+    return initial ? parseEmailList(initial) : [];
+  });
+  const [ccEmails, setCcEmails] = useState<string[]>([]);
+  const [bccEmails, setBccEmails] = useState<string[]>([]);
   const [emailSubject, setEmailSubject] = useState(result.emailDraft?.subject || "");
   const [emailBody, setEmailBody] = useState(result.emailDraft?.body || "");
   const [sendingEmail, setSendingEmail] = useState(false);
@@ -140,8 +142,8 @@ export default function OutreachSuite({
       setWhatsappBody(result.whatsappDraft);
     }
 
-    if (result.extractedEmail && !emailTo) {
-      setEmailTo(result.extractedEmail);
+    if (result.extractedEmail && toEmails.length === 0) {
+      setToEmails(parseEmailList(result.extractedEmail));
     }
 
     if (result.extractedPhone && !phoneTo) {
@@ -153,19 +155,44 @@ export default function OutreachSuite({
   useEffect(() => {
     if (selectedContact) {
       const email = selectedContact.proEmail || selectedContact.linkedinEmail;
-      if (email) setEmailTo(email);
+      if (email) {
+        const clean = email.trim().toLowerCase();
+        setToEmails((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+      }
 
       const phone = selectedContact.proPhone || selectedContact.phone;
       if (phone) setPhoneTo(phone);
     }
   }, [selectedContact]);
 
+  const suggestedContacts = useMemo(() => {
+    const list: { label: string; email: string }[] = [];
+    const seen = new Set<string>();
+
+    if (result.extractedEmail) {
+      const em = result.extractedEmail.trim().toLowerCase();
+      seen.add(em);
+      list.push({ label: "Extracted JD Email", email: em });
+    }
+
+    (result.matchedContacts || []).forEach((c) => {
+      const em = (c.proEmail || c.linkedinEmail || "").trim().toLowerCase();
+      if (em && !seen.has(em)) {
+        seen.add(em);
+        const name = `${c.firstName || ""} ${c.lastName || ""}`.trim() || c.job_title || "Recruiter";
+        list.push({ label: name, email: em });
+      }
+    });
+
+    return list;
+  }, [result.extractedEmail, result.matchedContacts]);
+
   const isEmailEnriching = !emailBody && (result.fastMode || result.job?.Status?.includes("Enriching") || !result.cvEvaluated);
   const isWhatsappEnriching = !whatsappBody && (result.fastMode || result.job?.Status?.includes("Enriching") || !result.cvEvaluated);
 
   const handleSendEmail = async () => {
-    if (!emailTo.trim()) {
-      toast.error("Recipient (To) email address is required");
+    if (toEmails.length === 0) {
+      toast.error("At least one recipient (To) email address is required");
       return;
     }
 
@@ -181,9 +208,10 @@ export default function OutreachSuite({
       const folderName = `${companyClean.replace(/[^a-zA-Z0-9]/g, '_')}_${titleClean.replace(/[^a-zA-Z0-9]/g, '_')}`;
 
       const res = await sendOutreachEmail({
-        contactEmail: emailTo.trim(),
-        cc: emailCc.trim(),
-        bcc: emailBcc.trim(),
+        contactEmail: toEmails,
+        to: toEmails,
+        cc: ccEmails.length > 0 ? ccEmails : undefined,
+        bcc: bccEmails.length > 0 ? bccEmails : undefined,
         subject: emailSubject,
         emailBody,
         jobTitle: titleClean,
@@ -197,20 +225,22 @@ export default function OutreachSuite({
           : {})
       }).unwrap();
 
+      const toDisplay = toEmails.join(", ");
       if (res.success) {
         toast.success(
           res.attachmentName
-            ? `Outreach email sent to ${emailTo.trim()} with ${res.attachmentName} attached!`
-            : `Outreach email successfully sent to ${emailTo.trim()}!`
+            ? `Outreach email sent to ${toDisplay} with ${res.attachmentName} attached!`
+            : `Outreach email successfully sent to ${toDisplay}!`
         );
         if (onJobStatusUpdate) onJobStatusUpdate("Outreach Sent");
       } else {
         toast.error("Failed to send outreach email.");
       }
     } catch (err: any) {
+      const toDisplay = toEmails.join(", ");
       if (err?.data?.alreadySent) {
         toast.error(
-          `You've already emailed ${emailTo.trim()} for this job. Load it from History and send as a follow-up to email again.`
+          err?.data?.error || `You've already emailed ${toDisplay} for this job. Load it from History and send as a follow-up to email again.`
         );
       } else {
         toast.error("Error sending email: " + (err?.data?.error || err.message));
@@ -451,11 +481,14 @@ export default function OutreachSuite({
                   job_title: "Hiring/Recruiting Team"
                 };
                 setSelectedContact(contact);
-                setEmailTo(result.extractedEmail || "");
+                const ext = result.extractedEmail?.trim().toLowerCase();
+                if (ext) {
+                  setToEmails((prev) => (prev.includes(ext) ? prev : [...prev, ext]));
+                }
                 setActiveTab("email");
               }}
               className={`p-3 rounded-lg border transition-colors cursor-pointer flex items-center justify-between ${
-                selectedContact?.proEmail === result.extractedEmail
+                result.extractedEmail && toEmails.includes(result.extractedEmail.trim().toLowerCase())
                   ? "bg-white/[0.08] border-white/[0.14]"
                   : "bg-black/20 border-white/[0.06] hover:border-white/[0.1]"
               }`}
@@ -469,7 +502,14 @@ export default function OutreachSuite({
                   <div className="text-[10px] text-slate-400 font-mono mt-0.5">{result.extractedEmail}</div>
                 </div>
               </div>
-              <span className="text-[10px] font-mono text-slate-400 uppercase font-medium">Extracted email</span>
+              <div className="flex items-center gap-2">
+                {result.extractedEmail && toEmails.includes(result.extractedEmail.trim().toLowerCase()) && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-blue-500/10 border border-blue-500/30 text-blue-300">
+                    In To
+                  </span>
+                )}
+                <span className="text-[10px] font-mono text-slate-400 uppercase font-medium">Extracted email</span>
+              </div>
             </div>
           )}
 
@@ -509,21 +549,26 @@ export default function OutreachSuite({
 
           {result.matchedContacts && result.matchedContacts.length > 0 ? (
             result.matchedContacts.map((contact, i) => {
-              const email = contact.proEmail || contact.linkedinEmail || "";
+              const email = (contact.proEmail || contact.linkedinEmail || "").trim().toLowerCase();
               const phoneNum = contact.proPhone || contact.phone || "";
               const isSelected = (selectedContact?.proEmail === contact.proEmail && contact.proEmail) ||
                                  (selectedContact?.proPhone === contact.proPhone && contact.proPhone);
+              const inTo = Boolean(email && toEmails.includes(email));
+              const inCc = Boolean(email && ccEmails.includes(email));
+              const inBcc = Boolean(email && bccEmails.includes(email));
               
               return (
                 <div
                   key={i}
                   onClick={() => {
                     setSelectedContact(contact);
-                    if (email) setEmailTo(email);
+                    if (email) {
+                      setToEmails((prev) => (prev.includes(email) ? prev : [...prev, email]));
+                    }
                     if (phoneNum) setPhoneTo(phoneNum);
                   }}
                   className={`p-3 rounded-lg border transition-colors cursor-pointer flex items-center justify-between ${
-                    isSelected
+                    isSelected || inTo
                       ? "bg-white/[0.08] border-white/[0.14]"
                       : "bg-black/20 border-white/[0.06] hover:border-white/[0.1]"
                   }`}
@@ -543,6 +588,58 @@ export default function OutreachSuite({
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
+                    {email && (
+                      <div className="flex items-center gap-1 mr-1" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setToEmails((prev) =>
+                              prev.includes(email) ? prev.filter((x) => x !== email) : [...prev, email]
+                            );
+                          }}
+                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded border transition-colors ${
+                            inTo
+                              ? "bg-blue-600/30 text-blue-300 border-blue-500/50"
+                              : "bg-white/[0.04] text-slate-400 hover:text-white border-white/[0.08]"
+                          }`}
+                          title={inTo ? "Remove from To" : "Add to To"}
+                        >
+                          {inTo ? "✓ To" : "+ To"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCcEmails((prev) =>
+                              prev.includes(email) ? prev.filter((x) => x !== email) : [...prev, email]
+                            );
+                          }}
+                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded border transition-colors ${
+                            inCc
+                              ? "bg-amber-600/30 text-amber-300 border-amber-500/50"
+                              : "bg-white/[0.04] text-slate-400 hover:text-white border-white/[0.08]"
+                          }`}
+                          title={inCc ? "Remove from CC" : "Add to CC"}
+                        >
+                          {inCc ? "✓ CC" : "+ CC"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBccEmails((prev) =>
+                              prev.includes(email) ? prev.filter((x) => x !== email) : [...prev, email]
+                            );
+                          }}
+                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded border transition-colors ${
+                            inBcc
+                              ? "bg-purple-600/30 text-purple-300 border-purple-500/50"
+                              : "bg-white/[0.04] text-slate-400 hover:text-white border-white/[0.08]"
+                          }`}
+                          title={inBcc ? "Remove from BCC" : "Add to BCC"}
+                        >
+                          {inBcc ? "✓ BCC" : "+ BCC"}
+                        </button>
+                      </div>
+                    )}
                     {contact.linkedinUrl && (
                       <a
                         href={contact.linkedinUrl}
@@ -628,36 +725,32 @@ export default function OutreachSuite({
         {activeTab === "email" && (
           <div className="space-y-3.5">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-300">Recipient email</label>
-                <input
-                  type="email"
-                  value={emailTo}
-                  onChange={(e) => setEmailTo(e.target.value)}
-                  placeholder="hr@company.com"
-                  className="w-full bg-black/30 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 focus:ring-1 focus:ring-white/20 rounded-lg px-3 py-2 text-xs font-mono text-white placeholder-slate-500 outline-none transition-colors"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-300">CC (optional)</label>
-                <input
-                  type="text"
-                  value={emailCc}
-                  onChange={(e) => setEmailCc(e.target.value)}
-                  placeholder="cc@company.com"
-                  className="w-full bg-black/30 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 focus:ring-1 focus:ring-white/20 rounded-lg px-3 py-2 text-xs font-mono text-white placeholder-slate-500 outline-none transition-colors"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-300">BCC (optional)</label>
-                <input
-                  type="text"
-                  value={emailBcc}
-                  onChange={(e) => setEmailBcc(e.target.value)}
-                  placeholder="bcc@company.com"
-                  className="w-full bg-black/30 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 focus:ring-1 focus:ring-white/20 rounded-lg px-3 py-2 text-xs font-mono text-white placeholder-slate-500 outline-none transition-colors"
-                />
-              </div>
+              <MultiEmailInput
+                label="Recipient email"
+                emails={toEmails}
+                onChange={setToEmails}
+                placeholder="hr@company.com"
+                disabled={sendingEmail}
+                suggestedContacts={suggestedContacts}
+              />
+              <MultiEmailInput
+                label="CC"
+                optional
+                emails={ccEmails}
+                onChange={setCcEmails}
+                placeholder="cc@company.com"
+                disabled={sendingEmail}
+                suggestedContacts={suggestedContacts}
+              />
+              <MultiEmailInput
+                label="BCC"
+                optional
+                emails={bccEmails}
+                onChange={setBccEmails}
+                placeholder="bcc@company.com"
+                disabled={sendingEmail}
+                suggestedContacts={suggestedContacts}
+              />
             </div>
 
             <div className="space-y-3">
@@ -929,7 +1022,9 @@ export default function OutreachSuite({
                   className="bg-blue-600 hover:bg-blue-500 text-white font-medium px-4 py-2 rounded-lg flex items-center gap-2 transition-colors disabled:opacity-50 text-xs"
                 >
                   {sendingEmail ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send size={13} />}
-                  {isFollowUp ? "Send follow-up email" : "Send outreach email"}
+                  {isFollowUp
+                    ? "Send follow-up email"
+                    : `Send outreach email${toEmails.length > 1 ? ` (${toEmails.length} recipients)` : ""}`}
                 </button>
               </div>
             </div>

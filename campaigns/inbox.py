@@ -150,8 +150,17 @@ def apply_inbound(db, user_id, mailbox, parsed, classify_fn=None, write_reply=Tr
         db[MESSAGES].update_one({"_id": out["_id"]}, {"$set": {"status": "bounced", "updatedAt": now()}})
         if e.get("state") in ACTIVE_STATES or e.get("state") == "completed":
             engine.finish(db, e, BOUNCED, "Bounced")
-        suppress(db, None, email=e["toEmail"], reason="bounce")
-        log_event(db, e, "bounced")
+        b_info = None
+        try:
+            from hr_finder.delivery.bounce import parse_bounce
+            from hr_finder.delivery.feedback import record_bounce
+            raw_text = f"{parsed.get('subject', '')}\n{parsed.get('newText') or parsed.get('bodyText') or ''}"
+            b_info = parse_bounce(raw_text, fallback_recipient=e.get("toEmail"))
+            record_bounce(db, b_info, user_id=uid, source="campaigns")
+        except Exception as exc:
+            log.warning("Delivery feedback failed on bounce: %s", exc)
+            suppress(db, None, email=e["toEmail"], reason="bounce")
+        log_event(db, e, "bounced", category=(b_info or {}).get("category"), smtpCode=(b_info or {}).get("smtpCode"))
         return label
 
     # a person (or their auto-responder) wrote back: this is part of the conversation

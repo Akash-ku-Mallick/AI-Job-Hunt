@@ -298,8 +298,9 @@ def learn_patterns(docs, domain):
 
 
 def sort_patterns(patterns):
-    return sorted(patterns, key=lambda p: (-p.get("verifiedCount", 0), -p.get("count", 0), PATTERNS.index(p["pattern"])
-                                           if p["pattern"] in PATTERNS else 99))
+    return sorted(patterns, key=lambda p: (1 if p.get("status") == "invalidated" else 0,
+                                           -p.get("verifiedCount", 0), -p.get("count", 0),
+                                           PATTERNS.index(p["pattern"]) if p["pattern"] in PATTERNS else 99))
 
 
 def merge_patterns(stored, learned):
@@ -310,13 +311,18 @@ def merge_patterns(stored, learned):
         cur = by.setdefault(p["pattern"], {"pattern": p["pattern"], "count": 0, "verifiedCount": 0})
         cur["count"] = max(cur["count"], int(p.get("count") or 0))
         cur["verifiedCount"] = max(cur["verifiedCount"], int(p.get("verifiedCount") or 0))
+        if p.get("status") == "invalidated":
+            cur["status"] = "invalidated"
+        if p.get("bouncedCount"):
+            cur["bouncedCount"] = max(int(cur.get("bouncedCount") or 0), int(p["bouncedCount"]))
     return sort_patterns(list(by.values()))
 
 
 def candidate_emails(first, last, domain, patterns=None, limit=4):
     """Learned patterns first, then the verifier's common permutations. At most `limit` addresses."""
     out = []
-    for p in sort_patterns([p for p in (patterns or []) if p.get("pattern") in PATTERNS]):
+    active_patterns = [p for p in (patterns or []) if p.get("pattern") in PATTERNS and p.get("status") != "invalidated"]
+    for p in sort_patterns(active_patterns):
         e = build_email(p["pattern"], first, last, domain)
         if e and e not in out:
             out.append(e)

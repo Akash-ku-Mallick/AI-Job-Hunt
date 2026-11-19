@@ -44,6 +44,14 @@ def _parser():
     a.add_argument("--linkedin", default="")
     a.add_argument("--no-check", action="store_true")
     sub.add_parser("verifalia-status")
+    b = sub.add_parser("bounce", help="record delivery feedback from an NDR / bounce email")
+    b.add_argument("--file", help="path to .eml or raw bounce text file")
+    b.add_argument("--text", help="raw bounce message snippet")
+    b.add_argument("--email", help="failed recipient email")
+    b.add_argument("--code", help="SMTP status code e.g. 5.1.1, 5.7.1")
+    b.add_argument("--diag", help="Diagnostic error message")
+    b.add_argument("--job-ref", help="job ReferenceURL")
+    b.add_argument("--user-id", help="user ObjectId string")
     for name in ("task", "status"):
         s = sub.add_parser(name)
         s.add_argument("--id", required=True)
@@ -69,6 +77,28 @@ def _run(args):
         from . import verifalia
         import mongo_client
         return {**verifalia.status(mongo_client.get_db()), "balance": verifalia.balance()}
+    if args.cmd == "bounce":
+        from .delivery.bounce import parse_bounce
+        from .delivery.feedback import record_bounce
+        import mongo_client
+        raw_content = ""
+        if args.file:
+            with open(args.file, "r", encoding="utf-8", errors="ignore") as f:
+                raw_content = f.read()
+        elif args.text:
+            raw_content = args.text
+
+        info = parse_bounce(
+            raw_content or {"recipient": args.email, "code": args.code, "diagnostic": args.diag},
+            fallback_recipient=args.email,
+        )
+        if args.email:
+            info["recipient"] = args.email.strip().lower()
+        if args.code:
+            info["smtpCode"] = args.code
+        if args.diag:
+            info["diagnostic"] = args.diag
+        return record_bounce(mongo_client.get_db(), info, user_id=args.user_id, job_ref=args.job_ref, source="cli")
     if args.cmd == "apollo-check":
         from . import apollo
         db = None

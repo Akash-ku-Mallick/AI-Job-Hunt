@@ -4,6 +4,15 @@ export type EmailLabel = 'verified' | 'likely' | 'untested' | 'unverifiable' | '
 export type FinderPass = 'job_post' | 'database' | 'ai' | 'background' | 'manual';
 export type BackgroundState = 'none' | 'queued' | 'running' | 'done' | 'failed';
 
+export interface DeliveryInfo {
+  status: 'delivered' | 'failed' | 'deferred';
+  category: 'undeliverable' | 'policy_blocked' | 'sender_blocked' | 'temporarily_unavailable' | 'unknown';
+  smtpCode?: string;
+  diagnostic?: string;
+  provider?: string;
+  lastAttemptAt?: string;
+}
+
 export interface FinderContact {
   name: string | null;
   firstName: string | null;
@@ -12,6 +21,8 @@ export interface FinderContact {
   phone: string | null;
   linkedinUrl: string | null;
   contactId: string | null;
+  delivery?: DeliveryInfo | null;
+  deliveryStatus?: string | null;
 }
 
 export interface FinderResult {
@@ -21,6 +32,9 @@ export interface FinderResult {
   emailLabel: EmailLabel | null;
   reason: string | null;
   evidence: string[] | null;
+  warnings?: string[] | null;
+  delivery?: DeliveryInfo | null;
+  deliveryStatus?: string | null;
   company: {
     name: string | null;
     normalized: string | null;

@@ -24,7 +24,7 @@ PROJECTION = {k: 1 for k in (
     "firstName", "lastName", "occupation", "job_title", "location", "linkedinEmail", "proEmail", "email",
     "phoneNumbers", "proPhone", "phone", "linkedinUrl", "company_name", "company_website", "normalized_company",
     "emailConfidence", "verificationStatus", "isCatchAll", "emails", "smtpStatus", "verifiedAt", "rejectedEmails",
-    "verifiedEmail", "emailLabel", "emailEvidence", "contactSource", "companyDomain", "userId")}
+    "verifiedEmail", "emailLabel", "emailEvidence", "contactSource", "companyDomain", "userId", "delivery", "deliveryStatus")}
 
 _lock = threading.Lock()
 _company_cache = {}   # (uid, normalized) -> (ts, [contact docs], company_domains doc or None)
@@ -189,7 +189,7 @@ def new_contact_doc(uid, company_name, norm, first, last, email, label, source, 
 
 JOB_FIELD = "recruiterFinder"   # jobs.<field>: the latest finder result, shown on the job card after a reload
 SNAPSHOT_KEYS = ("found", "pass", "contact", "emailLabel", "reason", "evidence", "company", "background", "warnings",
-                 "domainMatchesCompany", "timingsMs", "sources")
+                 "domainMatchesCompany", "timingsMs", "sources", "delivery", "deliveryStatus")
 
 
 def save_job_result(db, uid, job_ref, res):

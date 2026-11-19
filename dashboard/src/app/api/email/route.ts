@@ -7,9 +7,10 @@ import fs from 'fs';
 interface EmailRequestBody {
   jobTitle?: string;
   company?: string;
-  contactEmail: string;
-  cc?: string;
-  bcc?: string;
+  contactEmail?: string | string[];
+  to?: string | string[];
+  cc?: string | string[];
+  bcc?: string | string[];
   emailBody: string;
   subject?: string;
   folderName?: string;
@@ -21,6 +22,33 @@ interface EmailRequestBody {
 }
 
 const safeFilePart = (s: string) => s.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+
+function parseEmailList(input: unknown): string[] {
+  if (!input) return [];
+  const rawList: string[] = Array.isArray(input) ? input.flat() : [String(input)];
+  const result: string[] = [];
+  for (const item of rawList) {
+    if (typeof item !== 'string') continue;
+    // Split by commas, semicolons, or newlines
+    const split = item.split(/[\r\n,;]+/);
+    for (const part of split) {
+      const trimmed = part.trim();
+      if (trimmed.length > 0) {
+        result.push(trimmed);
+      }
+    }
+  }
+  // Deduplicate while preserving order
+  return Array.from(new Set(result));
+}
+
+function extractAddress(emailStr: string): string {
+  const match = emailStr.match(/<([^>]+)>/);
+  if (match && match[1]) {
+    return match[1].trim().toLowerCase();
+  }
+  return emailStr.trim().toLowerCase();
+}
 
 export async function POST(request: Request) {
   // Emails go out under the logged-in user's own name, mailbox and resume
@@ -44,11 +72,27 @@ export async function POST(request: Request) {
       tailoredResumePublicId = ''
     } = body as EmailRequestBody;
 
-    if (!contactEmail || !contactEmail.trim()) {
+    if (!contactEmail && !(body as any).to) {
       return NextResponse.json({ error: "Recipient contact email is required." }, { status: 400 });
     }
 
-    const emailClean = contactEmail.trim().toLowerCase();
+    const rawTo = contactEmail || (body as any).to;
+    const toEmails = parseEmailList(rawTo);
+    if (toEmails.length === 0) {
+      return NextResponse.json({ error: "At least one valid recipient email is required." }, { status: 400 });
+    }
+
+    const toEmailsClean = toEmails.map(extractAddress).filter(Boolean);
+    if (toEmailsClean.length === 0) {
+      return NextResponse.json({ error: "At least one valid recipient email is required." }, { status: 400 });
+    }
+
+    const ccEmails = parseEmailList(cc);
+    const ccEmailsClean = ccEmails.map(extractAddress).filter(Boolean);
+
+    const bccEmails = parseEmailList(bcc);
+    const bccEmailsClean = bccEmails.map(extractAddress).filter(Boolean);
+
     const jobsFilePath = path.join(process.cwd(), '..', 'frontend_jobs.json');
 
     // Duplicate email check
@@ -66,15 +110,19 @@ export async function POST(request: Request) {
               { url: referenceUrl },
               { Title: jobTitle, Company: company }
             ],
-            sent_emails: emailClean
+            sent_emails: { $in: toEmailsClean }
           };
           if (userIdObj) {
             matchQuery.userId = userIdObj;
           }
           const existingJob = await db.collection('jobs').findOne(matchQuery);
           if (existingJob) {
+            const alreadySentList = (existingJob.sent_emails || [])
+              .map((e: string) => (typeof e === 'string' ? e.toLowerCase() : ''))
+              .filter((e: string) => toEmailsClean.includes(e));
+            const alreadySentDisplay = alreadySentList.length > 0 ? alreadySentList.join(', ') : toEmailsClean.join(', ');
             return NextResponse.json({ 
-              error: `An email has already been sent to ${contactEmail} for this position (${jobTitle} at ${company}).`, 
+              error: `An email has already been sent to ${alreadySentDisplay} for this position (${jobTitle} at ${company}).`, 
               alreadySent: true 
             }, { status: 400 });
           }
@@ -91,11 +139,16 @@ export async function POST(request: Request) {
             (referenceUrl && (j.ReferenceURL === referenceUrl || j.url === referenceUrl)) ||
             (j.Title === jobTitle && j.Company === company)
           );
-          if (targetJob && Array.isArray(targetJob.sent_emails) && targetJob.sent_emails.includes(emailClean)) {
-            return NextResponse.json({ 
-              error: `An email has already been sent to ${contactEmail} for this position (${jobTitle} at ${company}).`, 
-              alreadySent: true 
-            }, { status: 400 });
+          if (targetJob && Array.isArray(targetJob.sent_emails)) {
+            const alreadySentList = targetJob.sent_emails
+              .map((e: string) => (typeof e === 'string' ? e.toLowerCase() : ''))
+              .filter((e: string) => toEmailsClean.includes(e));
+            if (alreadySentList.length > 0) {
+              return NextResponse.json({ 
+                error: `An email has already been sent to ${alreadySentList.join(', ')} for this position (${jobTitle} at ${company}).`, 
+                alreadySent: true 
+              }, { status: 400 });
+            }
           }
         } catch (jsonErr) {
           console.error("Error checking frontend_jobs.json for duplicates:", jsonErr);
@@ -109,6 +162,38 @@ export async function POST(request: Request) {
     const db = await getDb();
     if (!db) {
       return NextResponse.json({ error: "Database service unavailable." }, { status: 503 });
+    }
+
+    // Pre-send Delivery Intelligence: check suppression list
+    try {
+      const exactSuppressed = await db.collection('outreach_suppressions').findOne({
+        email: { $in: toEmailsClean },
+        scope: 'exact_email'
+      });
+      if (exactSuppressed && !forceSend) {
+        return NextResponse.json({
+          error: `Delivery blocked: ${exactSuppressed.email} is known to be non-existent or permanently bounced (${exactSuppressed.reason || 'undeliverable 5.1.1'}).`,
+          suppressed: true,
+          email: exactSuppressed.email
+        }, { status: 400 });
+      }
+
+      if (!forceSend) {
+        const domains = Array.from(new Set(toEmailsClean.map((e: string) => e.split('@')[1]).filter(Boolean)));
+        const domainSuppressed = await db.collection('outreach_suppressions').findOne({
+          domain: { $in: domains },
+          scope: 'domain_policy'
+        });
+        if (domainSuppressed) {
+          return NextResponse.json({
+            error: `Notice: ${domainSuppressed.domain} blocks external cold emails by tenant policy (${domainSuppressed.smtpCode || '5.7.1'}). Outreach via LinkedIn is recommended.`,
+            policyBlocked: true,
+            domain: domainSuppressed.domain
+          }, { status: 400 });
+        }
+      }
+    } catch (suppErr) {
+      console.warn("Pre-send suppression check failed:", suppErr);
     }
     const userDoc = await db.collection('users').findOne({ _id: userIdObj });
     if (!userDoc) {
@@ -203,15 +288,16 @@ export async function POST(request: Request) {
 
     const finalSubject = subject || `Application for ${jobTitle} - ${senderName}`;
 
-    const ccClean = cc && cc.trim() ? cc.trim() : undefined;
-    const bccClean = bcc && bcc.trim() ? bcc.trim() : undefined;
+    const toRecipients = toEmails.length === 1 ? toEmails[0] : toEmails;
+    const ccRecipients = ccEmails.length > 0 ? (ccEmails.length === 1 ? ccEmails[0] : ccEmails) : undefined;
+    const bccRecipients = bccEmails.length > 0 ? (bccEmails.length === 1 ? bccEmails[0] : bccEmails) : undefined;
 
     // Send the email
     const info = await transporter.sendMail({
       from: `"${senderName.replace(/"/g, '')}" <${config.email}>`,
-      to: contactEmail,
-      cc: ccClean,
-      bcc: bccClean,
+      to: toRecipients,
+      cc: ccRecipients,
+      bcc: bccRecipients,
       subject: finalSubject,
       text: emailBody,
       attachments
@@ -225,6 +311,10 @@ export async function POST(request: Request) {
         const now = new Date();
         const dateStr = now.toISOString().split('T')[0];
         const sentTimeStr = now.toISOString();
+
+        const toStr = toEmailsClean.join(', ');
+        const ccStr = ccEmailsClean.length > 0 ? ccEmailsClean.join(', ') : undefined;
+        const bccStr = bccEmailsClean.length > 0 ? bccEmailsClean.join(', ') : undefined;
 
         const historyEntry = {
           jobTitle,
@@ -241,13 +331,14 @@ export async function POST(request: Request) {
             filename: attachments[0]?.filename,
             ...(resumeMode === 'tailored' ? { tailoredResumePublicId } : {})
           },
-          to: contactEmail,
-          cc: ccClean,
-          bcc: bccClean,
+          to: toStr,
+          toEmails: toEmailsClean,
+          cc: ccStr,
+          ccEmails: ccEmailsClean.length > 0 ? ccEmailsClean : undefined,
+          bcc: bccStr,
+          bccEmails: bccEmailsClean.length > 0 ? bccEmailsClean : undefined,
           channel: "email"
         };
-
-        const emailClean = contactEmail.trim().toLowerCase();
 
         interface HRContactDocument {
           emailSent?: string;
@@ -264,88 +355,90 @@ export async function POST(request: Request) {
           return clean.trim().replace(/\s+/g, ' ').toLowerCase();
         };
 
-        // 1. Update or Insert hr_contacts in shared pool
-        const existingHR = await db.collection<any>('hr_contacts').findOne({
-          $or: [
-            { proEmail: { $regex: `^${emailClean}$`, $options: 'i' } },
-            { linkedinEmail: { $regex: `^${emailClean}$`, $options: 'i' } },
-            { "emails.email": { $regex: `^${emailClean}$`, $options: 'i' } }
-          ]
-        });
+        // 1. Update or Insert hr_contacts in shared pool for each recipient
+        for (const emailClean of toEmailsClean) {
+          const existingHR = await db.collection<any>('hr_contacts').findOne({
+            $or: [
+              { proEmail: { $regex: `^${emailClean}$`, $options: 'i' } },
+              { linkedinEmail: { $regex: `^${emailClean}$`, $options: 'i' } },
+              { "emails.email": { $regex: `^${emailClean}$`, $options: 'i' } }
+            ]
+          });
 
-        let targetContactId: any;
+          let targetContactId: any;
 
-        if (!existingHR) {
-          const newHRContact = {
-            firstName: "HR",
-            lastName: "Recruiter",
-            company_name: company,
-            normalized_company: normalizeCompanyName(company),
-            proEmail: emailClean,
-            job_title: "Recruiting / Hiring Team",
-            status: "HR_SCANNED",
-            tags: ["EXTRACTED_FROM_JD", "AUTO_ADDED_ON_SEND", "SHARED_POOL"],
-            emails: [
+          if (!existingHR) {
+            const newHRContact = {
+              firstName: "HR",
+              lastName: "Recruiter",
+              company_name: company,
+              normalized_company: normalizeCompanyName(company),
+              proEmail: emailClean,
+              job_title: "Recruiting / Hiring Team",
+              status: "HR_SCANNED",
+              tags: ["EXTRACTED_FROM_JD", "AUTO_ADDED_ON_SEND", "SHARED_POOL"],
+              emails: [
+                {
+                  email: emailClean,
+                  type: 'work',
+                  source: 'USER_PROVIDED',
+                  validationStatus: 'deliverable',
+                  emailConfidence: 85,
+                  isPrimary: true,
+                  validVotes: 1,
+                  bounceReports: 0,
+                  createdAt: now
+                }
+              ],
+              contributedBy: userIdObj ? { userId: userIdObj, userEmail: authUser?.email } : undefined,
+              contributors: userIdObj ? [userIdObj] : [],
+              updated_at: now,
+              created_at: now,
+              emailSent: "Yes",
+              lastEmailSentDate: dateStr,
+              lastEmailSentTimestamp: sentTimeStr,
+              sentEmailsHistory: [historyEntry]
+            };
+            const insertRes = await db.collection('hr_contacts').insertOne(newHRContact);
+            targetContactId = insertRes.insertedId;
+          } else {
+            targetContactId = existingHR._id;
+            await db.collection('hr_contacts').updateOne(
+              { _id: existingHR._id },
               {
-                email: emailClean,
-                type: 'work',
-                source: 'USER_PROVIDED',
-                validationStatus: 'deliverable',
-                emailConfidence: 85,
-                isPrimary: true,
-                validVotes: 1,
-                bounceReports: 0,
-                createdAt: now
+                $set: {
+                  updated_at: now,
+                  lastEmailSentDate: dateStr,
+                  lastEmailSentTimestamp: sentTimeStr
+                },
+                $push: {
+                  sentEmailsHistory: historyEntry
+                } as any
               }
-            ],
-            contributedBy: userIdObj ? { userId: userIdObj, userEmail: authUser?.email } : undefined,
-            contributors: userIdObj ? [userIdObj] : [],
-            updated_at: now,
-            created_at: now,
-            emailSent: "Yes",
-            lastEmailSentDate: dateStr,
-            lastEmailSentTimestamp: sentTimeStr,
-            sentEmailsHistory: [historyEntry]
-          };
-          const insertRes = await db.collection('hr_contacts').insertOne(newHRContact);
-          targetContactId = insertRes.insertedId;
-        } else {
-          targetContactId = existingHR._id;
-          await db.collection('hr_contacts').updateOne(
-            { _id: existingHR._id },
-            {
-              $set: {
-                updated_at: now,
-                lastEmailSentDate: dateStr,
-                lastEmailSentTimestamp: sentTimeStr
-              },
-              $push: {
-                sentEmailsHistory: historyEntry
-              } as any
-            }
-          );
-        }
+            );
+          }
 
-        // Record interaction in hr_user_interactions for this user
-        if (userIdObj && targetContactId) {
-          await db.collection('hr_user_interactions').updateOne(
-            { userId: userIdObj, contactId: targetContactId },
-            {
-              $set: {
-                emailSent: true,
-                lastEmailSentDate: dateStr,
-                lastEmailSentTimestamp: sentTimeStr,
-                updatedAt: now
+          // Record interaction in hr_user_interactions for this user
+          if (userIdObj && targetContactId) {
+            await db.collection('hr_user_interactions').updateOne(
+              { userId: userIdObj, contactId: targetContactId },
+              {
+                $set: {
+                  emailSent: true,
+                  lastEmailSentDate: dateStr,
+                  lastEmailSentTimestamp: sentTimeStr,
+                  updatedAt: now
+                },
+                $push: {
+                  sentEmailsHistory: historyEntry
+                } as any,
+                $setOnInsert: {
+                  createdAt: now
+                }
               },
-              $push: {
-                sentEmailsHistory: historyEntry
-              } as any,
-              $setOnInsert: {
-                createdAt: now
-              }
-            },
-            { upsert: true }
-          );
+              { upsert: true }
+            );
+          }
         }
 
         // 2. Update jobs with sent_emails array and outreach_history in MongoDB
@@ -359,7 +452,7 @@ export async function POST(request: Request) {
           },
           { 
             $addToSet: { 
-              sent_emails: emailClean,
+              sent_emails: { $each: toEmailsClean },
               outreach_history: historyEntry
             },
             $set: { lastOutreachDate: dateStr, Status: "Outreach Sent" } 
@@ -375,8 +468,10 @@ export async function POST(request: Request) {
               if ((referenceUrl && (j.ReferenceURL === referenceUrl || j.url === referenceUrl)) || (j.Title === jobTitle && j.Company === company)) {
                 if (!Array.isArray(j.sent_emails)) j.sent_emails = [];
                 if (!Array.isArray(j.outreach_history)) j.outreach_history = [];
-                if (!j.sent_emails.includes(emailClean)) {
-                  j.sent_emails.push(emailClean);
+                for (const em of toEmailsClean) {
+                  if (!j.sent_emails.includes(em)) {
+                    j.sent_emails.push(em);
+                  }
                 }
                 j.outreach_history.push(historyEntry);
                 j.Status = "Outreach Sent";
@@ -395,12 +490,15 @@ export async function POST(request: Request) {
         await db.collection('activity_logs').insertOne({
           userId: userIdObj,
           type: "EMAIL_SENT",
-          title: `Email sent to ${contactEmail}`,
+          title: `Email sent to ${toStr}`,
           description: `Sent outreach email for "${jobTitle}" at ${company}. Subject: ${finalSubject}`,
           metadata: {
-            recipientEmail: contactEmail,
-            cc: ccClean,
-            bcc: bccClean,
+            recipientEmail: toStr,
+            toEmails: toEmailsClean,
+            cc: ccStr,
+            ccEmails: ccEmailsClean.length > 0 ? ccEmailsClean : undefined,
+            bcc: bccStr,
+            bccEmails: bccEmailsClean.length > 0 ? bccEmailsClean : undefined,
             company,
             jobTitle,
             subject: finalSubject,
