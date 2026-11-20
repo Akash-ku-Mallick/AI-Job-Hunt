@@ -15,7 +15,8 @@ DEFAULT_PAUSE_MAX_SECONDS = 600
 
 # Keys a search target may override per search (LinkedIn searches[] entries).
 TARGET_SETTING_KEYS = ("role", "location", "customInstructions", "salaryMin", "salaryCurrency",
-                       "salaryPeriod", "llmModel", "minScore")
+                       "salaryPeriod", "llmModel", "minScore", "domain", "country", "countryName",
+                       "autoRemoteLocation")
 
 
 def run_cmd(cmd, timeout=BROWSER_CMD_TIMEOUT, label="subprocess", **kwargs):

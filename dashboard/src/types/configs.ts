@@ -41,11 +41,38 @@ export interface LinkedinConfigData {
   [key: string]: any;
 }
 
+export interface IndeedCountryConfig {
+  code: string;
+  name: string;
+  domain: string;
+  enabled: boolean;
+}
+
+export interface IndeedMultiCountryConfig {
+  enabled: boolean;
+  countries: IndeedCountryConfig[];
+}
+
+export const DEFAULT_INDEED_COUNTRIES: IndeedCountryConfig[] = [
+  { code: 'in', name: 'India', domain: 'in.indeed.com', enabled: true },
+  { code: 'ae', name: 'United Arab Emirates', domain: 'ae.indeed.com', enabled: true },
+  { code: 'uk', name: 'United Kingdom', domain: 'uk.indeed.com', enabled: true },
+  { code: 'us', name: 'United States', domain: 'www.indeed.com', enabled: true },
+  { code: 'ca', name: 'Canada', domain: 'ca.indeed.com', enabled: true },
+  { code: 'de', name: 'Germany', domain: 'de.indeed.com', enabled: false },
+  { code: 'sg', name: 'Singapore', domain: 'sg.indeed.com', enabled: false },
+  { code: 'au', name: 'Australia', domain: 'au.indeed.com', enabled: false },
+];
+
 // Indeed takes ONE location per search, so each target is one (role, location) search.
 export interface IndeedSearchTarget {
   role: string;
   location: string;
+  domain?: string;
+  country?: string;
+  countryName?: string;
   workMode?: string;
+  autoRemoteLocation?: boolean;
   salaryMin?: string;
   salaryCurrency?: string;
   salaryPeriod?: string;
@@ -56,6 +83,9 @@ export interface IndeedSearchTarget {
 export interface IndeedConfigData {
   isEnabled?: boolean;
   searches?: IndeedSearchTarget[];
+  multiCountry?: IndeedMultiCountryConfig;
+  autoRemoteLocation?: boolean;
+  maxJobs?: number;
   workMode?: string;
   role?: string;
   location?: string;
@@ -187,6 +217,12 @@ export const DEFAULT_SEARCH_CONFIG: UserSearchConfig = {
     },
     indeed: {
       isEnabled: false,
+      autoRemoteLocation: true,
+      maxJobs: 40,
+      multiCountry: {
+        enabled: true,
+        countries: DEFAULT_INDEED_COUNTRIES,
+      },
       searches: [
         {
           role: "",

@@ -1,41 +1,111 @@
 {
   "minScore": 80,
   "llmModel": "openai/gpt-oss-120b",
+  "role": "Full Stack Engineer",
+  "location": "",
+  "salaryMin": "1000000",
+  "salaryCurrency": "INR",
+  "salaryPeriod": "Yearly",
+  "workMode": "2",
+  "customInstructions": "Target international remote full-time positions for an India-based Full Stack & AI Engineer. Primary stack: React, Next.js, TypeScript, Node.js, Python, PostgreSQL/MongoDB, LLM & RAG integrations. Prioritize worldwide remote / work-from-anywhere / global remote opportunities. Ignore intern, contract, or part-time roles.",
+  "customUrl": "",
+  "resumeLink": "https://collection.cloudinary.com/ddcwkfmxq/ca498b940120d359388d949e70307c69",
   "searches": [
     {
-      "role": "Full Stack Developer",
-      "location": "Gurugram",
-      "salaryMin": "100000",
-      "salaryCurrency": "INR",
-      "salaryPeriod": "Monthly",
+      "role": "Full Stack Engineer",
+      "location": "",
       "workMode": [
-        "1",
         "2"
       ],
-      "customInstructions": "Ignore 4 year or above required experience, use only React, Next Js, MERN, and if Postgress needed, Check if AI related work is needed make them high priority if included with other filers as well",
+      "salaryMin": "1000000",
+      "salaryCurrency": "INR",
+      "salaryPeriod": "Yearly",
+      "customInstructions": "Target international remote full-time positions for an India-based Full Stack & AI Engineer. Primary stack: React, Next.js, TypeScript, Node.js, Python, PostgreSQL/MongoDB, LLM & RAG integrations. Prioritize worldwide remote / work-from-anywhere / global remote opportunities. Ignore intern, contract, or part-time roles.",
       "llmModel": "openai/gpt-oss-120b"
     },
     {
       "role": "Full Stack Developer",
-      "location": "Bengaluru",
-      "salaryMin": "100000",
-      "salaryCurrency": "INR",
-      "salaryPeriod": "Monthly",
+      "location": "",
       "workMode": [
-        "2",
-        "3"
+        "2"
       ],
-      "customInstructions": "Ignore 4 year or above required experience, use only React, Next Js, MERN, and if Postgress needed, Check if AI related work is needed make them high priority if included with other filers as well",
+      "salaryMin": "1000000",
+      "salaryCurrency": "INR",
+      "salaryPeriod": "Yearly",
+      "customInstructions": "Target international remote full-time positions for an India-based Full Stack & AI Engineer. Primary stack: React, Next.js, TypeScript, Node.js, Python, PostgreSQL/MongoDB, LLM & RAG integrations. Prioritize worldwide remote / work-from-anywhere / global remote opportunities. Ignore intern, contract, or part-time roles.",
+      "llmModel": "openai/gpt-oss-120b"
+    },
+    {
+      "role": "React.js Developer",
+      "location": "",
+      "workMode": [
+        "2"
+      ],
+      "salaryMin": "1000000",
+      "salaryCurrency": "INR",
+      "salaryPeriod": "Yearly",
+      "customInstructions": "Target international remote full-time positions for an India-based Full Stack & AI Engineer. Primary stack: React, Next.js, TypeScript, Node.js, Python, PostgreSQL/MongoDB, LLM & RAG integrations. Prioritize worldwide remote / work-from-anywhere / global remote opportunities. Ignore intern, contract, or part-time roles.",
+      "llmModel": "openai/gpt-oss-120b"
+    },
+    {
+      "role": "Next.js Developer",
+      "location": "",
+      "workMode": [
+        "2"
+      ],
+      "salaryMin": "1000000",
+      "salaryCurrency": "INR",
+      "salaryPeriod": "Yearly",
+      "customInstructions": "Target international remote full-time positions for an India-based Full Stack & AI Engineer. Primary stack: React, Next.js, TypeScript, Node.js, Python, PostgreSQL/MongoDB, LLM & RAG integrations. Prioritize worldwide remote / work-from-anywhere / global remote opportunities. Ignore intern, contract, or part-time roles.",
+      "llmModel": "openai/gpt-oss-120b"
+    },
+    {
+      "role": "Node.js Engineer",
+      "location": "",
+      "workMode": [
+        "2"
+      ],
+      "salaryMin": "1000000",
+      "salaryCurrency": "INR",
+      "salaryPeriod": "Yearly",
+      "customInstructions": "Target international remote full-time positions for an India-based Full Stack & AI Engineer. Primary stack: React, Next.js, TypeScript, Node.js, Python, PostgreSQL/MongoDB, LLM & RAG integrations. Prioritize worldwide remote / work-from-anywhere / global remote opportunities. Ignore intern, contract, or part-time roles.",
+      "llmModel": "openai/gpt-oss-120b"
+    },
+    {
+      "role": "AI Full Stack Engineer",
+      "location": "",
+      "workMode": [
+        "2"
+      ],
+      "salaryMin": "1000000",
+      "salaryCurrency": "INR",
+      "salaryPeriod": "Yearly",
+      "customInstructions": "Target international remote full-time positions for an India-based Full Stack & AI Engineer. Primary stack: React, Next.js, TypeScript, Node.js, Python, PostgreSQL/MongoDB, LLM & RAG integrations. Prioritize worldwide remote / work-from-anywhere / global remote opportunities. Ignore intern, contract, or part-time roles.",
+      "llmModel": "openai/gpt-oss-120b"
+    },
+    {
+      "role": "AI Application Developer",
+      "location": "",
+      "workMode": [
+        "2"
+      ],
+      "salaryMin": "1000000",
+      "salaryCurrency": "INR",
+      "salaryPeriod": "Yearly",
+      "customInstructions": "Target international remote full-time positions for an India-based Full Stack & AI Engineer. Primary stack: React, Next.js, TypeScript, Node.js, Python, PostgreSQL/MongoDB, LLM & RAG integrations. Prioritize worldwide remote / work-from-anywhere / global remote opportunities. Ignore intern, contract, or part-time roles.",
+      "llmModel": "openai/gpt-oss-120b"
+    },
+    {
+      "role": "Software Engineer \u2013 AI",
+      "location": "",
+      "workMode": [
+        "2"
+      ],
+      "salaryMin": "1000000",
+      "salaryCurrency": "INR",
+      "salaryPeriod": "Yearly",
+      "customInstructions": "Target international remote full-time positions for an India-based Full Stack & AI Engineer. Primary stack: React, Next.js, TypeScript, Node.js, Python, PostgreSQL/MongoDB, LLM & RAG integrations. Prioritize worldwide remote / work-from-anywhere / global remote opportunities. Ignore intern, contract, or part-time roles.",
       "llmModel": "openai/gpt-oss-120b"
     }
-  ],
-  "role": "Full Stack Developer",
-  "location": "Gurugram",
-  "salaryMin": "100000",
-  "salaryCurrency": "INR",
-  "salaryPeriod": "Monthly",
-  "workMode": "1,2",
-  "customInstructions": "Ignore 4 year or above required experience, use only React, Next Js, MERN, and if Postgress needed, Check if AI related work is needed make them high priority if included with other filers as well",
-  "customUrl": "",
-  "resumeLink": "https://collection.cloudinary.com/ddcwkfmxq/ca498b940120d359388d949e70307c69"
+  ]
 }
