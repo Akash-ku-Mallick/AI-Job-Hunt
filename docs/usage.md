@@ -1,3 +1,5 @@
+> **Historical Note:** This guide covers the legacy `main.py` CLI script only. For setting up the full Dashboard, Python workers, Email Watcher, and Admin Console (`npm run seed:admin`), see [README.md](../README.md).
+
 # Frontend-Job-Hunt-Agent Usage Guide
 
 Follow these steps to run the automated job hunting agent and generate tailored CVs and Cover Letters for your frontend applications.
