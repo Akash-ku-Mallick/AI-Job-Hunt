@@ -11,12 +11,14 @@ import {
   Calendar,
   Cpu,
   Brain,
+  ListOrdered,
   Loader2,
 } from "lucide-react";
 import { useAnalytics } from "./AnalyticsContext";
 
 export const ANALYTICS_TABS = [
   { href: "/analytics", label: "Lifecycle Funnel", icon: TrendingUp, exact: true },
+  { href: "/analytics/queue", label: "Qualified Queue (300+)", icon: ListOrdered },
   { href: "/analytics/portals", label: "Portal CQI Leaderboard", icon: Globe },
   { href: "/analytics/companies", label: "Company & Spam Intelligence", icon: Building2 },
   { href: "/analytics/recruiters", label: "Recruiter & Outreach", icon: Users },

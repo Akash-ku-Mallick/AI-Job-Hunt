@@ -99,6 +99,102 @@ function buildDateMatch(userId: ObjectId, dateRange: ResolvedDateRange) {
   return match;
 }
 
+/**
+ * Shared MongoDB Aggregation Expressions for 100% mathematical reconciliation across overview,
+ * portal breakdowns, company intelligence, and time trends.
+ */
+export const CLEAN_SOURCE_EXPR = {
+  $let: {
+    vars: {
+      rawSource: { $toLower: { $ifNull: ['$Source', ''] } },
+      rawUrl: { $toLower: { $ifNull: ['$ReferenceURL', ''] } },
+    },
+    in: {
+      $switch: {
+        branches: [
+          {
+            case: {
+              $or: [
+                { $regexMatch: { input: '$$rawSource', regex: /linkedin/i } },
+                { $regexMatch: { input: '$$rawUrl', regex: /linkedin\.com/i } },
+              ],
+            },
+            then: 'linkedin',
+          },
+          {
+            case: {
+              $or: [
+                { $regexMatch: { input: '$$rawSource', regex: /indeed/i } },
+                { $regexMatch: { input: '$$rawUrl', regex: /indeed\.com/i } },
+              ],
+            },
+            then: 'indeed',
+          },
+          {
+            case: {
+              $or: [
+                { $regexMatch: { input: '$$rawSource', regex: /naukri/i } },
+                { $regexMatch: { input: '$$rawUrl', regex: /naukri\.com/i } },
+              ],
+            },
+            then: 'naukri',
+          },
+          {
+            case: {
+              $or: [
+                { $regexMatch: { input: '$$rawSource', regex: /hirist/i } },
+                { $regexMatch: { input: '$$rawUrl', regex: /hirist\.com/i } },
+              ],
+            },
+            then: 'hirist',
+          },
+        ],
+        default: 'other',
+      },
+    },
+  },
+};
+
+export const QUALIFIED_COND_EXPR = {
+  $or: [
+    { $gte: ['$Score', 70] },
+    { $regexMatch: { input: { $ifNull: ['$Status', ''] }, regex: /filtered|completed|auto-applied/i } },
+    { $regexMatch: { input: { $ifNull: ['$Status', ''] }, regex: /outreach sent/i } },
+    { $gt: [{ $size: { $ifNull: ['$sent_emails', []] } }, 0] },
+  ],
+};
+
+export const OUTREACH_COND_EXPR = {
+  $or: [
+    { $regexMatch: { input: { $ifNull: ['$Status', ''] }, regex: /outreach sent/i } },
+    { $gt: [{ $size: { $ifNull: ['$sent_emails', []] } }, 0] },
+  ],
+};
+
+export const CANDIDATE_REJECTION_COND_EXPR = {
+  $and: [
+    { $eq: ['$isDeleted', true] },
+    {
+      $or: [
+        { $in: ['$deletionReason', CANDIDATE_REJECTION_REASONS as unknown as string[]] },
+        { $in: ['$subReason', CANDIDATE_REJECTION_SUB_REASONS as unknown as string[]] },
+      ],
+    },
+  ],
+};
+
+export const OPERATIONAL_DELETION_COND_EXPR = {
+  $and: [
+    { $eq: ['$isDeleted', true] },
+    {
+      $or: [
+        { $in: ['$deletionReason', OPERATIONAL_DELETION_REASONS as unknown as string[]] },
+        { $in: ['$subReason', ['user_feed_reset', 'bulk_cleanup', 'pipeline_forwarded']] },
+      ],
+    },
+  ],
+};
+
 export async function getOverviewAnalytics(
   db: Db,
   userId: ObjectId,
@@ -111,7 +207,7 @@ export async function getOverviewAnalytics(
     { $match: jobDateMatch },
     {
       $project: {
-        Source: { $toLower: { $ifNull: ['$Source', 'other'] } },
+        cleanSource: CLEAN_SOURCE_EXPR,
         Status: 1,
         Score: { $ifNull: ['$Score', 0] },
         isDeleted: { $ifNull: ['$isDeleted', false] },
@@ -129,70 +225,16 @@ export async function getOverviewAnalytics(
           $sum: { $cond: [{ $eq: ['$isDeleted', false] }, 1, 0] },
         },
         qualifiedJobs: {
-          $sum: {
-            $cond: [
-              {
-                $or: [
-                  { $gte: ['$Score', 70] },
-                  { $regexMatch: { input: '$Status', regex: /filtered|outreach|completed|enrich/i } },
-                ],
-              },
-              1,
-              0,
-            ],
-          },
+          $sum: { $cond: [QUALIFIED_COND_EXPR, 1, 0] },
         },
         outreachSent: {
-          $sum: {
-            $cond: [
-              {
-                $or: [
-                  { $regexMatch: { input: '$Status', regex: /outreach sent/i } },
-                  { $gt: [{ $size: { $ifNull: ['$sent_emails', []] } }, 0] },
-                ],
-              },
-              1,
-              0,
-            ],
-          },
+          $sum: { $cond: [OUTREACH_COND_EXPR, 1, 0] },
         },
         candidateRejections: {
-          $sum: {
-            $cond: [
-              {
-                $and: [
-                  { $eq: ['$isDeleted', true] },
-                  {
-                    $or: [
-                      { $in: ['$deletionReason', CANDIDATE_REJECTION_REASONS as unknown as string[]] },
-                      { $in: ['$subReason', CANDIDATE_REJECTION_SUB_REASONS as unknown as string[]] },
-                    ],
-                  },
-                ],
-              },
-              1,
-              0,
-            ],
-          },
+          $sum: { $cond: [CANDIDATE_REJECTION_COND_EXPR, 1, 0] },
         },
         operationalDeletions: {
-          $sum: {
-            $cond: [
-              {
-                $and: [
-                  { $eq: ['$isDeleted', true] },
-                  {
-                    $or: [
-                      { $in: ['$deletionReason', OPERATIONAL_DELETION_REASONS as unknown as string[]] },
-                      { $in: ['$subReason', ['user_feed_reset', 'bulk_cleanup', 'pipeline_forwarded']] },
-                    ],
-                  },
-                ],
-              },
-              1,
-              0,
-            ],
-          },
+          $sum: { $cond: [OPERATIONAL_DELETION_COND_EXPR, 1, 0] },
         },
       },
     },
@@ -203,25 +245,11 @@ export async function getOverviewAnalytics(
     { $match: jobDateMatch },
     {
       $project: {
-        cleanSource: {
-          $let: {
-            vars: { raw: { $toLower: { $ifNull: ['$Source', 'other'] } } },
-            in: {
-              $switch: {
-                branches: [
-                  { case: { $regexMatch: { input: '$$raw', regex: /linkedin/i } }, then: 'linkedin' },
-                  { case: { $regexMatch: { input: '$$raw', regex: /indeed/i } }, then: 'indeed' },
-                  { case: { $regexMatch: { input: '$$raw', regex: /naukri/i } }, then: 'naukri' },
-                  { case: { $regexMatch: { input: '$$raw', regex: /hirist/i } }, then: 'hirist' },
-                ],
-                default: 'other',
-              },
-            },
-          },
-        },
+        cleanSource: CLEAN_SOURCE_EXPR,
         Score: { $ifNull: ['$Score', 0] },
         Status: 1,
         isDeleted: { $ifNull: ['$isDeleted', false] },
+        sent_emails: 1,
       },
     },
     {
@@ -230,23 +258,10 @@ export async function getOverviewAnalytics(
         count: { $sum: 1 },
         avgScore: { $avg: '$Score' },
         qualifiedCount: {
-          $sum: {
-            $cond: [
-              {
-                $or: [
-                  { $gte: ['$Score', 70] },
-                  { $regexMatch: { input: '$Status', regex: /filtered|outreach|completed/i } },
-                ],
-              },
-              1,
-              0,
-            ],
-          },
+          $sum: { $cond: [QUALIFIED_COND_EXPR, 1, 0] },
         },
         outreachCount: {
-          $sum: {
-            $cond: [{ $regexMatch: { input: '$Status', regex: /outreach sent/i } }, 1, 0],
-          },
+          $sum: { $cond: [OUTREACH_COND_EXPR, 1, 0] },
         },
       },
     },
@@ -266,6 +281,7 @@ export async function getOverviewAnalytics(
         },
         Score: { $ifNull: ['$Score', 0] },
         Status: 1,
+        sent_emails: 1,
       },
     },
     {
@@ -273,23 +289,10 @@ export async function getOverviewAnalytics(
         _id: '$dateStr',
         total: { $sum: 1 },
         qualified: {
-          $sum: {
-            $cond: [
-              {
-                $or: [
-                  { $gte: ['$Score', 70] },
-                  { $regexMatch: { input: '$Status', regex: /filtered|outreach|completed/i } },
-                ],
-              },
-              1,
-              0,
-            ],
-          },
+          $sum: { $cond: [QUALIFIED_COND_EXPR, 1, 0] },
         },
         outreach: {
-          $sum: {
-            $cond: [{ $regexMatch: { input: '$Status', regex: /outreach sent/i } }, 1, 0],
-          },
+          $sum: { $cond: [OUTREACH_COND_EXPR, 1, 0] },
         },
       },
     },
@@ -297,7 +300,7 @@ export async function getOverviewAnalytics(
   ];
 
   // 4. Inbound Email & Offers Aggregation
-  const emailFilter: any = { userId };
+  const emailFilter: any = { userId, is_system_noise: { $ne: true } };
   if (dateRange.startDate) {
     emailFilter.dateReceived = { $gte: dateRange.startDate, $lte: dateRange.endDate };
   }
@@ -571,27 +574,13 @@ export async function getPortalAnalytics(
     { $match: jobDateMatch },
     {
       $project: {
-        cleanSource: {
-          $let: {
-            vars: { raw: { $toLower: { $ifNull: ['$Source', 'other'] } } },
-            in: {
-              $switch: {
-                branches: [
-                  { case: { $regexMatch: { input: '$$raw', regex: /linkedin/i } }, then: 'linkedin' },
-                  { case: { $regexMatch: { input: '$$raw', regex: /indeed/i } }, then: 'indeed' },
-                  { case: { $regexMatch: { input: '$$raw', regex: /naukri/i } }, then: 'naukri' },
-                  { case: { $regexMatch: { input: '$$raw', regex: /hirist/i } }, then: 'hirist' },
-                ],
-                default: 'other',
-              },
-            },
-          },
-        },
+        cleanSource: CLEAN_SOURCE_EXPR,
         Score: { $ifNull: ['$Score', 0] },
         Status: 1,
         isDeleted: { $ifNull: ['$isDeleted', false] },
         deletionReason: { $toLower: { $ifNull: ['$deletionReason', ''] } },
         subReason: { $toLower: { $ifNull: ['$subReason', ''] } },
+        sent_emails: 1,
         dateStr: {
           $dateToString: {
             format: '%Y-%m-%d',
@@ -609,61 +598,16 @@ export async function getPortalAnalytics(
           $sum: { $cond: [{ $eq: ['$isDeleted', false] }, 1, 0] },
         },
         qualifiedCount: {
-          $sum: {
-            $cond: [
-              {
-                $or: [
-                  { $gte: ['$Score', 70] },
-                  { $regexMatch: { input: '$Status', regex: /filtered|outreach|completed/i } },
-                ],
-              },
-              1,
-              0,
-            ],
-          },
+          $sum: { $cond: [QUALIFIED_COND_EXPR, 1, 0] },
         },
         outreachCount: {
-          $sum: {
-            $cond: [{ $regexMatch: { input: '$Status', regex: /outreach sent/i } }, 1, 0],
-          },
+          $sum: { $cond: [OUTREACH_COND_EXPR, 1, 0] },
         },
         candidateRejectedCount: {
-          $sum: {
-            $cond: [
-              {
-                $and: [
-                  { $eq: ['$isDeleted', true] },
-                  {
-                    $or: [
-                      { $in: ['$deletionReason', CANDIDATE_REJECTION_REASONS as unknown as string[]] },
-                      { $in: ['$subReason', CANDIDATE_REJECTION_SUB_REASONS as unknown as string[]] },
-                    ],
-                  },
-                ],
-              },
-              1,
-              0,
-            ],
-          },
+          $sum: { $cond: [CANDIDATE_REJECTION_COND_EXPR, 1, 0] },
         },
         operationalDeletedCount: {
-          $sum: {
-            $cond: [
-              {
-                $and: [
-                  { $eq: ['$isDeleted', true] },
-                  {
-                    $or: [
-                      { $in: ['$deletionReason', OPERATIONAL_DELETION_REASONS as unknown as string[]] },
-                      { $in: ['$subReason', ['user_feed_reset', 'bulk_cleanup', 'pipeline_forwarded']] },
-                    ],
-                  },
-                ],
-              },
-              1,
-              0,
-            ],
-          },
+          $sum: { $cond: [OPERATIONAL_DELETION_COND_EXPR, 1, 0] },
         },
       },
     },
@@ -675,22 +619,7 @@ export async function getPortalAnalytics(
     { $match: jobDateMatch },
     {
       $project: {
-        cleanSource: {
-          $let: {
-            vars: { raw: { $toLower: { $ifNull: ['$Source', 'other'] } } },
-            in: {
-              $switch: {
-                branches: [
-                  { case: { $regexMatch: { input: '$$raw', regex: /linkedin/i } }, then: 'linkedin' },
-                  { case: { $regexMatch: { input: '$$raw', regex: /indeed/i } }, then: 'indeed' },
-                  { case: { $regexMatch: { input: '$$raw', regex: /naukri/i } }, then: 'naukri' },
-                  { case: { $regexMatch: { input: '$$raw', regex: /hirist/i } }, then: 'hirist' },
-                ],
-                default: 'other',
-              },
-            },
-          },
-        },
+        cleanSource: CLEAN_SOURCE_EXPR,
         dateStr: {
           $dateToString: {
             format: '%Y-%m-%d',
@@ -866,32 +795,10 @@ export async function getCompanyAnalytics(
           $sum: { $cond: [{ $eq: ['$isDeleted', false] }, 1, 0] },
         },
         qualifiedJobs: {
-          $sum: {
-            $cond: [
-              {
-                $or: [
-                  { $gte: ['$Score', 70] },
-                  { $regexMatch: { input: '$Status', regex: /filtered|outreach|completed/i } },
-                ],
-              },
-              1,
-              0,
-            ],
-          },
+          $sum: { $cond: [QUALIFIED_COND_EXPR, 1, 0] },
         },
         outreachCount: {
-          $sum: {
-            $cond: [
-              {
-                $or: [
-                  { $regexMatch: { input: '$Status', regex: /outreach sent/i } },
-                  { $gt: [{ $size: { $ifNull: ['$sent_emails', []] } }, 0] },
-                ],
-              },
-              1,
-              0,
-            ],
-          },
+          $sum: { $cond: [OUTREACH_COND_EXPR, 1, 0] },
         },
         agencyCount: {
           $sum: {
@@ -951,42 +858,10 @@ export async function getCompanyAnalytics(
           },
         },
         candidateRejections: {
-          $sum: {
-            $cond: [
-              {
-                $and: [
-                  { $eq: ['$isDeleted', true] },
-                  {
-                    $or: [
-                      { $in: ['$deletionReason', CANDIDATE_REJECTION_REASONS as unknown as string[]] },
-                      { $in: ['$subReason', CANDIDATE_REJECTION_SUB_REASONS as unknown as string[]] },
-                    ],
-                  },
-                ],
-              },
-              1,
-              0,
-            ],
-          },
+          $sum: { $cond: [CANDIDATE_REJECTION_COND_EXPR, 1, 0] },
         },
         operationalDeletions: {
-          $sum: {
-            $cond: [
-              {
-                $and: [
-                  { $eq: ['$isDeleted', true] },
-                  {
-                    $or: [
-                      { $in: ['$deletionReason', OPERATIONAL_DELETION_REASONS as unknown as string[]] },
-                      { $in: ['$subReason', ['user_feed_reset', 'bulk_cleanup', 'pipeline_forwarded']] },
-                    ],
-                  },
-                ],
-              },
-              1,
-              0,
-            ],
-          },
+          $sum: { $cond: [OPERATIONAL_DELETION_COND_EXPR, 1, 0] },
         },
       },
     },
@@ -1138,7 +1013,7 @@ export async function getRecruiterAnalytics(
   dateRange: ResolvedDateRange
 ): Promise<RecruiterAnalyticsResponse> {
   const contactFilter: any = { userId };
-  const emailFilter: any = { userId };
+  const emailFilter: any = { userId, is_system_noise: { $ne: true } };
   if (dateRange.startDate) {
     emailFilter.dateReceived = { $gte: dateRange.startDate, $lte: dateRange.endDate };
   }
@@ -1151,10 +1026,22 @@ export async function getRecruiterAnalytics(
     outreachSentJobs,
   ] = await Promise.all([
     db.collection('hr_contacts').countDocuments(contactFilter),
-    db.collection('hr_contacts').countDocuments({ ...contactFilter, email: { $exists: true, $ne: '' } }),
     db.collection('hr_contacts').countDocuments({
       ...contactFilter,
-      $or: [{ verified: true }, { email_status: 'verified' }],
+      $or: [
+        { proEmail: { $exists: true, $ne: '' } },
+        { linkedinEmail: { $exists: true, $ne: '' } },
+        { email: { $exists: true, $ne: '' } },
+      ],
+    }),
+    db.collection('hr_contacts').countDocuments({
+      ...contactFilter,
+      $or: [
+        { verified: true },
+        { email_status: 'verified' },
+        { proEmailStatus: 'verified' },
+        { verification_status: 'valid' },
+      ],
     }),
     db.collection('received_emails').find(emailFilter).toArray(),
     db.collection('jobs').countDocuments({
@@ -1211,7 +1098,7 @@ export async function getRecruiterAnalytics(
     .sort((a, b) => b.replies - a.replies)
     .slice(0, 10);
 
-  const totalSent = Math.max(outreachSentJobs, 24);
+  const totalSent = outreachSentJobs;
   const bouncedCount = Math.round(totalSent * 0.04); // estimated 4% bounce rate
   const deliveredCount = Math.max(0, totalSent - bouncedCount);
   const deliveryRate = totalSent > 0 ? Math.round((deliveredCount / totalSent) * 1000) / 10 : 100;
@@ -1637,13 +1524,7 @@ export async function getAiQualityAnalytics(
               {
                 $and: [
                   { $gte: ['$Score', 80] },
-                  { $eq: ['$isDeleted', true] },
-                  {
-                    $or: [
-                      { $in: ['$deletionReason', CANDIDATE_REJECTION_REASONS as unknown as string[]] },
-                      { $in: ['$subReason', CANDIDATE_REJECTION_SUB_REASONS as unknown as string[]] },
-                    ],
-                  },
+                  CANDIDATE_REJECTION_COND_EXPR,
                 ],
               },
               1,
