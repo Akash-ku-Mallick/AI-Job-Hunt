@@ -28,6 +28,7 @@ import {
   OutreachArchetype,
   OpenerPreference,
 } from "@/types/jdOutreachConfig";
+import { useConfirm } from "@/components/ui/ConfirmModalProvider";
 import DarkSelect from "@/components/ui/DarkSelect";
 
 const ARCHETYPE_DESCRIPTIONS: Record<
@@ -79,6 +80,7 @@ const AVAILABLE_MODELS = [
 export default function JdAutomationConfigPage() {
   const { data: serverConfig, isLoading, isError } = useGetJdOutreachConfigQuery();
   const [updateConfig, { isLoading: isSaving }] = useUpdateJdOutreachConfigMutation();
+  const confirm = useConfirm();
 
   const [form, setForm] = useState<IJdOutreachConfig>(DEFAULT_JD_OUTREACH_CONFIG);
   const [newBannedPhrase, setNewBannedPhrase] = useState("");
@@ -141,14 +143,20 @@ export default function JdAutomationConfigPage() {
     }));
   };
 
-  const handleResetBannedPhrases = () => {
-    if (confirm("Reset banned phrases to default recommendations?")) {
-      handleChange((prev) => ({
-        ...prev,
-        bannedPhrases: DEFAULT_BANNED_PHRASES,
-      }));
-      toast.success("Banned phrases reset to defaults.");
-    }
+  const handleResetBannedPhrases = async () => {
+    const ok = await confirm({
+      title: "Reset Banned Phrases",
+      description: "Reset banned phrases to default recommendations? Any custom phrases will be replaced.",
+      confirmText: "Reset Defaults",
+      variant: "warning",
+    });
+    if (!ok) return;
+
+    handleChange((prev) => ({
+      ...prev,
+      bannedPhrases: DEFAULT_BANNED_PHRASES,
+    }));
+    toast.success("Banned phrases reset to defaults.");
   };
 
   const handleAddCustomLink = () => {
@@ -186,12 +194,18 @@ export default function JdAutomationConfigPage() {
     }
   };
 
-  const handleResetAll = () => {
-    if (confirm("Restore all outreach settings to factory defaults? Any customizations will be lost.")) {
-      setForm({ ...DEFAULT_JD_OUTREACH_CONFIG });
-      setHasChanges(true);
-      toast.success("Defaults loaded. Click Save Changes to commit.");
-    }
+  const handleResetAll = async () => {
+    const ok = await confirm({
+      title: "Restore Default Configuration",
+      description: "Restore all outreach settings to factory defaults? Any customizations will be lost.",
+      confirmText: "Restore Defaults",
+      variant: "danger",
+    });
+    if (!ok) return;
+
+    setForm({ ...DEFAULT_JD_OUTREACH_CONFIG });
+    setHasChanges(true);
+    toast.success("Defaults loaded. Click Save Changes to commit.");
   };
 
   if (isLoading) {

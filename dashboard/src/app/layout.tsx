@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import StoreProvider from "@/components/providers/StoreProvider";
 import AuthGuard from "@/components/auth/AuthGuard";
 import ConfigDiagnosticsModal from "@/components/ui/ConfigDiagnosticsModal";
+import { ConfirmModalProvider } from "@/components/ui/ConfirmModalProvider";
 import { Toaster } from "react-hot-toast";
 import "./globals.css";
 
@@ -37,20 +38,22 @@ export default function RootLayout({
         className="min-h-full flex flex-col bg-slate-950 text-slate-100 selection:bg-indigo-500 selection:text-white font-sans"
       >
         <StoreProvider>
-          <ConfigDiagnosticsModal />
-          <AuthGuard>
-            <Toaster
-              position="top-right"
-              toastOptions={{
-                style: {
-                  background: '#0f172a',
-                  color: '#f8fafc',
-                  border: '1px solid #334155'
-                }
-              }}
-            />
-            {children}
-          </AuthGuard>
+          <ConfirmModalProvider>
+            <ConfigDiagnosticsModal />
+            <AuthGuard>
+              <Toaster
+                position="top-right"
+                toastOptions={{
+                  style: {
+                    background: '#0f172a',
+                    color: '#f8fafc',
+                    border: '1px solid #334155'
+                  }
+                }}
+              />
+              {children}
+            </AuthGuard>
+          </ConfirmModalProvider>
         </StoreProvider>
       </body>
     </html>

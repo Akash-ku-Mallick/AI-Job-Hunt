@@ -30,6 +30,7 @@
     "react-hot-toast": "^2.6.0",
     "react-redux": "^9.3.0",
     "react-select": "^5.10.2",
+    "recharts": "^3.11.1",
     "yup": "^1.7.1"
   },
   "devDependencies": {

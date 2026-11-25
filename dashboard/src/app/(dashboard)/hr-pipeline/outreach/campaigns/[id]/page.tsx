@@ -12,6 +12,7 @@ import {
   useRemoveSuppressionMutation, useUpdateCampaignMutation, useUpdateEnrollmentMutation, useUpdateMailboxMutation,
 } from "@/lib/store/api/campaignsApi";
 import StepsEditor from "../../components/StepsEditor";
+import { useConfirm } from "@/components/ui/ConfirmModalProvider";
 import { Btn, Card, Empty, Field, StateBadge, formatDateTime, formatRelative, getErrorMessage, inputCls } from "../../components/ui";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -27,6 +28,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
   const [update, { isLoading: saving }] = useUpdateCampaignMutation();
   const [tab, setTab] = useState<Tab>("sequence");
   const [edit, setEdit] = useState<Pick<Campaign, "name" | "goal" | "steps" | "settings"> | null>(null);
+  const confirm = useConfirm();
 
   // the form shows the server copy until the first change; `edit` holds unsaved changes
   const c = data?.campaign;
@@ -49,7 +51,15 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
     }
   };
   const setStatus = async (status: Campaign["status"]) => {
-    if (status === "archived" && !confirm("Archive this campaign? Contacts still in the sequence are stopped. This cannot be undone.")) return;
+    if (status === "archived") {
+      const ok = await confirm({
+        title: "Archive Campaign",
+        description: "Archive this campaign? Contacts still in the sequence will be stopped. This action cannot be undone.",
+        confirmText: "Archive Campaign",
+        variant: "warning",
+      });
+      if (!ok) return;
+    }
     try {
       if (dirty) await update({ id, ...form }).unwrap();
       await update({ id, status }).unwrap();

@@ -19,7 +19,8 @@ import {
   ChevronRight,
   LogOut,
   Bot,
-  Send
+  Send,
+  BarChart3
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useAppSelector } from "@/lib/store/hooks";
@@ -74,6 +75,7 @@ export default function Navigation() {
     { href: "/scraper", label: "Scraper", icon: SearchCode },
     { href: "/jd-automation", label: "JD Automation", icon: Layers },
     { href: "/automation", label: "Automation", icon: Bot },
+    { href: "/analytics", label: "Analytics", icon: BarChart3, matchPrefix: true },
     { href: "/hr-pipeline", label: "HR Pipeline", icon: Users },
     { href: "/hr-pipeline/outreach", label: "Cold Outreach", icon: Send, matchPrefix: true },
     { href: "/referral-program", label: "Referral Program", icon: UserPlus },
