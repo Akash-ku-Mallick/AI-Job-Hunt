@@ -1,0 +1,15 @@
+{
+  "isEnabled": true,
+  "role": "Full Stack Developer, Full Stack Development, Java Full Stack",
+  "location": "Mohali, Noida, Gurgaon, Delhi NCR",
+  "experience": "3",
+  "jobAge": "3",
+  "workMode": "All",
+  "salaryMin": "1000000",
+  "salaryCurrency": "INR",
+  "salaryPeriod": "Yearly",
+  "customInstructions": "Prioritize Full Stack roles with React, Next.js, Node.js or Java Fullstack. Check AI integrations (LLM, RAG).",
+  "minScore": 75,
+  "llmModel": "openai/gpt-oss-20b",
+  "maxJobs": 60
+}

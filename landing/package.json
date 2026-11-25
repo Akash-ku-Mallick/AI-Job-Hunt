@@ -1,0 +1,20 @@
+{
+  "name": "ai-job-hunt-landing-workspace",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone landing page and lightweight API service for AI-Job-Hunt-Agent",
+  "scripts": {
+    "dev": "npm run dev --prefix client",
+    "dev:server": "npm run dev --prefix server",
+    "dev:all": "concurrently \"npm run dev:server\" \"npm run dev\"",
+    "build": "npm run build --prefix client && npm run build --prefix server",
+    "codegen": "npm run codegen --prefix client",
+    "translate": "npm run translate --prefix client"
+  },
+  "dependencies": {
+    "concurrently": "^10.0.6"
+  },
+  "devDependencies": {
+    "playwright": "^1.64.1"
+  }
+}

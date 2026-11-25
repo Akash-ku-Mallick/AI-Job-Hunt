@@ -1,0 +1,149 @@
+"use client";
+
+import ConfigCardHeader from "./ConfigCardHeader";
+import { useState, useEffect } from "react";
+import { Sparkles, Save, X, Edit2, RotateCcw, Loader2 } from "lucide-react";
+import toast from "react-hot-toast";
+import { DEFAULT_SYSTEM_PROMPT } from "@/app/lib/defaultPrompt";
+import { useGetAiPromptConfigQuery, useUpdateAiPromptConfigMutation } from "@/lib/store/api/configsApi";
+import { useConfirm } from "@/components/ui/ConfirmModalProvider";
+
+export default function AIPromptConfigurator() {
+  const { data: configData, isLoading } = useGetAiPromptConfigQuery();
+  const [updateAiPromptConfig, { isLoading: isSaving }] = useUpdateAiPromptConfigMutation();
+  const confirm = useConfirm();
+
+  const [prompt, setPrompt] = useState("");
+  const [isEditing, setIsEditing] = useState(false);
+  const [editPrompt, setEditPrompt] = useState("");
+
+  useEffect(() => {
+    if (configData) {
+      const p = (configData as any).prompt || configData.systemPrompt || DEFAULT_SYSTEM_PROMPT;
+      setPrompt(p);
+      setEditPrompt(p);
+    }
+  }, [configData]);
+
+  const handleSave = async () => {
+    if (!editPrompt.trim()) {
+      toast.error("Prompt cannot be empty");
+      return;
+    }
+    try {
+      await updateAiPromptConfig({ systemPrompt: editPrompt.trim() } as any).unwrap();
+      setPrompt(editPrompt.trim());
+      setIsEditing(false);
+      toast.success("AI Refine prompt saved!");
+    } catch (error: any) {
+      toast.error(error?.data?.error || "Failed to save configuration.");
+    }
+  };
+
+  const handleResetToDefault = async () => {
+    const ok = await confirm({
+      title: "Restore Default System Prompt",
+      description: "Are you sure you want to restore the default system prompt? This will replace your customized prompt.",
+      confirmText: "Restore Default",
+      variant: "warning",
+    });
+    if (!ok) return;
+
+    setEditPrompt(DEFAULT_SYSTEM_PROMPT);
+    if (!isEditing) {
+      setIsEditing(true);
+    }
+    toast.success("Default prompt loaded into editor. Click Save to apply.");
+  };
+
+  const handleCancel = () => {
+    setEditPrompt(prompt);
+    setIsEditing(false);
+  };
+
+  if (isLoading) {
+    return (
+      <div className="p-6 bg-slate-900/80 rounded-3xl border border-slate-800 text-slate-400 text-xs font-mono flex items-center gap-2">
+        <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
+        <span>Loading AI Refiner Config...</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-6">
+      <ConfigCardHeader
+        icon={<Sparkles size={20} className="animate-pulse" />}
+        iconClassName="bg-amber-500/10 border-amber-500/20 text-amber-400"
+        title="AI Outreach System Prompt"
+        description="Configure system prompts for email drafting and refinements."
+      >
+          {isEditing ? (
+            <>
+              <button
+                onClick={handleSave}
+                disabled={isSaving}
+                className="bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-slate-950 font-bold px-3 py-1.5 min-h-9 sm:min-h-0 rounded-xl text-xs flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+              >
+                {isSaving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save size={12} />}
+                Save
+              </button>
+              <button
+                onClick={handleCancel}
+                disabled={isSaving}
+                className="bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold px-3 py-1.5 rounded-xl text-xs flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+              >
+                <X size={12} />
+                Cancel
+              </button>
+            </>
+          ) : (
+            <button
+              onClick={() => setIsEditing(true)}
+              className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold px-3 py-1.5 min-h-9 sm:min-h-0 rounded-xl text-xs flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+            >
+              <Edit2 size={12} />
+              Edit
+            </button>
+          )}
+      </ConfigCardHeader>
+
+      <div className="space-y-4">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <label className="text-[11px] font-bold text-slate-400 uppercase scrollbar-thin scrollbar-thumb-slate-700 ">
+              Email Refinement System Instruction Prompt
+            </label>
+            {isEditing && (
+              <button
+                type="button"
+                onClick={handleResetToDefault}
+                className="text-[10px] text-amber-500 hover:text-amber-400 flex items-center gap-1 font-semibold transition-all"
+              >
+                <RotateCcw size={10} />
+                Reset to Default
+              </button>
+            )}
+          </div>
+          <textarea
+            rows={10}
+            value={editPrompt}
+            onChange={(e) => setEditPrompt(e.target.value)}
+            disabled={!isEditing}
+            className="w-full bg-slate-950 border border-slate-800 disabled:border-slate-900 hover:border-slate-700 disabled:hover:border-slate-900 focus:border-amber-500 disabled:text-slate-400 rounded-2xl p-4 text-xs font-mono leading-relaxed outline-none transition-all resize-y scrollbar-thin scrollbar-thumb-slate-700"
+            placeholder="System prompt for email refining..."
+          />
+        </div>
+
+        <div className="bg-slate-950/40 border border-slate-800/40 rounded-2xl p-4 flex gap-3 items-start">
+          <div className="p-1 rounded bg-amber-500/10 border border-amber-500/20 text-amber-400 mt-0.5">
+            <Sparkles size={12} />
+          </div>
+          <div className="text-[10px] text-slate-400 leading-relaxed">
+            <span className="font-bold text-slate-300">Outbox Refiner Note:</span> This prompt governs how the AI refines outreach emails generated by the JD Automation scraper. Keep the rules clear and explicitly instruct the LLM to preserve the layout structure (salutation, paragraphs, and sign-off).
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
