@@ -129,9 +129,9 @@ export default function QueuePanel({
           Nothing here.
         </div>
       ) : (
-        <>
-          {/* Header row on large screens */}
-          <div className="hidden lg:grid grid-cols-12 gap-3 px-4 text-[11px] uppercase tracking-wider text-slate-500 font-bold">
+        <div className="@container">
+          {/* Header row when the panel itself is wide enough; rows switch on panel width, not viewport */}
+          <div className="hidden @4xl:grid grid-cols-12 gap-3 px-4 text-[11px] uppercase tracking-wider text-slate-500 font-bold">
             <span className="col-span-3">Job</span>
             <span className="col-span-1">Score</span>
             <span className="col-span-3">Contact</span>
@@ -139,7 +139,7 @@ export default function QueuePanel({
             <span className="col-span-1">Created</span>
             <span className="col-span-2 text-right">Actions</span>
           </div>
-          <ul className="space-y-2">
+          <ul className="space-y-2 mt-2 max-h-[640px] overflow-y-auto overscroll-contain pr-1">
             {items.map((item) => (
               <QueueRow key={item._id} item={item} onEditDraft={() => setEditing(item)} />
             ))}
@@ -158,7 +158,7 @@ export default function QueuePanel({
               itemLabel="jobs"
             />
           )}
-        </>
+        </div>
       )}
 
       {editing && <EditDraftModal item={editing} onClose={() => setEditing(null)} />}
@@ -202,8 +202,8 @@ function QueueRow({ item, onEditDraft }: { item: AutomationQueueItem; onEditDraf
   };
 
   return (
-    <li className="rounded-2xl bg-slate-950/60 border border-slate-800 p-4 lg:grid lg:grid-cols-12 lg:gap-3 lg:items-center space-y-3 lg:space-y-0">
-      <div className="lg:col-span-3 min-w-0">
+    <li className="rounded-2xl bg-slate-950/60 border border-slate-800 p-4 @4xl:grid @4xl:grid-cols-12 @4xl:gap-3 @4xl:items-center space-y-3 @4xl:space-y-0">
+      <div className="@4xl:col-span-3 min-w-0">
         <p className="text-sm font-semibold text-slate-100 truncate" title={item.title}>
           {item.jobRef ? (
             <a href={item.jobRef} target="_blank" rel="noopener noreferrer" className="hover:text-indigo-300 inline-flex items-center gap-1">
@@ -231,13 +231,13 @@ function QueueRow({ item, onEditDraft }: { item: AutomationQueueItem; onEditDraf
         )}
       </div>
 
-      <div className="lg:col-span-1">
+      <div className="@4xl:col-span-1">
         <span className={`text-xs font-mono font-bold px-2 py-0.5 rounded-full border ${scoreClass(item.score)}`}>
           {item.score === null ? "—" : Math.round(item.score)}
         </span>
       </div>
 
-      <div className="lg:col-span-3 min-w-0">
+      <div className="@4xl:col-span-3 min-w-0">
         {emailOpen ? (
           <div className="flex items-center gap-1.5">
             <input
@@ -278,17 +278,17 @@ function QueueRow({ item, onEditDraft }: { item: AutomationQueueItem; onEditDraf
         )}
       </div>
 
-      <div className="lg:col-span-2 min-w-0">
+      <div className="@4xl:col-span-2 min-w-0">
         <p className="text-xs text-slate-400 line-clamp-2" title={item.error || item.reason}>
           {item.error ? <span className="text-rose-300">{item.error}</span> : item.reason || "—"}
         </p>
       </div>
 
-      <div className="lg:col-span-1 text-xs text-slate-500 font-mono">
+      <div className="@4xl:col-span-1 text-xs text-slate-500 font-mono">
         {formatDateTime(item.status === "sent" ? item.sentAt || item.createdAt : item.createdAt)}
       </div>
 
-      <div className="lg:col-span-2 flex flex-wrap lg:justify-end gap-1.5">
+      <div className="@4xl:col-span-2 flex flex-wrap @4xl:justify-end gap-1.5">
         {canSend && (
           <button
             onClick={() => act({ action: "send" }, "Approved - the worker will send it shortly")}

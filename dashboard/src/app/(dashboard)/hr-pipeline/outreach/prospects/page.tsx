@@ -7,7 +7,7 @@ import { Pagination } from "@/components/Pagination";
 import { DarkSelect } from "@/components/ui/DarkSelect";
 import { ProspectFilters, useEnrichCompaniesMutation, useGetProspectsQuery } from "@/lib/store/api/campaignsApi";
 import EnrollModal from "../components/EnrollModal";
-import { Btn, EmailCell, Empty, StateBadge, getErrorMessage, inputCls } from "../components/ui";
+import { Btn, EmailCell, Empty, StateBadge, getErrorMessage, inputCls, SelectInput } from "../components/ui";
 
 const EMPTY: ProspectFilters = { email: "verified", hideInCampaign: false, hideContacted: false };
 
@@ -19,6 +19,26 @@ function useDebounced<T>(value: T, ms = 400) {
   }, [value, ms]);
   return v;
 }
+
+const SENIORITY_OPTIONS: [string, string][] = [
+  ["", "Any seniority"],
+  ["leadership", "Head / Director / VP"],
+  ["manager", "Manager / Lead"],
+  ["recruiter", "Recruiter / Talent"],
+];
+
+const EMAIL_OPTIONS: [string, string][] = [
+  ["verified", "Verified email only"],
+  ["any", "Has an email"],
+  ["", "Everyone"],
+  ["none", "No email"],
+];
+
+// "Any ..." first, then the values the API reports for the current data
+const facetOptions = (anyLabel: string, values: string[] = [], label: (v: string) => string = (v) => v): [string, string][] => [
+  ["", anyLabel],
+  ...values.map((v): [string, string] => [v, label(v)]),
+];
 
 export default function ProspectsPage() {
   const [draft, setDraft] = useState<ProspectFilters>(EMPTY);
