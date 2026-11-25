@@ -5,13 +5,15 @@ import Link from "next/link";
 import { Archive, ArrowLeft, Loader2, Pause, Play, Save, Send, Square, Trash2, Users } from "lucide-react";
 import toast from "react-hot-toast";
 import { Pagination } from "@/components/Pagination";
+import { DarkSelect } from "@/components/ui/DarkSelect";
 import {
   Campaign, CampaignSettings, CampaignStep,
   useAddSuppressionMutation, useGetCampaignQuery, useGetEnrollmentsQuery, useGetMailboxQuery, useGetSuppressionsQuery,
   useRemoveSuppressionMutation, useUpdateCampaignMutation, useUpdateEnrollmentMutation, useUpdateMailboxMutation,
 } from "@/lib/store/api/campaignsApi";
 import StepsEditor from "../../components/StepsEditor";
-import { Btn, Card, Empty, Field, StateBadge, formatDateTime, formatRelative, getErrorMessage, inputCls, SelectInput } from "../../components/ui";
+import { useConfirm } from "@/components/ui/ConfirmModalProvider";
+import { Btn, Card, Empty, Field, StateBadge, formatDateTime, formatRelative, getErrorMessage, inputCls } from "../../components/ui";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const TIMEZONES = ["Asia/Kolkata", "UTC", "Asia/Dubai", "Asia/Singapore", "Europe/London", "Europe/Berlin", "America/New_York", "America/Los_Angeles"];
@@ -26,6 +28,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
   const [update, { isLoading: saving }] = useUpdateCampaignMutation();
   const [tab, setTab] = useState<Tab>("sequence");
   const [edit, setEdit] = useState<Pick<Campaign, "name" | "goal" | "steps" | "settings"> | null>(null);
+  const confirm = useConfirm();
 
   // the form shows the server copy until the first change; `edit` holds unsaved changes
   const c = data?.campaign;
@@ -48,7 +51,15 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
     }
   };
   const setStatus = async (status: Campaign["status"]) => {
-    if (status === "archived" && !confirm("Archive this campaign? Contacts still in the sequence are stopped. This cannot be undone.")) return;
+    if (status === "archived") {
+      const ok = await confirm({
+        title: "Archive Campaign",
+        description: "Archive this campaign? Contacts still in the sequence will be stopped. This action cannot be undone.",
+        confirmText: "Archive Campaign",
+        variant: "warning",
+      });
+      if (!ok) return;
+    }
     try {
       if (dirty) await update({ id, ...form }).unwrap();
       await update({ id, status }).unwrap();
@@ -127,8 +138,15 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Field label="Emails per day (this campaign)"><input type="number" min={1} max={200} className={inputCls} value={form.settings.dailyCap} onChange={(e) => setS({ dailyCap: Number(e.target.value) })} /></Field>
               <Field label="Time zone">
-                <SelectInput searchable value={form.settings.timezone} onChange={(timezone) => setS({ timezone })}
-                  options={[...new Set([form.settings.timezone, ...TIMEZONES])].map((z): [string, string] => [z, z])} />
+                <DarkSelect
+                  instanceId="campaign-settings-timezone"
+                  value={form.settings.timezone}
+                  onChange={(val) => setS({ timezone: val })}
+                  options={[...new Set([form.settings.timezone, ...TIMEZONES])].map((z) => ({
+                    value: z,
+                    label: z,
+                  }))}
+                />
               </Field>
               <Field label="From"><input type="time" className={inputCls} value={form.settings.window.start} onChange={(e) => setS({ window: { ...form.settings.window, start: e.target.value } })} /></Field>
               <Field label="Until"><input type="time" className={inputCls} value={form.settings.window.end} onChange={(e) => setS({ window: { ...form.settings.window, end: e.target.value } })} /></Field>
@@ -147,12 +165,16 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
           <Card title="Review and safety">
             <div className="space-y-3">
               <Field label="Review drafts before sending">
-                <SelectInput<CampaignSettings["approval"]> value={form.settings.approval} onChange={(approval) => setS({ approval })}
+                <DarkSelect
+                  instanceId="campaign-settings-approval"
+                  value={form.settings.approval}
+                  onChange={(val) => setS({ approval: val as CampaignSettings["approval"] })}
                   options={[
-                    ["review_first_n", "Review the first few, then send automatically"],
-                    ["review_all", "Review every email"],
-                    ["auto", "Send automatically"],
-                  ]} />
+                    { value: "review_first_n", label: "Review the first few, then send automatically" },
+                    { value: "review_all", label: "Review every email" },
+                    { value: "auto", label: "Send automatically" },
+                  ]}
+                />
               </Field>
               {form.settings.approval === "review_first_n" && (
                 <Field label="How many to review first"><input type="number" min={0} max={100} className={inputCls} value={form.settings.reviewFirstN} onChange={(e) => setS({ reviewFirstN: Number(e.target.value) })} /></Field>

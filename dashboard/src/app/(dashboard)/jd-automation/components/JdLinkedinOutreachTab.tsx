@@ -239,21 +239,21 @@ export default function JdLinkedinOutreachTab({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Target Recipient Info Bar */}
-      <div className="bg-slate-950 p-4 rounded-xl border border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-blue-600/20 border border-blue-500/30 text-blue-400 flex items-center justify-center shrink-0">
-            <User size={16} />
+      <div className="bg-black/20 p-3 rounded-lg border border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-7 h-7 rounded-md bg-white/[0.04] border border-white/[0.08] text-slate-300 flex items-center justify-center shrink-0">
+            <User size={14} />
           </div>
           <div>
-            <p className="text-xs font-bold text-white">
+            <p className="text-xs font-medium text-white">
               {selectedContact?.firstName
                 ? `${selectedContact.firstName} ${selectedContact.lastName || ""}`
-                : "LinkedIn Recruiting Contact"}
+                : "LinkedIn recruiting contact"}
             </p>
-            <p className="text-[11px] text-slate-400 truncate">
-              {selectedContact?.job_title || "Target Company Team Member"}
+            <p className="text-[10px] text-slate-400 truncate">
+              {selectedContact?.job_title || "Target company team member"}
             </p>
           </div>
         </div>
@@ -264,107 +264,106 @@ export default function JdLinkedinOutreachTab({
             value={linkedinUrl}
             onChange={(e) => setLinkedinUrl(e.target.value)}
             placeholder="https://linkedin.com/in/profile"
-            className="bg-slate-900 border border-slate-800 text-xs text-blue-300 font-mono rounded-lg px-3 py-1.5 focus:outline-none focus:border-blue-500 w-56 truncate"
+            className="bg-black/40 border border-white/[0.08] text-xs text-blue-300 font-mono rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-white/20 w-56 truncate"
           />
           {linkedinUrl && (
             <button
               type="button"
               onClick={handleOpenLinkedIn}
-              className="p-1.5 rounded-lg bg-blue-600/10 border border-blue-500/30 text-blue-400 hover:text-blue-300 transition-colors"
-              title="Open Profile in LinkedIn"
+              className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 hover:text-white transition-colors"
+              title="Open profile in LinkedIn"
             >
-              <ExternalLink size={14} />
+              <ExternalLink size={13} />
             </button>
           )}
         </div>
       </div>
 
       {/* Mode Switcher: Connection Note (300 limit) vs InMail / Direct Message */}
-      <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
-        <div className="flex gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800/80">
+      <div className="flex items-center justify-between border-b border-white/[0.06] pb-2.5">
+        <div className="flex gap-1.5">
           <button
             type="button"
             onClick={() => setMode("note")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
               mode === "note"
-                ? "bg-blue-600 text-white shadow-md shadow-blue-900/40"
-                : "text-slate-400 hover:text-slate-200"
+                ? "bg-white/[0.08] text-white border border-white/[0.1]"
+                : "text-slate-400 hover:text-slate-200 border border-transparent"
             }`}
           >
-            Connection Note (300 Chars)
+            Connection note (300 chars)
           </button>
           <button
             type="button"
             onClick={() => setMode("inmail")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
               mode === "inmail"
-                ? "bg-blue-600 text-white shadow-md shadow-blue-900/40"
-                : "text-slate-400 hover:text-slate-200"
+                ? "bg-white/[0.08] text-white border border-white/[0.1]"
+                : "text-slate-400 hover:text-slate-200 border border-transparent"
             }`}
           >
-            InMail / Direct Message
+            InMail / direct message
           </button>
         </div>
 
         {/* Character Count Badge */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={handleWriteWithAI}
             disabled={writing}
-            className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition-all cursor-pointer"
+            className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-medium px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition-colors"
           >
-            {writing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles size={13} />}
+            {writing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
             <span>{writtenOnce ? "New variant" : "Write with AI"}</span>
           </button>
           <span
-            className={`text-xs font-mono font-bold ${
-              isOverCharLimit ? "text-rose-400" : "text-slate-400"
+            className={`text-xs font-mono ${
+              isOverCharLimit ? "text-rose-400 font-medium" : "text-slate-500"
             }`}
           >
-            {pitchText.length} {mode === "note" && `/ ${maxNoteChars}`} chars
+            {pitchText.length} {mode === "note" && `/ ${maxNoteChars}`}
           </span>
-          {isOverCharLimit && <AlertCircle size={14} className="text-rose-400 shrink-0" />}
+          {isOverCharLimit && <AlertCircle size={13} className="text-rose-400 shrink-0" />}
         </div>
       </div>
 
       {/* Pitch Body Editor */}
-      <div className="space-y-1.5">
-        <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">
-          LinkedIn Pitch Message Body
+      <div className="space-y-1">
+        <label className="text-xs font-medium text-slate-300">
+          LinkedIn pitch message
         </label>
         <textarea
           rows={mode === "note" ? 5 : 8}
           value={pitchText}
           onChange={(e) => setPitchText(e.target.value)}
           placeholder="Type or paste your LinkedIn connection note or message..."
-          className={`w-full bg-slate-950 border rounded-xl p-3.5 text-xs text-white placeholder-slate-500 outline-none transition-all font-sans leading-relaxed ${
+          className={`w-full bg-black/30 border rounded-lg p-3 text-xs text-white placeholder-slate-500 outline-none transition-colors font-sans leading-relaxed ${
             isOverCharLimit
               ? "border-rose-500/80 focus:border-rose-500"
-              : "border-slate-800 hover:border-slate-700 focus:border-blue-500"
+              : "border-white/[0.08] hover:border-white/[0.14] focus:border-white/20"
           }`}
         />
         {isOverCharLimit && (
-          <p className="text-xs text-rose-400 font-medium">
-            Connection notes must be under 300 characters for standard LinkedIn requests.
+          <p className="text-xs text-rose-400 font-mono">
+            Connection notes must be under 300 characters for standard LinkedIn connection requests.
           </p>
         )}
       </div>
 
       {/* AI Refiner Widget */}
-      <div className="bg-slate-950/80 border border-slate-800/80 rounded-xl p-3.5 space-y-2.5">
-        <div className="flex items-center gap-2 text-[11px] font-bold text-blue-400 uppercase tracking-wide">
-          <Sparkles className="w-3.5 h-3.5 animate-pulse text-blue-400" />
-          <span>AI LinkedIn Pitch Refiner</span>
+      <div className="bg-black/20 border border-white/[0.06] rounded-lg p-3 space-y-2">
+        <div className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
+          <span>Refine pitch</span>
         </div>
         <div className="flex gap-2">
           <input
             type="text"
             value={refinePrompt}
             onChange={(e) => setRefinePrompt(e.target.value)}
-            placeholder="e.g., 'Make it punchier', 'Keep under 250 characters'"
+            placeholder="e.g. 'make it punchier', 'keep under 250 characters'"
             disabled={refining}
-            className="flex-1 bg-slate-900 border border-slate-800 focus:border-blue-500 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none transition-all disabled:opacity-50"
+            className="flex-1 bg-black/40 border border-white/[0.08] focus:border-white/20 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none transition-colors disabled:opacity-50"
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
@@ -376,15 +375,15 @@ export default function JdLinkedinOutreachTab({
             type="button"
             onClick={handleRefinePitch}
             disabled={refining || !refinePrompt.trim()}
-            className="bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 transition-all cursor-pointer disabled:cursor-not-allowed"
+            className="bg-white/[0.06] hover:bg-white/[0.1] disabled:bg-white/[0.02] text-slate-200 border border-white/[0.08] font-medium px-3.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition-colors disabled:opacity-40"
           >
-            {refining ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles size={13} />}
+            {refining ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
             <span>Refine</span>
           </button>
         </div>
 
         {refinementStatus && (
-          <div className="flex items-center gap-2 text-[11px] text-slate-400 bg-slate-900/60 p-2 rounded-lg border border-slate-800/60">
+          <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400 bg-black/30 p-2 rounded border border-white/[0.04]">
             {refining ? (
               <Loader2 className="w-3 h-3 text-blue-400 animate-spin" />
             ) : (
@@ -396,23 +395,23 @@ export default function JdLinkedinOutreachTab({
       </div>
 
       {/* Action Buttons Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 pt-1">
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={handleCopyPitch}
-            className="w-full sm:w-auto bg-slate-950 hover:bg-slate-900 border border-slate-800 text-slate-300 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
+            className="w-full sm:w-auto bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 px-3.5 py-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
           >
-            <Copy size={14} className="text-amber-400" />
-            <span>Copy Pitch</span>
+            <Copy size={13} className="text-slate-400" />
+            <span>Copy pitch</span>
           </button>
 
           <button
             type="button"
             onClick={handleOpenLinkedIn}
-            className="w-full sm:w-auto bg-slate-950 hover:bg-slate-900 border border-slate-800 text-blue-400 hover:text-blue-300 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
+            className="w-full sm:w-auto bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 hover:text-white px-3.5 py-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
           >
-            <ExternalLink size={14} />
+            <ExternalLink size={13} />
             <span>Open LinkedIn</span>
           </button>
         </div>
@@ -421,10 +420,10 @@ export default function JdLinkedinOutreachTab({
           type="button"
           onClick={handleLogLinkedInOutreach}
           disabled={loggingOutreach || isOverCharLimit || !pitchText.trim()}
-          className="w-full sm:w-auto bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-600 hover:brightness-110 text-white font-bold px-6 py-2.5 rounded-xl flex items-center justify-center gap-2 transition-all shadow-lg shadow-blue-900/30 text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full sm:w-auto bg-blue-600 hover:bg-blue-500 text-white font-medium px-4 py-2 rounded-lg flex items-center justify-center gap-2 transition-colors text-xs disabled:opacity-50"
         >
-          {loggingOutreach ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send size={14} />}
-          <span>Confirm & Log LinkedIn Outreach</span>
+          {loggingOutreach ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send size={13} />}
+          <span>Log LinkedIn outreach</span>
         </button>
       </div>
     </div>

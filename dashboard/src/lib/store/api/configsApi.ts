@@ -8,6 +8,7 @@ import {
   IndeedSearchTarget,
   HiristConfigData,
   NaukriConfigData,
+  WellfoundConfigData,
 } from '@/types/configs';
 
 export type {
@@ -19,6 +20,7 @@ export type {
   IndeedSearchTarget,
   HiristConfigData,
   NaukriConfigData,
+  WellfoundConfigData,
 };
 
 export interface AiPromptConfigData {
@@ -79,6 +81,23 @@ export const configsApi = baseApi.injectEndpoints({
     >({
       query: (body) => ({
         url: '/naukri-config',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['EmailConfig'],
+    }),
+
+    getWellfoundConfig: builder.query<WellfoundConfigData, void>({
+      query: () => '/wellfound-config',
+      providesTags: ['EmailConfig'],
+    }),
+
+    updateWellfoundConfig: builder.mutation<
+      { success: boolean; message: string },
+      WellfoundConfigData
+    >({
+      query: (body) => ({
+        url: '/wellfound-config',
         method: 'POST',
         body,
       }),
@@ -189,6 +208,8 @@ export const {
   useUpdateHiristConfigMutation,
   useGetNaukriConfigQuery,
   useUpdateNaukriConfigMutation,
+  useGetWellfoundConfigQuery,
+  useUpdateWellfoundConfigMutation,
   useGetLinkedinConfigQuery,
   useUpdateLinkedinConfigMutation,
   useGetUserConfigQuery,

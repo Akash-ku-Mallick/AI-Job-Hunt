@@ -15,9 +15,10 @@ export interface EmailConfigData {
 export interface SendEmailRequest {
   jobTitle?: string;
   company?: string;
-  contactEmail: string;
-  cc?: string;
-  bcc?: string;
+  contactEmail: string | string[];
+  to?: string | string[];
+  cc?: string | string[];
+  bcc?: string | string[];
   emailBody: string;
   subject?: string;
   folderName?: string;

@@ -25,6 +25,11 @@ const PROVIDER_METADATA: Record<string, { name: string; description: string; bad
     description: 'Unified multi-location tech scraping with salary & experience filters',
     badgeColor: 'amber',
   },
+  wellfound: {
+    name: 'Wellfound',
+    description: 'Startup-focused job search via Wellfound (AngelList) GraphQL API',
+    badgeColor: 'rose',
+  },
 };
 
 export async function GET(request: Request) {

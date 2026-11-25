@@ -21,6 +21,7 @@ import {
   useDeleteResumeMutation,
   useExtractProfileFromPdfMutation
 } from '@/lib/store/api/profileApi';
+import { useConfirm } from '@/components/ui/ConfirmModalProvider';
 
 interface ResumeManagerProps {
   onProfileExtracted?: (extractedData: any) => void;
@@ -31,6 +32,7 @@ export default function ResumeManager({ onProfileExtracted }: ResumeManagerProps
   const [uploadResume, { isLoading: isUploading }] = useUploadResumeMutation();
   const [deleteResume, { isLoading: isDeleting }] = useDeleteResumeMutation();
   const [extractProfile, { isLoading: isExtracting }] = useExtractProfileFromPdfMutation();
+  const confirm = useConfirm();
 
   const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -81,9 +83,14 @@ export default function ResumeManager({ onProfileExtracted }: ResumeManagerProps
   };
 
   const handleDelete = async () => {
-    if (!confirm('Are you sure you want to remove this resume from Cloudinary and your profile?')) {
-      return;
-    }
+    const ok = await confirm({
+      title: "Remove Resume",
+      description: "Are you sure you want to remove this resume from Cloudinary and your profile? You will need to upload a new resume.",
+      confirmText: "Delete Resume",
+      variant: "danger",
+    });
+    if (!ok) return;
+
     const toastId = toast.loading('Removing resume...');
     try {
       await deleteResume().unwrap();

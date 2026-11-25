@@ -6,10 +6,12 @@ import { Sparkles, Save, X, Edit2, RotateCcw, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
 import { DEFAULT_SYSTEM_PROMPT } from "@/app/lib/defaultPrompt";
 import { useGetAiPromptConfigQuery, useUpdateAiPromptConfigMutation } from "@/lib/store/api/configsApi";
+import { useConfirm } from "@/components/ui/ConfirmModalProvider";
 
 export default function AIPromptConfigurator() {
   const { data: configData, isLoading } = useGetAiPromptConfigQuery();
   const [updateAiPromptConfig, { isLoading: isSaving }] = useUpdateAiPromptConfigMutation();
+  const confirm = useConfirm();
 
   const [prompt, setPrompt] = useState("");
   const [isEditing, setIsEditing] = useState(false);
@@ -38,14 +40,20 @@ export default function AIPromptConfigurator() {
     }
   };
 
-  const handleResetToDefault = () => {
-    if (confirm("Are you sure you want to restore the default system prompt? This will replace your customized prompt.")) {
-      setEditPrompt(DEFAULT_SYSTEM_PROMPT);
-      if (!isEditing) {
-        setIsEditing(true);
-      }
-      toast.success("Default prompt loaded into editor. Click Save to apply.");
+  const handleResetToDefault = async () => {
+    const ok = await confirm({
+      title: "Restore Default System Prompt",
+      description: "Are you sure you want to restore the default system prompt? This will replace your customized prompt.",
+      confirmText: "Restore Default",
+      variant: "warning",
+    });
+    if (!ok) return;
+
+    setEditPrompt(DEFAULT_SYSTEM_PROMPT);
+    if (!isEditing) {
+      setIsEditing(true);
     }
+    toast.success("Default prompt loaded into editor. Click Save to apply.");
   };
 
   const handleCancel = () => {

@@ -15,16 +15,16 @@ export const SectionHeading: React.FC<SectionHeadingProps> = ({
   center = true,
 }) => {
   return (
-    <div className={`mb-12 ${center ? 'text-center max-w-3xl mx-auto' : 'max-w-2xl'}`}>
-      <div className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#f4e2d7] border border-[#eac5ae] text-xs font-mono font-semibold text-[#794220] mb-3 shadow-sm ${center ? 'mx-auto' : ''}`}>
-        <Sparkles className="w-3 h-3 text-[#c96e36]" />
+    <div className={`mb-12 reveal ${center ? 'text-center max-w-3xl mx-auto' : 'max-w-2xl'}`}>
+      <div className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-accent/10 border border-accent/20 text-xs font-mono font-semibold text-accent mb-3 shadow-sm ${center ? 'mx-auto' : ''}`}>
+        <Sparkles className="w-3 h-3 text-accent" />
         <span className="uppercase tracking-wider">{tag}</span>
       </div>
-      <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-[#28160b] mb-3 leading-tight">
+      <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-dark-50 mb-3 leading-tight">
         {heading}
       </h2>
       {subheading && (
-        <p className="text-sm sm:text-base text-[#794220] leading-relaxed font-normal">
+        <p className="text-sm sm:text-base text-dark-200 leading-relaxed font-normal">
           {subheading}
         </p>
       )}

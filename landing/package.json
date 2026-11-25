@@ -10,5 +10,11 @@
     "build": "npm run build --prefix client && npm run build --prefix server",
     "codegen": "npm run codegen --prefix client",
     "translate": "npm run translate --prefix client"
+  },
+  "dependencies": {
+    "concurrently": "^10.0.6"
+  },
+  "devDependencies": {
+    "playwright": "^1.64.1"
   }
 }

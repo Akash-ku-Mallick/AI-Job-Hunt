@@ -25,7 +25,7 @@ export function JobStatusBadge({
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 font-mono font-bold tracking-wider rounded-full border transition-all ${sizeClasses} ${badgeClasses} ${className}`}
+      className={`inline-flex items-center gap-1.5 font-mono font-medium rounded-md border transition-colors ${sizeClasses} ${badgeClasses} ${className}`}
     >
       {showDot && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotClass}`} />}
       <span className="truncate">{label}</span>

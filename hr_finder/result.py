@@ -36,10 +36,15 @@ def contact_view(doc, email=None):
     real = C.has_real_name(doc)
     first = _v(doc.get("firstName")) if real else None
     name = " ".join(x for x in (first, _v(doc.get("lastName"))) if x) if real else None
-    return {"name": name, "firstName": first, "title": _title(C.contact_title(doc)), "email": email,
-            "phone": _v(doc.get("phoneNumbers")) or _v(doc.get("proPhone")) or _v(doc.get("phone")),
-            "linkedinUrl": _v(doc.get("linkedinUrl")),
-            "contactId": str(doc["_id"]) if doc.get("_id") is not None else None, "kind": None}
+    ret = {"name": name, "firstName": first, "title": _title(C.contact_title(doc)), "email": email,
+           "phone": _v(doc.get("phoneNumbers")) or _v(doc.get("proPhone")) or _v(doc.get("phone")),
+           "linkedinUrl": _v(doc.get("linkedinUrl")),
+           "contactId": str(doc["_id"]) if doc.get("_id") is not None else None, "kind": None}
+    if doc.get("delivery"):
+        ret["delivery"] = doc["delivery"]
+    if doc.get("deliveryStatus"):
+        ret["deliveryStatus"] = doc["deliveryStatus"]
+    return ret
 
 
 def person_view(person, email=None):

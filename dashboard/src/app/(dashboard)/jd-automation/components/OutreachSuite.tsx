@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   Building2,
   Mail,
@@ -17,6 +17,7 @@ import {
   RefreshCw,
   AlertCircle
 } from "lucide-react";
+import MultiEmailInput, { parseEmailList } from "@/components/ui/MultiEmailInput";
 
 const LinkedinIcon = ({ className = "w-4 h-4" }: { className?: string }) => (
   <svg className={className} fill="currentColor" viewBox="0 0 24 24">
@@ -59,12 +60,13 @@ export default function OutreachSuite({
   const [sendOutreachEmail] = useSendOutreachEmailMutation();
   const [sendPhoneOutreach] = useSendPhoneOutreachMutation();
 
-  // Email state
-  const [emailTo, setEmailTo] = useState(
-    selectedContact?.proEmail || selectedContact?.linkedinEmail || result.extractedEmail || ""
-  );
-  const [emailCc, setEmailCc] = useState("");
-  const [emailBcc, setEmailBcc] = useState("");
+  // Email state (multiple recipients supported for To, CC, and BCC)
+  const [toEmails, setToEmails] = useState<string[]>(() => {
+    const initial = selectedContact?.proEmail || selectedContact?.linkedinEmail || result.extractedEmail || "";
+    return initial ? parseEmailList(initial) : [];
+  });
+  const [ccEmails, setCcEmails] = useState<string[]>([]);
+  const [bccEmails, setBccEmails] = useState<string[]>([]);
   const [emailSubject, setEmailSubject] = useState(result.emailDraft?.subject || "");
   const [emailBody, setEmailBody] = useState(result.emailDraft?.body || "");
   const [sendingEmail, setSendingEmail] = useState(false);
@@ -140,8 +142,8 @@ export default function OutreachSuite({
       setWhatsappBody(result.whatsappDraft);
     }
 
-    if (result.extractedEmail && !emailTo) {
-      setEmailTo(result.extractedEmail);
+    if (result.extractedEmail && toEmails.length === 0) {
+      setToEmails(parseEmailList(result.extractedEmail));
     }
 
     if (result.extractedPhone && !phoneTo) {
@@ -153,19 +155,44 @@ export default function OutreachSuite({
   useEffect(() => {
     if (selectedContact) {
       const email = selectedContact.proEmail || selectedContact.linkedinEmail;
-      if (email) setEmailTo(email);
+      if (email) {
+        const clean = email.trim().toLowerCase();
+        setToEmails((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+      }
 
       const phone = selectedContact.proPhone || selectedContact.phone;
       if (phone) setPhoneTo(phone);
     }
   }, [selectedContact]);
 
+  const suggestedContacts = useMemo(() => {
+    const list: { label: string; email: string }[] = [];
+    const seen = new Set<string>();
+
+    if (result.extractedEmail) {
+      const em = result.extractedEmail.trim().toLowerCase();
+      seen.add(em);
+      list.push({ label: "Extracted JD Email", email: em });
+    }
+
+    (result.matchedContacts || []).forEach((c) => {
+      const em = (c.proEmail || c.linkedinEmail || "").trim().toLowerCase();
+      if (em && !seen.has(em)) {
+        seen.add(em);
+        const name = `${c.firstName || ""} ${c.lastName || ""}`.trim() || c.job_title || "Recruiter";
+        list.push({ label: name, email: em });
+      }
+    });
+
+    return list;
+  }, [result.extractedEmail, result.matchedContacts]);
+
   const isEmailEnriching = !emailBody && (result.fastMode || result.job?.Status?.includes("Enriching") || !result.cvEvaluated);
   const isWhatsappEnriching = !whatsappBody && (result.fastMode || result.job?.Status?.includes("Enriching") || !result.cvEvaluated);
 
   const handleSendEmail = async () => {
-    if (!emailTo.trim()) {
-      toast.error("Recipient (To) email address is required");
+    if (toEmails.length === 0) {
+      toast.error("At least one recipient (To) email address is required");
       return;
     }
 
@@ -181,9 +208,10 @@ export default function OutreachSuite({
       const folderName = `${companyClean.replace(/[^a-zA-Z0-9]/g, '_')}_${titleClean.replace(/[^a-zA-Z0-9]/g, '_')}`;
 
       const res = await sendOutreachEmail({
-        contactEmail: emailTo.trim(),
-        cc: emailCc.trim(),
-        bcc: emailBcc.trim(),
+        contactEmail: toEmails,
+        to: toEmails,
+        cc: ccEmails.length > 0 ? ccEmails : undefined,
+        bcc: bccEmails.length > 0 ? bccEmails : undefined,
         subject: emailSubject,
         emailBody,
         jobTitle: titleClean,
@@ -197,20 +225,22 @@ export default function OutreachSuite({
           : {})
       }).unwrap();
 
+      const toDisplay = toEmails.join(", ");
       if (res.success) {
         toast.success(
           res.attachmentName
-            ? `Outreach email sent to ${emailTo.trim()} with ${res.attachmentName} attached!`
-            : `Outreach email successfully sent to ${emailTo.trim()}!`
+            ? `Outreach email sent to ${toDisplay} with ${res.attachmentName} attached!`
+            : `Outreach email successfully sent to ${toDisplay}!`
         );
         if (onJobStatusUpdate) onJobStatusUpdate("Outreach Sent");
       } else {
         toast.error("Failed to send outreach email.");
       }
     } catch (err: any) {
+      const toDisplay = toEmails.join(", ");
       if (err?.data?.alreadySent) {
         toast.error(
-          `You've already emailed ${emailTo.trim()} for this job. Load it from History and send as a follow-up to email again.`
+          err?.data?.error || `You've already emailed ${toDisplay} for this job. Load it from History and send as a follow-up to email again.`
         );
       } else {
         toast.error("Error sending email: " + (err?.data?.error || err.message));
@@ -417,29 +447,29 @@ export default function OutreachSuite({
     : null;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-4">
       {/* Recruiter Outreach Pipeline Selector */}
-      <div className="bg-slate-900/40 backdrop-blur-md border border-slate-800/85 rounded-2xl p-6 space-y-4">
+      <div className="bg-[var(--surface)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-3.5 shadow-sm">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <h3 className="text-lg font-bold text-white flex items-center gap-1.5">
-            <Building2 className="text-amber-400" size={18} />
-            Recruiter Outreach Pipeline
+          <h3 className="text-sm font-semibold text-white flex items-center gap-1.5">
+            <Building2 className="text-slate-300" size={16} />
+            Recruiter outreach pipeline
           </h3>
           {originalJdUrl && (
             <a
               href={originalJdUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-amber-300 text-xs font-semibold transition-all cursor-pointer shadow-sm"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 hover:text-white text-xs font-medium transition-colors"
               title="Open original job posting in a new tab"
             >
-              <ExternalLink size={12} className="text-amber-400" />
+              <ExternalLink size={12} className="text-slate-400" />
               Original JD
             </a>
           )}
         </div>
 
-        <div className="space-y-3">
+        <div className="space-y-2">
           {result.extractedEmail && (!result.matchedContacts || result.matchedContacts.length === 0) && (
             <div 
               onClick={() => {
@@ -451,25 +481,35 @@ export default function OutreachSuite({
                   job_title: "Hiring/Recruiting Team"
                 };
                 setSelectedContact(contact);
-                setEmailTo(result.extractedEmail || "");
+                const ext = result.extractedEmail?.trim().toLowerCase();
+                if (ext) {
+                  setToEmails((prev) => (prev.includes(ext) ? prev : [...prev, ext]));
+                }
                 setActiveTab("email");
               }}
-              className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between ${
-                selectedContact?.proEmail === result.extractedEmail
-                  ? "bg-amber-600/10 border-amber-500"
-                  : "bg-slate-950/60 border-slate-800/80 hover:border-slate-700"
+              className={`p-3 rounded-lg border transition-colors cursor-pointer flex items-center justify-between ${
+                result.extractedEmail && toEmails.includes(result.extractedEmail.trim().toLowerCase())
+                  ? "bg-white/[0.08] border-white/[0.14]"
+                  : "bg-black/20 border-white/[0.06] hover:border-white/[0.1]"
               }`}
             >
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-amber-500/10 flex items-center justify-center border border-amber-500/30 text-amber-400">
-                  <Mail size={14} />
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-md bg-white/[0.04] flex items-center justify-center border border-white/[0.08] text-slate-300">
+                  <Mail size={13} />
                 </div>
                 <div>
-                  <div className="text-xs font-extrabold text-white">Extracted Email Recruiter</div>
+                  <div className="text-xs font-medium text-white">Extracted email contact</div>
                   <div className="text-[10px] text-slate-400 font-mono mt-0.5">{result.extractedEmail}</div>
                 </div>
               </div>
-              <span className="text-[10px] font-mono text-amber-400 uppercase font-bold">Email Extracted</span>
+              <div className="flex items-center gap-2">
+                {result.extractedEmail && toEmails.includes(result.extractedEmail.trim().toLowerCase()) && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-blue-500/10 border border-blue-500/30 text-blue-300">
+                    In To
+                  </span>
+                )}
+                <span className="text-[10px] font-mono text-slate-400 uppercase font-medium">Extracted email</span>
+              </div>
             </div>
           )}
 
@@ -488,61 +528,118 @@ export default function OutreachSuite({
                 setPhoneTo(result.extractedPhone || "");
                 setActiveTab("whatsapp");
               }}
-              className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between ${
+              className={`p-3 rounded-lg border transition-colors cursor-pointer flex items-center justify-between ${
                 phoneTo === result.extractedPhone
-                  ? "bg-emerald-600/10 border-emerald-500"
-                  : "bg-slate-950/60 border-slate-800/80 hover:border-slate-700"
+                  ? "bg-white/[0.08] border-white/[0.14]"
+                  : "bg-black/20 border-white/[0.06] hover:border-white/[0.1]"
               }`}
             >
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center border border-emerald-500/30 text-emerald-400">
-                  <Phone size={14} />
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-md bg-white/[0.04] flex items-center justify-center border border-white/[0.08] text-slate-300">
+                  <Phone size={13} />
                 </div>
                 <div>
-                  <div className="text-xs font-extrabold text-white">Extracted WhatsApp Contact</div>
+                  <div className="text-xs font-medium text-white">Extracted WhatsApp contact</div>
                   <div className="text-[10px] text-slate-400 font-mono mt-0.5">{result.extractedPhone}</div>
                 </div>
               </div>
-              <span className="text-[10px] font-mono text-emerald-400 uppercase font-bold">WhatsApp Direct</span>
+              <span className="text-[10px] font-mono text-emerald-400 uppercase font-medium">Direct WhatsApp</span>
             </div>
           )}
 
           {result.matchedContacts && result.matchedContacts.length > 0 ? (
             result.matchedContacts.map((contact, i) => {
-              const email = contact.proEmail || contact.linkedinEmail || "";
+              const email = (contact.proEmail || contact.linkedinEmail || "").trim().toLowerCase();
               const phoneNum = contact.proPhone || contact.phone || "";
               const isSelected = (selectedContact?.proEmail === contact.proEmail && contact.proEmail) ||
                                  (selectedContact?.proPhone === contact.proPhone && contact.proPhone);
+              const inTo = Boolean(email && toEmails.includes(email));
+              const inCc = Boolean(email && ccEmails.includes(email));
+              const inBcc = Boolean(email && bccEmails.includes(email));
               
               return (
                 <div
                   key={i}
                   onClick={() => {
                     setSelectedContact(contact);
-                    if (email) setEmailTo(email);
+                    if (email) {
+                      setToEmails((prev) => (prev.includes(email) ? prev : [...prev, email]));
+                    }
                     if (phoneNum) setPhoneTo(phoneNum);
                   }}
-                  className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between ${
-                    isSelected
-                      ? "bg-amber-600/10 border-amber-500"
-                      : "bg-slate-950/60 border-slate-800/80 hover:border-slate-700"
+                  className={`p-3 rounded-lg border transition-colors cursor-pointer flex items-center justify-between ${
+                    isSelected || inTo
+                      ? "bg-white/[0.08] border-white/[0.14]"
+                      : "bg-black/20 border-white/[0.06] hover:border-white/[0.1]"
                   }`}
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center font-bold text-xs text-amber-400">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-md bg-white/[0.04] border border-white/[0.08] flex items-center justify-center font-mono text-xs text-slate-300">
                       {contact.firstName ? contact.firstName[0] : "H"}
                       {contact.lastName ? contact.lastName[0] : "R"}
                     </div>
                     <div>
-                      <div className="text-xs font-bold text-white">
+                      <div className="text-xs font-medium text-white">
                         {contact.firstName} {contact.lastName}
                       </div>
                       {email && <div className="text-[10px] text-slate-400 font-mono mt-0.5">{email}</div>}
-                      {phoneNum && <div className="text-[10px] text-emerald-400 font-mono mt-0.5">📞 {phoneNum}</div>}
-                      <div className="text-[9px] font-bold text-slate-500 mt-0.5">{contact.job_title || "HR Recruiter"}</div>
+                      {phoneNum && <div className="text-[10px] text-slate-400 font-mono mt-0.5">tel: {phoneNum}</div>}
+                      <div className="text-[10px] text-slate-500 mt-0.5">{contact.job_title || "HR Recruiter"}</div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
+                    {email && (
+                      <div className="flex items-center gap-1 mr-1" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setToEmails((prev) =>
+                              prev.includes(email) ? prev.filter((x) => x !== email) : [...prev, email]
+                            );
+                          }}
+                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded border transition-colors ${
+                            inTo
+                              ? "bg-blue-600/30 text-blue-300 border-blue-500/50"
+                              : "bg-white/[0.04] text-slate-400 hover:text-white border-white/[0.08]"
+                          }`}
+                          title={inTo ? "Remove from To" : "Add to To"}
+                        >
+                          {inTo ? "✓ To" : "+ To"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCcEmails((prev) =>
+                              prev.includes(email) ? prev.filter((x) => x !== email) : [...prev, email]
+                            );
+                          }}
+                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded border transition-colors ${
+                            inCc
+                              ? "bg-amber-600/30 text-amber-300 border-amber-500/50"
+                              : "bg-white/[0.04] text-slate-400 hover:text-white border-white/[0.08]"
+                          }`}
+                          title={inCc ? "Remove from CC" : "Add to CC"}
+                        >
+                          {inCc ? "✓ CC" : "+ CC"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBccEmails((prev) =>
+                              prev.includes(email) ? prev.filter((x) => x !== email) : [...prev, email]
+                            );
+                          }}
+                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded border transition-colors ${
+                            inBcc
+                              ? "bg-purple-600/30 text-purple-300 border-purple-500/50"
+                              : "bg-white/[0.04] text-slate-400 hover:text-white border-white/[0.08]"
+                          }`}
+                          title={inBcc ? "Remove from BCC" : "Add to BCC"}
+                        >
+                          {inBcc ? "✓ BCC" : "+ BCC"}
+                        </button>
+                      </div>
+                    )}
                     {contact.linkedinUrl && (
                       <a
                         href={contact.linkedinUrl}
@@ -551,11 +648,11 @@ export default function OutreachSuite({
                         onClick={(e) => e.stopPropagation()}
                         className="text-slate-500 hover:text-slate-300"
                       >
-                        <ExternalLink size={14} />
+                        <ExternalLink size={13} />
                       </a>
                     )}
-                    <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-850/80 text-emerald-400">
-                      Available to Apply Now
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-slate-300">
+                      Verified
                     </span>
                   </div>
                 </div>
@@ -563,7 +660,7 @@ export default function OutreachSuite({
             })
           ) : (
             !result.extractedEmail && !result.extractedPhone && (
-              <div className="bg-slate-950/50 p-4 rounded-xl border border-slate-800/80 text-center text-xs text-slate-500">
+              <div className="bg-black/20 p-3 rounded-lg border border-white/[0.06] text-center text-xs text-slate-500">
                 No database HR matching contacts found for {result.job?.Company || "Company"}.
               </div>
             )
@@ -572,139 +669,127 @@ export default function OutreachSuite({
       </div>
 
       {/* Outreach Editor Suite Card */}
-      <div className="bg-slate-900/40 backdrop-blur-md border border-slate-800/85 rounded-2xl p-6 space-y-6">
+      <div className="bg-[var(--surface)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-4 shadow-sm">
         
         {/* Channel Switcher Tabs */}
-        <div className="flex items-center justify-between border-b border-slate-800/60 pb-4">
-          <div className="flex gap-3">
+        <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
+          <div className="flex gap-1.5">
             <button
               type="button"
               onClick={() => setActiveTab("email")}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 activeTab === "email"
-                  ? "bg-amber-500/20 text-amber-400 border border-amber-500/40 shadow-lg shadow-amber-500/10"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "bg-white/[0.08] text-white border border-white/[0.1]"
+                  : "text-slate-400 hover:text-slate-200 border border-transparent"
               }`}
             >
-              <Mail size={14} />
-              Email Outreach
+              <Mail size={13} />
+              Email outreach
             </button>
             <button
               type="button"
               onClick={() => setActiveTab("whatsapp")}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 activeTab === "whatsapp"
-                  ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shadow-lg shadow-emerald-500/10"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "bg-white/[0.08] text-white border border-white/[0.1]"
+                  : "text-slate-400 hover:text-slate-200 border border-transparent"
               }`}
             >
-              <Phone size={14} />
-              WhatsApp Direct Pitch
+              <Phone size={13} />
+              WhatsApp direct
               {result.extractedPhone && (
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
               )}
             </button>
             <button
               type="button"
               onClick={() => setActiveTab("linkedin")}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                 activeTab === "linkedin"
-                  ? "bg-blue-500/20 text-blue-400 border border-blue-500/40 shadow-lg shadow-blue-500/10"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "bg-white/[0.08] text-white border border-white/[0.1]"
+                  : "text-slate-400 hover:text-slate-200 border border-transparent"
               }`}
             >
               <LinkedinIcon className="w-3.5 h-3.5" />
-              LinkedIn Outreach
+              LinkedIn outreach
               {selectedContact?.linkedinUrl && (
-                <span className="w-2 h-2 rounded-full bg-blue-400 animate-ping"></span>
+                <span className="w-1.5 h-1.5 rounded-full bg-blue-400"></span>
               )}
             </button>
           </div>
 
-          <span className="text-[9px] font-mono text-slate-500 hidden sm:inline">CV Attachment & Pitch Supported</span>
+          <span className="text-[10px] font-mono text-slate-500 hidden sm:inline">CV attachment supported</span>
         </div>
 
         {/* TAB 1: EMAIL OUTREACH EDITOR */}
         {activeTab === "email" && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">To (Recipient Email)</label>
-                <input
-                  type="email"
-                  value={emailTo}
-                  onChange={(e) => setEmailTo(e.target.value)}
-                  placeholder="hr@company.com"
-                  className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 outline-none transition-all"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">CC (Optional)</label>
-                <input
-                  type="text"
-                  value={emailCc}
-                  onChange={(e) => setEmailCc(e.target.value)}
-                  placeholder="cc@company.com"
-                  className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 outline-none transition-all"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">BCC (Optional)</label>
-                <input
-                  type="text"
-                  value={emailBcc}
-                  onChange={(e) => setEmailBcc(e.target.value)}
-                  placeholder="bcc@company.com"
-                  className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 outline-none transition-all"
-                />
-              </div>
+          <div className="space-y-3.5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <MultiEmailInput
+                label="Recipient email"
+                emails={toEmails}
+                onChange={setToEmails}
+                placeholder="hr@company.com"
+                disabled={sendingEmail}
+                suggestedContacts={suggestedContacts}
+              />
+              <MultiEmailInput
+                label="CC"
+                optional
+                emails={ccEmails}
+                onChange={setCcEmails}
+                placeholder="cc@company.com"
+                disabled={sendingEmail}
+                suggestedContacts={suggestedContacts}
+              />
+              <MultiEmailInput
+                label="BCC"
+                optional
+                emails={bccEmails}
+                onChange={setBccEmails}
+                placeholder="bcc@company.com"
+                disabled={sendingEmail}
+                suggestedContacts={suggestedContacts}
+              />
             </div>
 
-            <div className="space-y-4">
+            <div className="space-y-3">
               <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Subject Line</label>
+                <label className="text-xs font-medium text-slate-300">Subject line</label>
                 <input
                   type="text"
                   value={emailSubject}
                   onChange={(e) => setEmailSubject(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 outline-none transition-all"
+                  className="w-full bg-black/30 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 focus:ring-1 focus:ring-white/20 rounded-lg px-3 py-2 text-xs font-mono text-white placeholder-slate-500 outline-none transition-colors"
                 />
               </div>
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Email Content Body</label>
+                  <label className="text-xs font-medium text-slate-300">Email content</label>
                   <button
                     type="button"
                     onClick={() => handleNewVariant("email")}
                     disabled={writingMessage}
-                    className="text-[11px] font-bold text-amber-400 hover:text-amber-300 disabled:opacity-50 flex items-center gap-1 transition-all cursor-pointer"
+                    className="text-xs font-medium text-slate-400 hover:text-white disabled:opacity-50 flex items-center gap-1 transition-colors cursor-pointer"
                   >
                     {writingMessage && writingKind === "email" ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw size={11} />}
                     New variant
                   </button>
                   {isEmailEnriching && (
-                    <span className="text-[10px] font-mono text-amber-400 flex items-center gap-1 animate-pulse">
-                      <Sparkles size={11} className="animate-spin" /> Drafting tailored pitch...
+                    <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
+                      Drafting tailored pitch...
                     </span>
                   )}
                 </div>
 
                 {isEmailEnriching ? (
-                  <div className="w-full bg-slate-950/80 border border-slate-800/80 rounded-xl p-5 space-y-3 animate-pulse">
-                    <div className="h-3.5 bg-slate-800/70 rounded-md w-1/4"></div>
-                    <div className="space-y-2 py-2">
-                      <div className="h-3 bg-slate-800/50 rounded-md w-full"></div>
-                      <div className="h-3 bg-slate-800/50 rounded-md w-11/12"></div>
-                      <div className="h-3 bg-slate-800/50 rounded-md w-4/5"></div>
-                    </div>
-                    <div className="space-y-2 py-2">
-                      <div className="h-3 bg-slate-800/50 rounded-md w-full"></div>
-                      <div className="h-3 bg-slate-800/50 rounded-md w-3/4"></div>
-                    </div>
-                    <div className="pt-2 flex items-center justify-between">
-                      <div className="h-3 bg-slate-800/60 rounded-md w-32"></div>
-                      <span className="text-[10px] font-mono text-slate-500">Generating pitch content...</span>
+                  <div className="w-full bg-black/20 border border-white/[0.06] rounded-lg p-4 space-y-2.5">
+                    <div className="h-3 bg-white/[0.08] rounded w-1/4"></div>
+                    <div className="space-y-1.5 py-1">
+                      <div className="h-2.5 bg-white/[0.04] rounded w-full"></div>
+                      <div className="h-2.5 bg-white/[0.04] rounded w-11/12"></div>
+                      <div className="h-2.5 bg-white/[0.04] rounded w-4/5"></div>
                     </div>
                   </div>
                 ) : (
@@ -713,25 +798,25 @@ export default function OutreachSuite({
                     value={emailBody}
                     onChange={(e) => setEmailBody(e.target.value)}
                     placeholder="Drafting tailored outreach email..."
-                    className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl p-3.5 text-xs text-white placeholder-slate-500 outline-none transition-all resize-y font-sans leading-relaxed"
+                    className="w-full bg-black/30 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 focus:ring-1 focus:ring-white/20 rounded-lg p-3 text-xs text-white placeholder-slate-500 outline-none transition-colors resize-y font-sans leading-relaxed"
                   />
                 )}
               </div>
 
               {/* Refine email body input */}
-              <div className="bg-slate-900/50 border border-slate-800/80 rounded-xl p-4 space-y-3">
-                <div className="flex items-center gap-2 text-[11px] font-bold text-amber-500 uppercase tracking-wide">
-                  <Sparkles className="w-3.5 h-3.5 animate-pulse" />
-                  <span>AI Email Refiner (Ollama)</span>
+              <div className="bg-black/20 border border-white/[0.06] rounded-lg p-3.5 space-y-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
+                  <MessageSquare className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Refine email draft</span>
                 </div>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={refinePrompt}
                     onChange={(e) => setRefinePrompt(e.target.value)}
-                    placeholder="Ask AI to refine this email (e.g., 'make it more professional', 'make it shorter')"
+                    placeholder="Refinement instructions (e.g. 'shorten to 3 sentences', 'highlight AWS experience')"
                     disabled={refining}
-                    className="flex-1 bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none transition-all disabled:opacity-50"
+                    className="flex-1 bg-black/40 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none transition-colors disabled:opacity-50"
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         e.preventDefault();
@@ -743,18 +828,18 @@ export default function OutreachSuite({
                     type="button"
                     onClick={handleRefineEmail}
                     disabled={refining || !refinePrompt.trim()}
-                    className="bg-amber-500 hover:bg-amber-600 disabled:bg-slate-800 disabled:text-slate-650 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 transition-all active:scale-95 disabled:pointer-events-none"
+                    className="bg-white/[0.06] hover:bg-white/[0.1] disabled:bg-white/[0.02] text-slate-200 border border-white/[0.08] font-medium px-3.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition-colors disabled:opacity-40"
                   >
-                    {refining ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles size={12} />}
+                    {refining ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
                     Refine
                   </button>
                 </div>
                 {refineStatus && (
-                  <div className="flex items-center gap-2 text-[11px] text-slate-400 bg-slate-950/50 p-2 rounded-lg border border-slate-800/40">
+                  <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400 bg-black/30 p-2 rounded border border-white/[0.04]">
                     {refining ? (
-                      <Loader2 className="w-3 h-3 text-amber-500 animate-spin" />
+                      <Loader2 className="w-3 h-3 text-blue-400 animate-spin" />
                     ) : (
-                      <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                      <CheckCircle2 className="w-3 h-3 text-emerald-400" />
                     )}
                     <span>{refineStatus}</span>
                   </div>
@@ -762,15 +847,15 @@ export default function OutreachSuite({
               </div>
 
               {/* Resume attachment selector */}
-              <div className="bg-slate-900/50 border border-slate-800/80 rounded-xl p-4 space-y-3">
-                <div className="flex items-center gap-2 text-[11px] font-bold text-amber-500 uppercase tracking-wide">
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>Resume Attachment</span>
+              <div className="bg-black/20 border border-white/[0.06] rounded-lg p-3.5 space-y-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
+                  <FileText className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Resume attachment</span>
                 </div>
 
                 {isFollowUp && (
-                  <div className="text-[11px] text-slate-300 bg-slate-950/60 border border-slate-800/80 rounded-lg px-3 py-2">
-                    <span className="font-bold text-slate-400 uppercase tracking-wide text-[10px] mr-1.5">Last used resume:</span>
+                  <div className="text-[11px] text-slate-300 bg-black/30 border border-white/[0.06] rounded px-2.5 py-1.5">
+                    <span className="font-mono text-slate-500 uppercase text-[10px] mr-1.5">Last used resume:</span>
                     {lastEmailEntry?.resume ? (
                       lastEmailEntry.resume.mode === "tailored" ? (
                         <span>Tailored — {lastEmailEntry.resume.filename || "tailored resume"}{lastEmailEntry.sentAt ? `, sent ${new Date(lastEmailEntry.sentAt).toLocaleDateString()}` : ""}</span>
@@ -785,49 +870,49 @@ export default function OutreachSuite({
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <button
                     type="button"
                     onClick={() => setResumeMode("current")}
-                    className={`text-left p-3 rounded-xl border transition-all ${
+                    className={`text-left p-3 rounded-lg border transition-colors ${
                       resumeMode === "current"
-                        ? "bg-amber-600/10 border-amber-500"
-                        : "bg-slate-950/60 border-slate-800/80 hover:border-slate-700"
+                        ? "bg-white/[0.08] border-white/[0.14]"
+                        : "bg-black/20 border-white/[0.06] hover:border-white/[0.1]"
                     }`}
                   >
-                    <div className="text-xs font-bold text-white">Current resume</div>
+                    <div className="text-xs font-medium text-white">Current resume</div>
                     <div className="text-[10px] text-slate-400 mt-0.5">
-                      Your uploaded resume is attached
+                      Uploaded default resume attached
                     </div>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setResumeMode("tailored")}
-                    className={`text-left p-3 rounded-xl border transition-all ${
+                    className={`text-left p-3 rounded-lg border transition-colors ${
                       resumeMode === "tailored"
-                        ? "bg-amber-600/10 border-amber-500"
-                        : "bg-slate-950/60 border-slate-800/80 hover:border-slate-700"
+                        ? "bg-white/[0.08] border-white/[0.14]"
+                        : "bg-black/20 border-white/[0.06] hover:border-white/[0.1]"
                     }`}
                   >
-                    <div className="text-xs font-bold text-white">Tailored for this job</div>
+                    <div className="text-xs font-medium text-white">Tailored for JD</div>
                     <div className="text-[10px] text-slate-400 mt-0.5">
-                      AI rewrites your resume for this JD; stored in Cloudinary
+                      AI rewrites highlights for this role
                     </div>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setResumeMode("none")}
-                    className={`text-left p-3 rounded-xl border transition-all ${
+                    className={`text-left p-3 rounded-lg border transition-colors ${
                       resumeMode === "none"
-                        ? "bg-amber-600/10 border-amber-500"
-                        : "bg-slate-950/60 border-slate-800/80 hover:border-slate-700"
+                        ? "bg-white/[0.08] border-white/[0.14]"
+                        : "bg-black/20 border-white/[0.06] hover:border-white/[0.1]"
                     }`}
                   >
-                    <div className="text-xs font-bold text-white">No attachment</div>
+                    <div className="text-xs font-medium text-white">No attachment</div>
                     <div className="text-[10px] text-slate-400 mt-0.5">
-                      Send this email without a resume file
+                      Send pitch without resume file
                     </div>
                   </button>
                 </div>
@@ -840,23 +925,21 @@ export default function OutreachSuite({
                           type="button"
                           onClick={() => handleGenerateTailoredResume(false)}
                           disabled={isGeneratingTailoredResume}
-                          className="bg-amber-500 hover:bg-amber-600 disabled:bg-slate-800 disabled:text-slate-650 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 transition-all active:scale-95 disabled:pointer-events-none"
+                          className="bg-blue-600 hover:bg-blue-500 disabled:bg-white/[0.04] disabled:text-slate-500 text-white font-medium px-3.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition-colors disabled:pointer-events-none"
                         >
                           {isGeneratingTailoredResume ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Sparkles size={12} />
-                          )}
+                          ) : null}
                           Generate tailored resume
                         </button>
                         {isGeneratingTailoredResume && (
-                          <div className="flex items-center gap-2 text-[11px] text-slate-400 bg-slate-950/50 p-2 rounded-lg border border-slate-800/40">
-                            <Loader2 className="w-3 h-3 text-amber-500 animate-spin" />
-                            <span>Generating your tailored resume (AI rewrite + PDF render + upload can take up to ~40s)...</span>
+                          <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400 bg-black/30 p-2 rounded border border-white/[0.06]">
+                            <Loader2 className="w-3 h-3 text-blue-400 animate-spin" />
+                            <span>Generating tailored resume...</span>
                           </div>
                         )}
                         {tailoredResumeError && (
-                          <div className="flex items-center gap-2 text-[11px] text-red-400 bg-red-950/20 p-2 rounded-lg border border-red-900/40">
+                          <div className="flex items-center gap-2 text-[11px] text-rose-400 bg-rose-950/20 p-2 rounded border border-rose-900/40">
                             <AlertCircle className="w-3 h-3" />
                             <span>{tailoredResumeError}</span>
                           </div>
@@ -864,7 +947,7 @@ export default function OutreachSuite({
                       </div>
                     ) : (
                       <div className="space-y-2">
-                        <div className="flex items-center gap-3 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+                        <div className="flex items-center gap-3 bg-black/30 border border-white/[0.06] rounded-lg p-2.5">
                           <a
                             href={tailoredResume.previewUrl}
                             target="_blank"
@@ -875,72 +958,54 @@ export default function OutreachSuite({
                             <img
                               src={tailoredResume.previewUrl}
                               alt="Tailored resume page 1 preview"
-                              className="w-12 h-16 object-cover rounded-lg border border-slate-800 bg-slate-900"
+                              className="w-10 h-14 object-cover rounded border border-white/[0.08] bg-black"
                             />
                           </a>
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-bold text-white truncate">{tailoredResume.filename}</div>
+                            <div className="text-xs font-medium text-white truncate">{tailoredResume.filename}</div>
                             <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                              Generated {new Date(tailoredResume.createdAt).toLocaleString()}
+                              {new Date(tailoredResume.createdAt).toLocaleString()}
                             </div>
                           </div>
                           <button
                             type="button"
                             onClick={() => handleGenerateTailoredResume(true)}
                             disabled={isGeneratingTailoredResume}
-                            className="shrink-0 bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95 disabled:opacity-50 disabled:pointer-events-none"
+                            className="shrink-0 bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
                           >
                             {isGeneratingTailoredResume ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <Loader2 className="w-3 h-3 animate-spin" />
                             ) : (
-                              <RefreshCw size={12} className="text-amber-400" />
+                              <RefreshCw size={11} className="text-slate-400" />
                             )}
                             Regenerate
                           </button>
                         </div>
 
                         {tailoredResume.reused && (
-                          <div className="bg-amber-950/20 border border-amber-900/40 rounded-xl p-3 space-y-2">
-                            <div className="text-[11px] text-amber-300 flex items-center gap-1.5">
-                              <Sparkles size={11} />
+                          <div className="bg-black/30 border border-white/[0.06] rounded-lg p-2.5 space-y-1.5 text-xs">
+                            <div className="text-slate-300 flex items-center gap-1.5 text-[11px]">
                               <span>
                                 Reused from {tailoredResume.reusedFrom?.jobTitle || "a similar role"} at {tailoredResume.reusedFrom?.company || "another company"}
                                 {typeof tailoredResume.similarity === "number"
-                                  ? ` — ${Math.round(tailoredResume.similarity * 100)}% JD match`
+                                  ? ` (${Math.round(tailoredResume.similarity * 100)}% match)`
                                   : ""}
                               </span>
                             </div>
-                            {tailoredResume.jdKeys && tailoredResume.jdKeys.length > 0 && (
-                              <div className="space-y-1">
-                                <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wide">Matched on</span>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {tailoredResume.jdKeys.slice(0, 8).map((key, i) => (
-                                    <span key={i} className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">
-                                      {key}
-                                    </span>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
                             <button
                               type="button"
                               onClick={() => handleGenerateTailoredResume(true)}
                               disabled={isGeneratingTailoredResume}
-                              className="bg-slate-900 hover:bg-slate-800 border border-slate-800 text-amber-300 px-3 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition-all active:scale-95 disabled:opacity-50 disabled:pointer-events-none"
+                              className="bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 px-2.5 py-1 rounded text-[11px] font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
                             >
-                              {isGeneratingTailoredResume ? (
-                                <Loader2 className="w-3 h-3 animate-spin" />
-                              ) : (
-                                <Sparkles size={11} />
-                              )}
-                              Generate a fresh one
+                              Generate fresh version
                             </button>
                           </div>
                         )}
                       </div>
                     )}
                     {tailoredResumeError && tailoredResume && (
-                      <div className="flex items-center gap-2 mt-2 text-[11px] text-red-400 bg-red-950/20 p-2 rounded-lg border border-red-900/40">
+                      <div className="flex items-center gap-2 mt-2 text-[11px] text-rose-400 bg-rose-950/20 p-2 rounded border border-rose-900/40">
                         <AlertCircle className="w-3 h-3" />
                         <span>{tailoredResumeError}</span>
                       </div>
@@ -949,15 +1014,17 @@ export default function OutreachSuite({
                 )}
               </div>
 
-              <div className="flex justify-end">
+              <div className="flex justify-end pt-1">
                 <button
                   type="button"
                   onClick={handleSendEmail}
                   disabled={sendingEmail}
-                  className="bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-slate-950 font-bold px-6 py-2.5 rounded-xl flex items-center gap-2 transition-all active:scale-95 disabled:opacity-50 disabled:pointer-events-none shadow-lg shadow-emerald-500/10 text-xs"
+                  className="bg-blue-600 hover:bg-blue-500 text-white font-medium px-4 py-2 rounded-lg flex items-center gap-2 transition-colors disabled:opacity-50 text-xs"
                 >
-                  {sendingEmail ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send size={14} />}
-                  {isFollowUp ? "Send Follow-up Email" : "Shoot Outreach Email"}
+                  {sendingEmail ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send size={13} />}
+                  {isFollowUp
+                    ? "Send follow-up email"
+                    : `Send outreach email${toEmails.length > 1 ? ` (${toEmails.length} recipients)` : ""}`}
                 </button>
               </div>
             </div>
@@ -966,24 +1033,24 @@ export default function OutreachSuite({
 
         {/* TAB 2: WHATSAPP DIRECT PITCH EDITOR */}
         {activeTab === "whatsapp" && (
-          <div className="space-y-4">
+          <div className="space-y-3.5">
             <div className="space-y-1">
-              <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Contact Phone / WhatsApp Number</label>
-              <div className="flex gap-3">
+              <label className="text-xs font-medium text-slate-300">Recipient phone / WhatsApp number</label>
+              <div className="flex gap-2">
                 <input
                   type="text"
                   value={phoneTo}
                   onChange={(e) => setPhoneTo(e.target.value)}
                   placeholder="+919876543210"
-                  className="flex-1 bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-emerald-500 rounded-xl px-3 py-2.5 text-xs text-emerald-400 font-mono font-bold placeholder-slate-500 outline-none transition-all"
+                  className="flex-1 bg-black/30 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 focus:ring-1 focus:ring-white/20 rounded-lg px-3 py-2 text-xs font-mono text-white placeholder:text-slate-500 outline-none transition-colors"
                 />
                 {phoneTo && (
                   <a
                     href={`tel:${phoneTo}`}
-                    className="bg-slate-950 hover:bg-slate-900 border border-slate-800 text-slate-300 px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all"
-                    title="Direct Phone Call"
+                    className="bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors"
+                    title="Direct phone call"
                   >
-                    <PhoneCall size={14} className="text-emerald-400" />
+                    <PhoneCall size={13} className="text-emerald-400" />
                     <span className="hidden sm:inline">Call</span>
                   </a>
                 )}
@@ -992,29 +1059,28 @@ export default function OutreachSuite({
 
             <div className="space-y-1">
               <div className="flex items-center justify-between">
-                <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">WhatsApp Pitch Text</label>
+                <label className="text-xs font-medium text-slate-300">WhatsApp message body</label>
                 <button
                   type="button"
                   onClick={() => handleNewVariant("whatsapp")}
                   disabled={writingMessage}
-                  className="text-[11px] font-bold text-emerald-400 hover:text-emerald-300 disabled:opacity-50 flex items-center gap-1 transition-all cursor-pointer"
+                  className="text-xs font-medium text-slate-400 hover:text-white disabled:opacity-50 flex items-center gap-1 transition-colors cursor-pointer"
                 >
-                  {writingMessage && writingKind === "whatsapp" ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles size={11} />}
-                  Write with AI / New variant
+                  {writingMessage && writingKind === "whatsapp" ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw size={11} />}
+                  New variant
                 </button>
                 {isWhatsappEnriching && (
-                  <span className="text-[10px] font-mono text-emerald-400 flex items-center gap-1 animate-pulse">
-                    <Sparkles size={11} className="animate-spin" /> Drafting WhatsApp message...
+                  <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
+                    Drafting WhatsApp message...
                   </span>
                 )}
               </div>
 
               {isWhatsappEnriching ? (
-                <div className="w-full bg-slate-950/80 border border-slate-800/80 rounded-xl p-5 space-y-2.5 animate-pulse">
-                  <div className="h-3.5 bg-slate-800/70 rounded-md w-1/3"></div>
-                  <div className="h-3 bg-slate-800/50 rounded-md w-full"></div>
-                  <div className="h-3 bg-slate-800/50 rounded-md w-10/12"></div>
-                  <div className="h-3 bg-slate-800/50 rounded-md w-2/3"></div>
+                <div className="w-full bg-black/20 border border-white/[0.06] rounded-lg p-4 space-y-2">
+                  <div className="h-3 bg-white/[0.08] rounded w-1/3"></div>
+                  <div className="h-2.5 bg-white/[0.04] rounded w-full"></div>
+                  <div className="h-2.5 bg-white/[0.04] rounded w-10/12"></div>
                 </div>
               ) : (
                 <textarea
@@ -1022,12 +1088,12 @@ export default function OutreachSuite({
                   value={whatsappBody}
                   onChange={(e) => setWhatsappBody(e.target.value)}
                   placeholder="Type or customize your WhatsApp pitch..."
-                  className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-emerald-500 rounded-xl p-3.5 text-xs text-white placeholder-slate-500 outline-none transition-all resize-y font-sans leading-relaxed"
+                  className="w-full bg-black/30 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 focus:ring-1 focus:ring-white/20 rounded-lg p-3 text-xs text-white placeholder-slate-500 outline-none transition-colors resize-y font-sans leading-relaxed"
                 />
               )}
             </div>
 
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => {
@@ -1035,19 +1101,19 @@ export default function OutreachSuite({
                   navigator.clipboard.writeText(whatsappBody);
                   toast.success("WhatsApp pitch copied to clipboard!");
                 }}
-                className="w-full sm:w-auto bg-slate-950 hover:bg-slate-900 border border-slate-800 text-slate-300 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all active:scale-95"
+                className="w-full sm:w-auto bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 px-3.5 py-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
               >
-                <Copy size={14} className="text-amber-400" />
-                Copy Pitch Text
+                <Copy size={13} className="text-slate-400" />
+                Copy pitch text
               </button>
 
               <button
                 type="button"
                 onClick={handleLaunchWhatsApp}
                 disabled={launchingWhatsApp || !phoneTo.trim()}
-                className="w-full sm:w-auto bg-gradient-to-r from-emerald-500 via-emerald-600 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-slate-950 font-bold px-6 py-2.5 rounded-xl flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-50 disabled:pointer-events-none shadow-lg shadow-emerald-500/20 text-xs"
+                className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-500 text-white font-medium px-4 py-2 rounded-lg flex items-center justify-center gap-2 transition-colors disabled:opacity-50 text-xs"
               >
-                {launchingWhatsApp ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageSquare size={14} />}
+                {launchingWhatsApp ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageSquare size={13} />}
                 Open in WhatsApp (wa.me)
               </button>
             </div>

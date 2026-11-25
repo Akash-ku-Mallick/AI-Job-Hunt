@@ -55,6 +55,7 @@ function ResultPanel({ r, jobRef, job }: { r: FinderResult; jobRef: string; job:
   }
 
   const c = r.contact;
+  const delivery = c.delivery || r.delivery;
   // a deliverability check of this address replaces the finder's label and reason
   const check = checked && checked.email === c.email?.toLowerCase() ? checked : null;
   const shownLabel = check ? check.label : r.emailLabel;
@@ -97,6 +98,21 @@ function ResultPanel({ r, jobRef, job }: { r: FinderResult; jobRef: string; job:
               {label.text}
             </span>
           )}
+          {delivery?.category === "undeliverable" && (
+            <span title={delivery.diagnostic || "Mailbox does not exist (5.1.1)"} className="px-1.5 py-0.5 rounded-md border text-[10px] font-semibold bg-rose-500/10 text-rose-300 border-rose-500/30">
+              Mailbox Not Found (5.1.1)
+            </span>
+          )}
+          {delivery?.category === "policy_blocked" && (
+            <span title={delivery.diagnostic || "Tenant blocks external email (5.7.1)"} className="px-1.5 py-0.5 rounded-md border text-[10px] font-semibold bg-amber-500/10 text-amber-300 border-amber-500/30">
+              Tenant Policy Block (5.7.1)
+            </span>
+          )}
+          {delivery?.category === "sender_blocked" && (
+            <span title={delivery.diagnostic || "Sender reputation block (5.7.x)"} className="px-1.5 py-0.5 rounded-md border text-[10px] font-semibold bg-orange-500/10 text-orange-300 border-orange-500/30">
+              Sender Block (5.7.x)
+            </span>
+          )}
           <button type="button" onClick={copy} title="Copy email" aria-label="Copy email" className="p-2 sm:p-1 rounded-md bg-slate-900 border border-slate-800 text-slate-400 hover:text-slate-200 cursor-pointer">
             {copied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
           </button>
@@ -134,7 +150,29 @@ function ResultPanel({ r, jobRef, job }: { r: FinderResult; jobRef: string; job:
           Add VERIFALIA_USERNAME and VERIFALIA_PASSWORD to .env to check the mailbox from Verifalia&apos;s servers.
         </p>
       )}
-      {c.email && shownLabel !== "invalid" && (
+      {delivery?.category === "policy_blocked" && (
+        <div className="p-2 rounded-md bg-amber-950/40 border border-amber-800/40 text-[11px] text-amber-200">
+          <p className="font-semibold">Recipient tenant blocks external cold email (5.7.1)</p>
+          <p className="mt-0.5 text-[10px] text-amber-300/80">
+            The recruiter address is genuine, but their organization refuses direct external emails.
+            {c.linkedinUrl ? (
+              <a href={c.linkedinUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-bold underline ml-1 text-sky-300 hover:text-sky-200">
+                Reach out on LinkedIn instead &rarr;
+              </a>
+            ) : (
+              " Consider reaching out via LinkedIn DM."
+            )}
+          </p>
+        </div>
+      )}
+      {r.warnings && r.warnings.length > 0 && (
+        <div className="space-y-0.5">
+          {r.warnings.map((w, i) => (
+            <p key={i} className="text-[10px] text-amber-400/90 font-medium">⚠️ {w}</p>
+          ))}
+        </div>
+      )}
+      {c.email && shownLabel !== "invalid" && delivery?.category !== "undeliverable" && (
         <div className="flex flex-wrap items-center gap-2 pt-0.5">
           <button type="button" onClick={() => setComposing(true)}
             className="inline-flex items-center justify-center gap-1.5 w-full px-2.5 py-2.5 sm:py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold cursor-pointer"

@@ -76,41 +76,41 @@ export default function JdAnalyzeForm({ onAnalyze, loading }: JdAnalyzeFormProps
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Input Card Container */}
-      <div className="bg-slate-900/40 backdrop-blur-md border border-slate-800/80 rounded-2xl shadow-xl p-6">
-        <div className="flex gap-4 border-b border-slate-800/60 pb-4 mb-6">
+      <div className="bg-[var(--surface)] border border-[var(--border-hairline)] rounded-xl p-5 shadow-sm">
+        <div className="flex gap-2 border-b border-white/[0.06] pb-3 mb-4">
           <button
             type="button"
             onClick={() => setInputType("url")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
               inputType === "url"
-                ? "bg-amber-600/20 text-amber-400 border border-amber-500/30"
-                : "text-slate-400 hover:text-slate-200"
+                ? "bg-white/[0.08] text-white border border-white/[0.1]"
+                : "text-slate-400 hover:text-slate-200 border border-transparent"
             }`}
           >
-            <Link2 size={16} />
-            JD Web URL
+            <Link2 size={14} />
+            JD web URL
           </button>
           <button
             type="button"
             onClick={() => setInputType("text")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
               inputType === "text"
-                ? "bg-amber-600/20 text-amber-400 border border-amber-500/30"
-                : "text-slate-400 hover:text-slate-200"
+                ? "bg-white/[0.08] text-white border border-white/[0.1]"
+                : "text-slate-400 hover:text-slate-200 border border-transparent"
             }`}
           >
-            <FileText size={16} />
-            Raw JD Text
+            <FileText size={14} />
+            Raw JD text
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form onSubmit={handleSubmit} className="space-y-4">
           {inputType === "url" ? (
             <div className="space-y-2">
-              <label className="text-sm font-semibold text-slate-300">Job Description URL</label>
-              <div className="flex gap-3">
+              <label className="text-xs font-medium text-slate-300">Job description URL</label>
+              <div className="flex gap-2.5">
                 <div className="relative flex-1">
                   <input
                     type="url"
@@ -118,41 +118,41 @@ export default function JdAnalyzeForm({ onAnalyze, loading }: JdAnalyzeFormProps
                     value={urlInput}
                     onChange={(e) => setUrlInput(e.target.value)}
                     disabled={loading}
-                    className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 focus:ring-1 focus:ring-amber-500/30 rounded-xl px-4 py-3.5 text-sm text-white placeholder-slate-500 transition-all outline-none"
+                    className="w-full bg-black/30 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 focus:ring-1 focus:ring-white/20 rounded-lg px-3.5 py-2.5 text-xs sm:text-sm font-mono text-slate-100 placeholder:text-slate-500 transition-colors outline-none"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={loading}
-                  className="bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-bold px-6 rounded-xl flex items-center gap-2 transition-all active:scale-95 disabled:opacity-50 disabled:pointer-events-none shadow-lg shadow-amber-500/10"
+                  className="bg-blue-600 hover:bg-blue-500 text-white font-medium px-4 rounded-lg flex items-center gap-2 text-xs sm:text-sm transition-colors disabled:opacity-50 disabled:pointer-events-none"
                 >
-                  {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Analyze URL"}
-                  <ArrowRight size={16} />
+                  {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Analyze URL"}
+                  <ArrowRight size={14} />
                 </button>
               </div>
-              <p className="text-[11px] text-slate-500 flex items-center gap-1">
-                <Info size={12} /> Scrapes render-blocked content dynamically via browser-act chrome headless profiles.
+              <p className="text-[11px] font-mono text-slate-500 flex items-center gap-1">
+                <Info size={12} /> Scrapes render-blocked content dynamically via browser-act headless profiles.
               </p>
             </div>
           ) : (
             <div className="space-y-2">
-              <label className="text-sm font-semibold text-slate-300">Pasted JD Document Text</label>
+              <label className="text-xs font-medium text-slate-300">Pasted JD text</label>
               <textarea
                 rows={8}
                 placeholder="Paste the job description, role overview, technical requirements, and email outreach addresses here..."
                 value={textInput}
                 onChange={(e) => setTextInput(e.target.value)}
                 disabled={loading}
-                className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 focus:ring-1 focus:ring-amber-500/30 rounded-xl p-4 text-sm text-white placeholder-slate-500 transition-all outline-none resize-y"
+                className="w-full bg-black/30 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 focus:ring-1 focus:ring-white/20 rounded-lg p-3.5 text-xs sm:text-sm font-mono text-slate-100 placeholder:text-slate-500 transition-colors outline-none resize-y"
               />
               <div className="flex justify-end">
                 <button
                   type="submit"
                   disabled={loading}
-                  className="bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-bold px-6 py-3 rounded-xl flex items-center gap-2 transition-all active:scale-95 disabled:opacity-50 disabled:pointer-events-none shadow-lg shadow-amber-500/10"
+                  className="bg-blue-600 hover:bg-blue-500 text-white font-medium px-4 py-2.5 rounded-lg flex items-center gap-2 text-xs sm:text-sm transition-colors disabled:opacity-50 disabled:pointer-events-none"
                 >
-                  {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Analyze JD Text"}
-                  <ArrowRight size={16} />
+                  {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Analyze JD text"}
+                  <ArrowRight size={14} />
                 </button>
               </div>
             </div>
@@ -162,31 +162,31 @@ export default function JdAnalyzeForm({ onAnalyze, loading }: JdAnalyzeFormProps
 
       {/* Loading Progress State */}
       {loading && (
-        <div className="bg-slate-900/30 border border-slate-800 rounded-2xl p-8 flex flex-col items-center justify-center space-y-6 animate-pulse">
-          <div className="relative w-16 h-16">
-            <div className="absolute inset-0 rounded-full border-4 border-amber-500/20 border-t-amber-400 animate-spin"></div>
+        <div className="bg-[var(--surface)] border border-[var(--border-hairline)] rounded-xl p-6 flex flex-col items-center justify-center space-y-4">
+          <div className="relative w-8 h-8">
+            <div className="absolute inset-0 rounded-full border-2 border-white/10 border-t-blue-500 animate-spin"></div>
           </div>
-          <div className="text-center space-y-2">
-            <h3 className="text-lg font-bold text-white">Analyzing Job Description</h3>
-            <p className="text-sm text-slate-400 font-mono bg-slate-950/60 px-4 py-1.5 rounded-full border border-slate-800/80">
+          <div className="text-center space-y-1.5">
+            <h3 className="text-sm font-semibold text-white">Analyzing job description</h3>
+            <p className="text-xs text-slate-400 font-mono bg-black/30 px-3 py-1 rounded-md border border-white/[0.08]">
               {progressMsg}
             </p>
           </div>
 
-          <div className="flex items-center gap-2 max-w-lg w-full text-xs">
+          <div className="flex items-center gap-2 max-w-md w-full text-xs">
             {steps.map((_, i) => (
               <React.Fragment key={i}>
-                <div className={`w-6 h-6 rounded-full flex items-center justify-center border font-semibold ${
+                <div className={`w-5 h-5 rounded-md flex items-center justify-center border text-[10px] font-mono ${
                   progressStep > i 
-                    ? "bg-amber-500/20 text-amber-400 border-amber-500/40" 
+                    ? "bg-white/[0.08] text-slate-300 border-white/[0.12]" 
                     : progressStep === i
-                    ? "bg-slate-800 text-white border-amber-500 animate-bounce"
-                    : "bg-slate-950 text-slate-600 border-slate-900"
+                    ? "bg-blue-600 text-white border-blue-500"
+                    : "bg-black/20 text-slate-600 border-white/[0.04]"
                 }`}>
-                  {progressStep > i ? <Check size={12} /> : i + 1}
+                  {progressStep > i ? <Check size={11} /> : i + 1}
                 </div>
                 {i < steps.length - 1 && (
-                  <div className={`flex-1 h-0.5 ${progressStep > i ? "bg-amber-500/30" : "bg-slate-900"}`}></div>
+                  <div className={`flex-1 h-px ${progressStep > i ? "bg-white/[0.15]" : "bg-white/[0.05]"}`}></div>
                 )}
               </React.Fragment>
             ))}

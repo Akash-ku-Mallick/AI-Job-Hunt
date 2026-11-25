@@ -269,14 +269,29 @@ def split_locations(value):
             out.append(part)
     return out
 
+DEFAULT_INDEED_COUNTRIES = [
+    {"code": "in", "name": "India", "domain": "in.indeed.com", "enabled": True},
+    {"code": "ae", "name": "United Arab Emirates", "domain": "ae.indeed.com", "enabled": True},
+    {"code": "uk", "name": "United Kingdom", "domain": "uk.indeed.com", "enabled": True},
+    {"code": "us", "name": "United States", "domain": "www.indeed.com", "enabled": True},
+    {"code": "ca", "name": "Canada", "domain": "ca.indeed.com", "enabled": True},
+    {"code": "de", "name": "Germany", "domain": "de.indeed.com", "enabled": False},
+    {"code": "sg", "name": "Singapore", "domain": "sg.indeed.com", "enabled": False},
+    {"code": "au", "name": "Australia", "domain": "au.indeed.com", "enabled": False},
+]
+
 def indeed_targets(config):
     """
     Search targets for an Indeed run: config["searches"] when present, else one target per location in the
     top-level role/location (Indeed takes a single location per search). Blank fields inherit the top-level
-    values. Duplicate (role, location) pairs are dropped.
+    values. Duplicate (role, location, domain) tuples are dropped.
+
+    If config["multiCountry"]["enabled"] is True, searches expand across enabled countries (unless
+    a target explicitly specifies its own domain).
     """
     base = {k: config.get(k) for k in ("role", "location", "workMode", "salaryMin", "salaryCurrency",
-                                       "salaryPeriod", "customInstructions", "llmModel", "minScore")}
+                                       "salaryPeriod", "customInstructions", "llmModel", "minScore",
+                                       "domain", "country", "countryName", "autoRemoteLocation")}
     searches = [s for s in (config.get("searches") or []) if isinstance(s, dict)]
     raw = []
     if searches:
@@ -286,17 +301,69 @@ def indeed_targets(config):
             raw.append(t)
     else:
         raw.append(dict(base))
+
+    mc_cfg = config.get("multiCountry") or {}
+    mc_enabled = bool(mc_cfg.get("enabled"))
+    active_countries = []
+    if mc_enabled:
+        countries = mc_cfg.get("countries") or DEFAULT_INDEED_COUNTRIES
+        active_countries = [c for c in countries if isinstance(c, dict) and c.get("enabled")]
+        if not active_countries:
+            active_countries = [DEFAULT_INDEED_COUNTRIES[0]]
+
     targets, seen = [], set()
     for t in raw:
         role = (t.get("role") or "").strip() or "Frontend Engineer"
-        locs = split_locations(t.get("location") or "") or ["Remote"]
-        # a stored target may itself hold "A, B" (hand-edited / legacy); split it the same way
+        loc_val = t.get("location")
+        work_mode = (t.get("workMode") or config.get("workMode") or "").strip().lower()
+        auto_remote = t.get("autoRemoteLocation")
+        if auto_remote is None:
+            auto_remote = config.get("autoRemoteLocation", True)
+
+        if loc_val is not None and loc_val.strip() == "":
+            if auto_remote and work_mode == "remote":
+                locs = ["Remote"]
+            else:
+                locs = [""]
+        else:
+            locs = split_locations(loc_val or "")
+            if not locs:
+                locs = ["Remote"] if (auto_remote and work_mode == "remote") else ["Remote"]
+
         for loc in locs:
-            key = (role.lower(), loc.lower())
-            if key in seen:
-                continue
-            seen.add(key)
-            targets.append({**t, "role": role, "location": loc})
+            if mc_enabled and not t.get("domain"):
+                for country in active_countries:
+                    domain = country.get("domain", "in.indeed.com")
+                    country_code = country.get("code", "in")
+                    country_name = country.get("name", "")
+                    key = (role.lower(), loc.lower(), domain.lower())
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    targets.append({
+                        **t,
+                        "role": role,
+                        "location": loc,
+                        "domain": domain,
+                        "country": country_code,
+                        "countryName": country_name,
+                    })
+            else:
+                domain = t.get("domain") or "in.indeed.com"
+                country_code = t.get("country") or "in"
+                country_name = t.get("countryName") or ""
+                key = (role.lower(), loc.lower(), domain.lower())
+                if key in seen:
+                    continue
+                seen.add(key)
+                targets.append({
+                    **t,
+                    "role": role,
+                    "location": loc,
+                    "domain": domain,
+                    "country": country_code,
+                    "countryName": country_name,
+                })
     return targets
 
 class IndeedProvider(BaseScraperProvider):
@@ -411,7 +478,7 @@ class IndeedProvider(BaseScraperProvider):
             return None
         return html_content
 
-    def _parse_mosaic(self, html_content, location, seen_keys, is_blacklisted, limit):
+    def _parse_mosaic(self, html_content, location, seen_keys, is_blacklisted, limit, domain="in.indeed.com"):
         """Returns (jobs, api_key, graphql_url) from the page's mosaic JSON, or None when absent."""
         m = re.search(r'window\.mosaic\.providerData\["mosaic-provider-jobcards"\]\s*=\s*({.*?});', html_content, re.DOTALL)
         if not m:
@@ -467,7 +534,7 @@ class IndeedProvider(BaseScraperProvider):
                     "Company": company,
                     "Location": item.get("formattedLocation") or location,
                     "ContactEmail": "",
-                    "ReferenceURL": f"https://in.indeed.com/viewjob?jk={jk}",
+                    "ReferenceURL": f"https://{domain}/viewjob?jk={jk}",
                     "Salary": salary_text,
                     "DatePosted": to_iso_date(item.get("pubDate") or date_raw),
                     "DatePostedRaw": date_raw,
@@ -480,7 +547,7 @@ class IndeedProvider(BaseScraperProvider):
                 print(f"[Indeed Provider] Skipping malformed mosaic card: {e}")
         return jobs, api_key, graphql_url
 
-    def _parse_dom(self, html_content, location, seen_keys, is_blacklisted, limit, id_offset):
+    def _parse_dom(self, html_content, location, seen_keys, is_blacklisted, limit, id_offset, domain="in.indeed.com"):
         soup = BeautifulSoup(html_content, 'html.parser')
         job_cards = soup.find_all('div', class_=re.compile(r'job_seen_beacon|tapItem'))
         if not job_cards:
@@ -517,15 +584,15 @@ class IndeedProvider(BaseScraperProvider):
                     job_id = card.get('data-jk')
 
                 if job_id:
-                    ref_url = f"https://in.indeed.com/viewjob?jk={job_id}"
+                    ref_url = f"https://{domain}/viewjob?jk={job_id}"
                 else:
                     job_id = f"indeed_{id_offset + len(jobs) + 1}"
                     title_link = card.find('a', class_=re.compile(r'jcs-JobTitle')) or card.find('a', href=re.compile(r'/rc/clk|/viewjob'))
                     if title_link and title_link.get('href'):
                         h = title_link['href']
-                        ref_url = ("https://in.indeed.com" + h) if h.startswith('/') else h
+                        ref_url = (f"https://{domain}" + h) if h.startswith('/') else h
                     else:
-                        ref_url = "https://in.indeed.com"
+                        ref_url = f"https://{domain}"
 
                 if job_id in seen_keys:
                     continue
@@ -561,13 +628,29 @@ class IndeedProvider(BaseScraperProvider):
         return jobs
 
     def _search_url(self, config, target):
+        domain = target.get("domain") or "in.indeed.com"
         fromage = config.get("fromage", "1")
         radius = config.get("radius", "50")
-        url = (f"https://in.indeed.com/jobs?q={urllib.parse.quote(target['role'])}&l={urllib.parse.quote(target['location'])}"
-               f"&fromage={fromage}&radius={radius}&from=searchOnDesktopSerp")
+        loc_str = (target.get("location") or "").strip()
+        auto_remote = target.get("autoRemoteLocation")
+        if auto_remote is None:
+            auto_remote = config.get("autoRemoteLocation", True)
+        work_mode = (target.get("workMode") or config.get("workMode") or "").strip().lower()
+        if not loc_str and auto_remote and work_mode == "remote":
+            loc_str = "Remote"
+        q = urllib.parse.quote(target.get("role") or "")
+        url = f"https://{domain}/jobs?q={q}"
+        if loc_str:
+            url += f"&l={urllib.parse.quote(loc_str)}"
+        url += f"&fromage={fromage}&radius={radius}&from=searchOnDesktopSerp"
         return with_english_locale(url)
 
     def scrape(self, config: dict, max_jobs: int = 25) -> list:
+        if config.get("maxJobs"):
+            try:
+                max_jobs = int(config["maxJobs"])
+            except (ValueError, TypeError):
+                pass
         targets = indeed_targets(config)
         if config.get("customUrl"):
             # a custom URL replaces the first search; other targets still run from their role/location
@@ -619,12 +702,18 @@ class IndeedProvider(BaseScraperProvider):
             # split what is left evenly over the targets still to run, so the first one cannot use it all
             budget = max(1, -(-remaining // (len(targets) - idx)))
             url = target.get("_custom_url") or self._search_url(config, target)
-            print(f"\n[Indeed Provider] >>> [Target {idx + 1}/{len(targets)}] Role: '{target['role']}' | Location: '{target['location']}' (up to {budget} jobs)")
+            target_domain = target.get("domain") or "in.indeed.com"
+            country_label = f" [{target.get('countryName') or target_domain}]" if (target.get("countryName") or target.get("domain")) else ""
+            print(f"\n[Indeed Provider] >>> [Target {idx + 1}/{len(targets)}] Role: '{target['role']}' | Location: '{target['location']}'{country_label} (up to {budget} jobs)")
             print(f"[Indeed Provider] Search URL: {url}")
             settings = target_settings(target)
             try:
-                jobs, k, g, pages = self._collect_pages(url, target["location"], budget, is_blacklisted,
-                                                        browser_act_path, seen_keys)
+                try:
+                    jobs, k, g, pages = self._collect_pages(url, target["location"], budget, is_blacklisted,
+                                                            browser_act_path, seen_keys, domain=target_domain)
+                except TypeError:
+                    jobs, k, g, pages = self._collect_pages(url, target["location"], budget, is_blacklisted,
+                                                            browser_act_path, seen_keys)
             except ScraperError as err:
                 print(f"[Indeed Provider] ERROR for '{target['location']}': {err.message}", flush=True)
                 errors.append((target["location"], err.message))
@@ -639,7 +728,7 @@ class IndeedProvider(BaseScraperProvider):
             raise ScraperError("indeed", "; ".join(f"'{loc}': {msg}" for loc, msg in errors))
         return self._finalize_jobs(raw_jobs, api_key, graphql_url, pages_total)
 
-    def _collect_pages(self, url, location, max_jobs, is_blacklisted, browser_act_path, seen_keys):
+    def _collect_pages(self, url, location, max_jobs, is_blacklisted, browser_act_path, seen_keys, domain="in.indeed.com"):
         """Pages of one search -> (raw_jobs, api_key, graphql_url, pages_fetched); job keys are deduped via seen_keys."""
         raw_jobs = []
         api_key = None
@@ -672,14 +761,14 @@ class IndeedProvider(BaseScraperProvider):
             pages_fetched += 1
 
             remaining = max_jobs - len(raw_jobs)
-            parsed = self._parse_mosaic(html_content, location, seen_keys, is_blacklisted, remaining)
+            parsed = self._parse_mosaic(html_content, location, seen_keys, is_blacklisted, remaining, domain=domain)
             if parsed is not None and parsed[0]:
                 page_jobs, page_key, page_graphql = parsed
                 api_key = api_key or page_key
                 graphql_url = graphql_url or page_graphql
                 print(f"[Indeed Provider] Page {attempts}: extracted {len(page_jobs)} new structured jobs from mosaic.")
             else:
-                page_jobs = self._parse_dom(html_content, location, seen_keys, is_blacklisted, remaining, len(seen_keys))
+                page_jobs = self._parse_dom(html_content, location, seen_keys, is_blacklisted, remaining, len(seen_keys), domain=domain)
                 print(f"[Indeed Provider] Page {attempts}: extracted {len(page_jobs)} new jobs from DOM.")
 
             if not page_jobs:

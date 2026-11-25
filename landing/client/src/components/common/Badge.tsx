@@ -2,20 +2,20 @@ import React from 'react';
 
 interface BadgeProps {
   children: React.ReactNode;
-  variant?: 'sage' | 'canopy' | 'flora' | 'forest';
+  variant?: 'default' | 'accent' | 'cyan' | 'dark';
   className?: string;
 }
 
 export const Badge: React.FC<BadgeProps> = ({
   children,
-  variant = 'sage',
+  variant = 'default',
   className = '',
 }) => {
   const variantStyles = {
-    sage: 'bg-[#f4e2d7] text-[#794220] border-[#eac5ae]',
-    canopy: 'bg-[#dfa886]/30 text-[#512c15] border-[#dfa886]',
-    flora: 'bg-[#c96e36] text-[#faf1eb] border-[#c96e36] font-semibold',
-    forest: 'bg-[#28160b] text-[#faf1eb] border-[#512c15]',
+    default: 'bg-dark-700 text-dark-200 border-white/[0.06]',
+    accent: 'bg-accent/10 text-accent border-accent/20',
+    cyan: 'bg-cyan/10 text-cyan border-cyan/20',
+    dark: 'bg-dark-900 text-dark-100 border-white/[0.04]',
   };
 
   return (

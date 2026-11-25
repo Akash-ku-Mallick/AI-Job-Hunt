@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Sparkles, Mail, Lock, User, Phone, MapPin, ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import { Layers, Mail, Lock, User, Phone, MapPin, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { useRegisterMutation } from '@/lib/store/api/authApi';
 import toast from 'react-hot-toast';
 
@@ -51,7 +51,7 @@ export default function RegisterPage() {
         location: formData.location
       }).unwrap();
 
-      toast.success(res.message || 'Account registered successfully!');
+      toast.success(res.message || 'Account registered successfully.');
       router.push('/');
     } catch (err: any) {
       const msg = err?.data?.error || err?.error || 'Registration failed. Please try again.';
@@ -60,47 +60,41 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="min-h-screen w-full bg-slate-950 flex flex-col justify-center items-center p-4 sm:p-6 lg:p-8 font-sans antialiased relative overflow-hidden">
-      {/* Dynamic ambient backdrop lighting */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[550px] bg-gradient-to-tr from-cyan-600/15 via-indigo-500/10 to-emerald-500/10 blur-[130px] pointer-events-none rounded-full" />
-
-      <div className="w-full max-w-lg z-10 space-y-6">
+    <div className="min-h-screen w-full bg-[var(--background)] flex flex-col justify-center items-center p-4 sm:p-6 lg:p-8 font-sans antialiased relative">
+      <div className="w-full max-w-md z-10 space-y-6">
         {/* App Logo & Header */}
-        <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-tr from-cyan-600 via-indigo-600 to-emerald-500 p-0.5 shadow-xl shadow-cyan-600/30">
-            <div className="w-full h-full bg-slate-900 rounded-[14px] flex items-center justify-center">
-              <Sparkles className="w-7 h-7 text-cyan-400" />
-            </div>
+        <div className="text-center space-y-1.5">
+          <div className="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-white/[0.04] border border-white/[0.08] text-slate-200 mb-1">
+            <Layers className="w-5 h-5 text-slate-200" />
           </div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-white">
-            Create an Account
+          <h1 className="text-xl font-semibold tracking-tight text-white">
+            Create an account
           </h1>
-          <p className="text-xs sm:text-sm text-slate-400">
-            Join the autonomous AI job application & outreach network
+          <p className="text-xs text-slate-500">
+            Autonomous career intelligence & outreach dispatch
           </p>
         </div>
 
         {/* Register Card */}
-        <div className="bg-slate-900/80 border border-slate-800/90 rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur-xl space-y-6">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-            <h2 className="text-lg font-bold text-slate-100">
-              User Registration
+        <div className="bg-[var(--surface)] border border-[var(--border-hairline)] rounded-xl p-5 sm:p-6 shadow-sm space-y-5">
+          <div className="flex items-center justify-between pb-3 border-b border-white/[0.06]">
+            <h2 className="text-sm font-semibold text-slate-100">
+              Registration
             </h2>
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 text-xs font-semibold">
-              <ShieldCheck size={14} />
-              <span>userType: user</span>
-            </div>
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white/[0.04] text-slate-400 border border-white/[0.08]">
+              Role: user
+            </span>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Full Name *
+          <form onSubmit={handleSubmit} className="space-y-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-slate-300">
+                  Full name *
                 </label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
-                    <User size={16} />
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
+                    <User size={15} />
                   </div>
                   <input
                     type="text"
@@ -109,18 +103,18 @@ export default function RegisterPage() {
                     onChange={handleChange}
                     placeholder="Jane Doe"
                     required
-                    className="block w-full pl-10 pr-4 py-2 bg-slate-950/80 border border-slate-800 rounded-2xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-sm shadow-inner"
+                    className="block w-full pl-9 pr-3 py-2 bg-black/30 border border-white/[0.08] rounded-lg text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-white/20 focus:ring-1 focus:ring-white/20 text-xs sm:text-sm font-mono transition-colors"
                   />
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Email Address *
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-slate-300">
+                  Email address *
                 </label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
-                    <Mail size={16} />
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
+                    <Mail size={15} />
                   </div>
                   <input
                     type="email"
@@ -129,20 +123,20 @@ export default function RegisterPage() {
                     onChange={handleChange}
                     placeholder="jane@example.com"
                     required
-                    className="block w-full pl-10 pr-4 py-2 bg-slate-950/80 border border-slate-800 rounded-2xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-sm shadow-inner"
+                    className="block w-full pl-9 pr-3 py-2 bg-black/30 border border-white/[0.08] rounded-lg text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-white/20 focus:ring-1 focus:ring-white/20 text-xs sm:text-sm font-mono transition-colors"
                   />
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Phone (Optional)
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-slate-300">
+                  Phone (optional)
                 </label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
-                    <Phone size={16} />
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
+                    <Phone size={15} />
                   </div>
                   <input
                     type="text"
@@ -150,18 +144,18 @@ export default function RegisterPage() {
                     value={formData.phone}
                     onChange={handleChange}
                     placeholder="+1 234 567 8900"
-                    className="block w-full pl-10 pr-4 py-2 bg-slate-950/80 border border-slate-800 rounded-2xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-sm shadow-inner"
+                    className="block w-full pl-9 pr-3 py-2 bg-black/30 border border-white/[0.08] rounded-lg text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-white/20 focus:ring-1 focus:ring-white/20 text-xs sm:text-sm font-mono transition-colors"
                   />
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Location (Optional)
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-slate-300">
+                  Location (optional)
                 </label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
-                    <MapPin size={16} />
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
+                    <MapPin size={15} />
                   </div>
                   <input
                     type="text"
@@ -169,20 +163,20 @@ export default function RegisterPage() {
                     value={formData.location}
                     onChange={handleChange}
                     placeholder="New York, NY"
-                    className="block w-full pl-10 pr-4 py-2 bg-slate-950/80 border border-slate-800 rounded-2xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-sm shadow-inner"
+                    className="block w-full pl-9 pr-3 py-2 bg-black/30 border border-white/[0.08] rounded-lg text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-white/20 focus:ring-1 focus:ring-white/20 text-xs sm:text-sm font-mono transition-colors"
                   />
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-slate-300">
                   Password *
                 </label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
-                    <Lock size={16} />
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
+                    <Lock size={15} />
                   </div>
                   <input
                     type={showPassword ? 'text' : 'password'}
@@ -191,25 +185,25 @@ export default function RegisterPage() {
                     onChange={handleChange}
                     placeholder="Min. 6 chars"
                     required
-                    className="block w-full pl-10 pr-10 py-2 bg-slate-950/80 border border-slate-800 rounded-2xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-sm shadow-inner"
+                    className="block w-full pl-9 pr-9 py-2 bg-black/30 border border-white/[0.08] rounded-lg text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-white/20 focus:ring-1 focus:ring-white/20 text-xs sm:text-sm font-mono transition-colors"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-500 hover:text-slate-300"
+                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-500 hover:text-slate-300 transition-colors"
                   >
                     {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
                   </button>
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">
-                  Confirm Password *
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-slate-300">
+                  Confirm password *
                 </label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
-                    <Lock size={16} />
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
+                    <Lock size={15} />
                   </div>
                   <input
                     type={showPassword ? 'text' : 'password'}
@@ -218,7 +212,7 @@ export default function RegisterPage() {
                     onChange={handleChange}
                     placeholder="Repeat password"
                     required
-                    className="block w-full pl-10 pr-4 py-2 bg-slate-950/80 border border-slate-800 rounded-2xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-sm shadow-inner"
+                    className="block w-full pl-9 pr-3 py-2 bg-black/30 border border-white/[0.08] rounded-lg text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-white/20 focus:ring-1 focus:ring-white/20 text-xs sm:text-sm font-mono transition-colors"
                   />
                 </div>
               </div>
@@ -227,14 +221,14 @@ export default function RegisterPage() {
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full py-3 rounded-2xl bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white font-semibold text-sm shadow-lg shadow-cyan-600/30 flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-50 mt-4 cursor-pointer"
+              className="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50 mt-2"
             >
               {isLoading ? (
-                <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
               ) : (
                 <>
-                  <span>Create Account</span>
-                  <ArrowRight size={16} />
+                  <span>Create account</span>
+                  <ArrowRight size={14} />
                 </>
               )}
             </button>
@@ -242,13 +236,13 @@ export default function RegisterPage() {
         </div>
 
         {/* Login link */}
-        <p className="text-center text-xs text-slate-400">
+        <p className="text-center text-xs text-slate-500">
           Already have an account?{' '}
           <Link
             href="/login"
-            className="text-indigo-400 font-bold hover:underline transition-all"
+            className="text-slate-300 hover:text-white font-medium underline underline-offset-4 transition-colors"
           >
-            Sign In Instead
+            Sign in instead
           </Link>
         </p>
       </div>

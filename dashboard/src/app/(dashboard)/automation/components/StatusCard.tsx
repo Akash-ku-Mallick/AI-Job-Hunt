@@ -11,6 +11,7 @@ import {
   useStopAutomationWorkerMutation,
 } from "@/lib/store/api/automationApi";
 import { formatDateTime, formatRelative, getErrorMessage } from "./format";
+import { useConfirm } from "@/components/ui/ConfirmModalProvider";
 
 const RUN_STATUS_STYLES: Record<string, string> = {
   ok: "bg-emerald-500/10 text-emerald-300 border-emerald-500/30",
@@ -40,8 +41,8 @@ export default function StatusCard({
 }) {
   const [sendCommand, { isLoading: isSending }] = useSendAutomationCommandMutation();
   const [startWorker, { isLoading: isStartingWorker }] = useStartAutomationWorkerMutation();
-
   const [stopWorker, { isLoading: isStoppingWorker }] = useStopAutomationWorkerMutation();
+  const confirm = useConfirm();
 
   const settings = status?.settings;
   const lastRun = status?.lastRun;
@@ -89,7 +90,14 @@ export default function StatusCard({
   };
 
   const haltWorker = async () => {
-    if (!window.confirm("Stop the automation worker? A run in progress is cancelled after its current step.")) return;
+    const ok = await confirm({
+      title: "Stop Automation Worker",
+      description: "Stop the automation worker? A run in progress will be cancelled after its current step.",
+      confirmText: "Stop Worker",
+      cancelText: "Keep Running",
+      variant: "danger",
+    });
+    if (!ok) return;
     try {
       const res = await stopWorker().unwrap();
       if (res.stopped) toast.success(res.message);

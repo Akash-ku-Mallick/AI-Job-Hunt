@@ -2,10 +2,22 @@
 
 import ConfigCardHeader from "./ConfigCardHeader";
 import { useState, useEffect } from "react";
-import { Settings2, Save, X, Plus, Trash2, MapPin, DollarSign, Layers } from "lucide-react";
+import { Settings2, Save, X, Plus, Trash2, MapPin, DollarSign, Layers, Globe } from "lucide-react";
 import toast from "react-hot-toast";
 import { useGetIndeedConfigQuery, useUpdateIndeedConfigMutation, IndeedSearchTarget } from "@/lib/store/api/configsApi";
+import { DEFAULT_INDEED_COUNTRIES, IndeedMultiCountryConfig } from "@/types/configs";
 import DarkSelect, { LLM_MODEL_OPTIONS } from "./DarkSelect";
+
+const COUNTRY_FLAGS: Record<string, string> = {
+  in: "🇮🇳",
+  ae: "🇦🇪",
+  uk: "🇬🇧",
+  us: "🇺🇸",
+  ca: "🇨🇦",
+  de: "🇩🇪",
+  sg: "🇸🇬",
+  au: "🇦🇺",
+};
 
 const WORK_MODE_OPTIONS = [
   { value: "Remote", label: "Remote" },
@@ -39,6 +51,9 @@ const splitLocations = (value: string): string[] => {
 const createTarget = (role = "", location = "", from?: Partial<IndeedSearchTarget>): IndeedSearchTarget => ({
   role,
   location,
+  domain: from?.domain,
+  country: from?.country,
+  countryName: from?.countryName,
   workMode: from?.workMode || "Remote",
   salaryMin: from?.salaryMin || "",
   salaryCurrency: from?.salaryCurrency || "INR",
@@ -50,6 +65,9 @@ const createTarget = (role = "", location = "", from?: Partial<IndeedSearchTarge
 interface IndeedConfig {
   isEnabled?: boolean;
   searches?: IndeedSearchTarget[];
+  multiCountry?: IndeedMultiCountryConfig;
+  autoRemoteLocation?: boolean;
+  maxJobs?: number;
   role: string;
   location: string;
   fromage?: string;
@@ -72,6 +90,9 @@ const targetsFromConfig = (cfg: IndeedConfig): IndeedSearchTarget[] => {
     return cfg.searches.map((t) =>
       createTarget(t.role || cfg.role || "", t.location || "", {
         ...t,
+        domain: t.domain,
+        country: t.country,
+        countryName: t.countryName,
         workMode: t.workMode || cfg.workMode,
         salaryMin: t.salaryMin ?? cfg.salaryMin,
         salaryCurrency: t.salaryCurrency || cfg.salaryCurrency,
@@ -90,6 +111,12 @@ export default function IndeedConfigurator() {
 
   const [config, setConfig] = useState<IndeedConfig>({
     isEnabled: false,
+    autoRemoteLocation: true,
+    maxJobs: 40,
+    multiCountry: {
+      enabled: true,
+      countries: DEFAULT_INDEED_COUNTRIES,
+    },
     role: "Frontend Engineer",
     location: "Remote",
     salaryMin: "100000",
@@ -110,8 +137,15 @@ export default function IndeedConfigurator() {
   useEffect(() => {
     if (fetchedConfig) {
       const t = targetsFromConfig(fetchedConfig as any);
-      setConfig(fetchedConfig as any);
-      setEditConfig(fetchedConfig as any);
+      const conf = {
+        ...(fetchedConfig as any),
+        multiCountry: (fetchedConfig as any).multiCountry || {
+          enabled: true,
+          countries: DEFAULT_INDEED_COUNTRIES,
+        },
+      };
+      setConfig(conf);
+      setEditConfig(conf);
       setTargets(t);
       setEditTargets(t);
     }
@@ -125,7 +159,15 @@ export default function IndeedConfigurator() {
       toast.error("At least one search target (role + location) is required.");
       return;
     }
-    const payload = { ...editConfig, searches, role: searches[0].role, location: searches[0].location };
+    const payload = {
+      ...editConfig,
+      searches,
+      maxJobs: typeof editConfig.maxJobs === "number" ? editConfig.maxJobs : (parseInt(editConfig.maxJobs as any) || 40),
+      autoRemoteLocation: editConfig.autoRemoteLocation !== false,
+      multiCountry: editConfig.multiCountry || { enabled: true, countries: DEFAULT_INDEED_COUNTRIES },
+      role: searches[0].role,
+      location: searches[0].location
+    };
     try {
       await updateIndeedConfig(payload as any).unwrap();
       setConfig(payload);
@@ -146,6 +188,35 @@ export default function IndeedConfigurator() {
 
   const updateConfig = (field: keyof IndeedConfig, value: string | number) => {
     setEditConfig(prev => ({ ...prev, [field]: value }));
+  };
+
+  const toggleMultiCountry = () => {
+    setEditConfig(prev => {
+      const current = prev.multiCountry || { enabled: true, countries: DEFAULT_INDEED_COUNTRIES };
+      return {
+        ...prev,
+        multiCountry: {
+          ...current,
+          enabled: !current.enabled,
+        }
+      };
+    });
+  };
+
+  const toggleCountry = (code: string) => {
+    setEditConfig(prev => {
+      const current = prev.multiCountry || { enabled: true, countries: DEFAULT_INDEED_COUNTRIES };
+      const countries = (current.countries || DEFAULT_INDEED_COUNTRIES).map(c =>
+        c.code === code ? { ...c, enabled: !c.enabled } : c
+      );
+      return {
+        ...prev,
+        multiCountry: {
+          ...current,
+          countries,
+        }
+      };
+    });
   };
 
   const addTarget = () =>
@@ -224,6 +295,52 @@ export default function IndeedConfigurator() {
 
       {!isEditing ? (
         <div className="space-y-4">
+          {/* Multi-Country Status Card */}
+          <div className="border border-slate-800/80 rounded-2xl bg-slate-950/60 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Globe size={16} className="text-blue-400" />
+                <h3 className="text-xs font-bold text-slate-200 uppercase tracking-wider">Multi-Country International Search</h3>
+              </div>
+              <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                config.multiCountry?.enabled
+                  ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
+                  : 'bg-slate-800 text-slate-400 border-slate-700'
+              }`}>
+                {config.multiCountry?.enabled ? 'Active' : 'Disabled'}
+              </span>
+            </div>
+
+            {config.multiCountry?.enabled ? (
+              <div className="space-y-2">
+                <p className="text-[11px] text-slate-400">
+                  Searches expand automatically across active national Indeed portals for international remote hiring:
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {(config.multiCountry?.countries || DEFAULT_INDEED_COUNTRIES).map((c) => (
+                    <span
+                      key={c.code}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium border ${
+                        c.enabled
+                          ? 'bg-blue-950/60 text-blue-200 border-blue-800/80 shadow-sm'
+                          : 'bg-slate-900/40 text-slate-500 border-slate-800 line-through opacity-60'
+                      }`}
+                      title={`${c.name} (${c.domain}) - ${c.enabled ? 'Enabled' : 'Disabled'}`}
+                    >
+                      <span>{COUNTRY_FLAGS[c.code] || '🌐'}</span>
+                      <span>{c.name}</span>
+                      <span className="text-[10px] text-slate-400 font-mono">({c.domain})</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500 italic">
+                Multi-country search is disabled. All searches run exclusively on the primary portal (in.indeed.com).
+              </p>
+            )}
+          </div>
+
           <div className="space-y-3">
             <div className="flex items-center gap-2">
               <Layers size={16} className="text-blue-400" />
@@ -259,6 +376,16 @@ export default function IndeedConfigurator() {
               <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">Min Score Threshold</p>
               <h3 className="font-bold text-emerald-400 text-sm">{config.minScore || 80} / 100</h3>
             </div>
+            <div className="border border-slate-800/80 p-4 rounded-2xl bg-slate-950/60">
+              <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">Max Scraped Jobs</p>
+              <h3 className="font-bold text-blue-400 text-sm">{config.maxJobs || 40} jobs</h3>
+            </div>
+            <div className="border border-slate-800/80 p-4 rounded-2xl bg-slate-950/60">
+              <p className="text-[10px] font-semibold text-slate-500 mb-1 uppercase tracking-wider">Remote Auto-Filter</p>
+              <h3 className={`font-bold text-sm ${config.autoRemoteLocation !== false ? 'text-emerald-400' : 'text-slate-400'}`}>
+                {config.autoRemoteLocation !== false ? 'Enabled (&l=Remote)' : 'Disabled'}
+              </h3>
+            </div>
           </div>
 
           <div className="border border-slate-800/80 p-4 rounded-2xl bg-slate-950/60">
@@ -268,6 +395,107 @@ export default function IndeedConfigurator() {
         </div>
       ) : (
         <div className="space-y-4">
+          {/* Multi-Country Edit Card */}
+          <div className="border border-slate-800 rounded-3xl bg-slate-950/90 p-5 space-y-4 shadow-inner">
+            <div className="flex flex-wrap gap-2 items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <Globe size={16} className="text-blue-400" />
+                <h4 className="font-bold text-white text-sm">Multi-Country International Search</h4>
+              </div>
+              <div className="flex items-center gap-2 bg-slate-900 px-3 py-1 rounded-full border border-slate-800">
+                <span className="text-xs font-semibold text-slate-300">
+                  {editConfig.multiCountry?.enabled ? "Enabled" : "Disabled"}
+                </span>
+                <button
+                  type="button"
+                  onClick={toggleMultiCountry}
+                  className={`w-9 h-5 rounded-full transition-colors relative flex items-center ${
+                    editConfig.multiCountry?.enabled ? 'bg-blue-600' : 'bg-slate-700'
+                  }`}
+                >
+                  <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-sm absolute transition-transform ${
+                    editConfig.multiCountry?.enabled ? 'translate-x-4' : 'translate-x-0.5'
+                  }`} />
+                </button>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-400 leading-relaxed">
+              When enabled, each target search is queried across enabled regional Indeed domains (e.g. UAE, UK, US, Canada) to discover international remote jobs. You can toggle individual countries below.
+            </p>
+
+            {editConfig.multiCountry?.enabled && (
+              <div className="space-y-3 pt-1">
+                <div className="flex items-center justify-between">
+                  <span className={LABEL_CLS}>Regional Portals & Domains</span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditConfig(prev => ({
+                          ...prev,
+                          multiCountry: {
+                            ...(prev.multiCountry || { enabled: true, countries: DEFAULT_INDEED_COUNTRIES }),
+                            countries: (prev.multiCountry?.countries || DEFAULT_INDEED_COUNTRIES).map(c => ({ ...c, enabled: true }))
+                          }
+                        }));
+                      }}
+                      className="text-[11px] text-blue-400 hover:text-blue-300 font-semibold underline"
+                    >
+                      Enable All
+                    </button>
+                    <span className="text-slate-600">•</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditConfig(prev => ({
+                          ...prev,
+                          multiCountry: {
+                            enabled: true,
+                            countries: DEFAULT_INDEED_COUNTRIES
+                          }
+                        }));
+                      }}
+                      className="text-[11px] text-slate-400 hover:text-slate-300 font-semibold underline"
+                    >
+                      Reset Default
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5">
+                  {(editConfig.multiCountry?.countries || DEFAULT_INDEED_COUNTRIES).map((c) => (
+                    <button
+                      type="button"
+                      key={c.code}
+                      onClick={() => toggleCountry(c.code)}
+                      className={`flex items-center justify-between p-3 rounded-2xl border text-left transition-all ${
+                        c.enabled
+                          ? 'bg-blue-950/40 border-blue-500/50 text-white shadow-sm'
+                          : 'bg-slate-900/40 border-slate-800 text-slate-500 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-base">{COUNTRY_FLAGS[c.code] || '🌐'}</span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold truncate">{c.name}</p>
+                          <p className="text-[10px] text-slate-400 font-mono truncate">{c.domain}</p>
+                        </div>
+                      </div>
+                      <div className={`w-4 h-4 rounded-md flex items-center justify-center text-[10px] font-bold border ml-2 shrink-0 ${
+                        c.enabled
+                          ? 'bg-blue-600 border-blue-400 text-white'
+                          : 'border-slate-700 bg-slate-800 text-transparent'
+                      }`}>
+                        ✓
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="space-y-4">
             <div className="flex flex-wrap gap-2 justify-between items-center">
               <div className="flex items-center gap-2">
@@ -351,6 +579,31 @@ export default function IndeedConfigurator() {
             <div>
               <label className={LABEL_CLS}>Radius (Miles)</label>
               <input type="number" value={editConfig.radius} onChange={(e) => updateConfig("radius", e.target.value)} className={INPUT_CLS} />
+            </div>
+            <div>
+              <label className={LABEL_CLS}>Max Scraped Jobs</label>
+              <input
+                type="number"
+                min="1"
+                value={editConfig.maxJobs || 40}
+                onChange={(e) => updateConfig("maxJobs", parseInt(e.target.value) || 40)}
+                className={INPUT_CLS}
+              />
+            </div>
+            <div>
+              <label className={LABEL_CLS}>Auto &l=Remote for Remote Roles</label>
+              <button
+                type="button"
+                onClick={() => setEditConfig(prev => ({ ...prev, autoRemoteLocation: !(prev.autoRemoteLocation !== false) }))}
+                className={`w-full py-2.5 px-3 rounded-2xl border text-xs font-semibold flex items-center justify-between transition-colors ${
+                  editConfig.autoRemoteLocation !== false
+                    ? 'bg-emerald-950/40 border-emerald-500/50 text-emerald-300'
+                    : 'bg-slate-950 border-slate-800 text-slate-400'
+                }`}
+              >
+                <span>{editConfig.autoRemoteLocation !== false ? 'Active (&l=Remote)' : 'Disabled'}</span>
+                <span className="text-xs">✓</span>
+              </button>
             </div>
           </div>
 

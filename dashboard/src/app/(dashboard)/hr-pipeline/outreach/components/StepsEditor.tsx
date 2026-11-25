@@ -2,7 +2,8 @@
 
 import { ArrowDown, ArrowUp, Mail, Plus, Trash2, UserRoundPlus } from "lucide-react";
 import type { CampaignStep } from "@/lib/store/api/campaignsApi";
-import { Btn, delayText, inputCls, SelectInput } from "./ui";
+import { DarkSelect } from "@/components/ui/DarkSelect";
+import { Btn, delayText, inputCls } from "./ui";
 
 const VARS = ["{firstName}", "{lastName}", "{company}", "{title}", "{role}", "{senderName}"];
 const MAX_STEPS = 6;
@@ -50,10 +51,27 @@ export default function StepsEditor({ steps, onChange, readOnlyCount = 0 }: {
               </span>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
-              <SelectInput<CampaignStep["type"]> value={s.type} onChange={(type) => update(i, { type })} disabled={locked}
-                options={[["email", "Email"], ["linkedin_task", "LinkedIn note (task)"]]} />
-              <SelectInput<"ai" | "template"> value={s.ai.mode} onChange={(mode) => update(i, { ai: { mode } })}
-                options={[["ai", "AI writes it"], ["template", "My template"]]} />
+              <DarkSelect
+                instanceId={`step-type-${s.stepId}`}
+                compact
+                isDisabled={locked}
+                value={s.type}
+                onChange={(val) => update(i, { type: val as CampaignStep["type"] })}
+                options={[
+                  { value: "email", label: "Email" },
+                  { value: "linkedin_task", label: "LinkedIn note (task)" },
+                ]}
+              />
+              <DarkSelect
+                instanceId={`step-aimode-${s.stepId}`}
+                compact
+                value={s.ai.mode}
+                onChange={(val) => update(i, { ai: { mode: val as "ai" | "template" } })}
+                options={[
+                  { value: "ai", label: "AI writes it" },
+                  { value: "template", label: "My template" },
+                ]}
+              />
               <label className="flex items-center gap-1 text-[11px] text-slate-400">
                 <input type="number" min={0} max={60} className={inputCls} value={s.delay.days}
                   onChange={(e) => update(i, { delay: { ...s.delay, days: Number(e.target.value) } })} /> d

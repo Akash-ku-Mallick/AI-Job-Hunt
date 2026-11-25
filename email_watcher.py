@@ -448,6 +448,13 @@ def apply_gmail_label(message_id):
         print(f"Failed to apply Gmail label: {e}")
         return False
 
+SYSTEM_NOTIFICATION_DOMAINS = [
+    "gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "icloud.com", "aol.com",
+    "google.com", "accounts.google.com", "notifications.google.com", "support.google.com",
+    "cloudinary.com", "privy.io", "ollama.com", "github.com", "apple.com", "microsoft.com",
+    "stripe.com", "paypal.com", "slack.com", "zoom.us"
+]
+
 # Context / Thread Matching Engine
 def match_email_to_job(email_data):
     db = get_db()
@@ -497,11 +504,10 @@ def match_email_to_job(email_data):
             print(f"Matched {from_email} to job '{job['Title']}' via HR Contact email.")
             return job
             
-    # 3. Match by email domain
+    # 3. Match by email domain (skipping generic & system notification domains)
     if "@" in from_email:
         domain = from_email.split("@")[1]
-        # Ignore public email providers
-        if domain not in ["gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "icloud.com", "aol.com"]:
+        if domain not in SYSTEM_NOTIFICATION_DOMAINS and not any(domain.endswith("." + d) for d in SYSTEM_NOTIFICATION_DOMAINS):
             # Match domain against recruiter emails in database
             contact = db["hr_contacts"].find_one({
                 "$or": [
@@ -520,10 +526,11 @@ def match_email_to_job(email_data):
                     print(f"Matched {from_email} to job '{job['Title']}' via HR Contact email domain @{domain}.")
                     return job
                     
-            # Or match domain against jobs ReferenceURL or company name
+            # Or match domain against jobs ReferenceURL or company name only if subject contains job-related context
+            is_job_context = any(term in subject for term in ["re:", "interview", "application", "position", "role", "candidate", "job", "hiring"])
             normalized_domain = normalize_company_name(domain.split(".")[0])
             generic_keywords = ["info", "jobs", "mail", "email", "team", "support", "help", "careers", "talent", "recruiting", "recruit", "noreply", "no-reply"]
-            if len(normalized_domain) >= 3 and normalized_domain not in generic_keywords:
+            if is_job_context and len(normalized_domain) >= 3 and normalized_domain not in generic_keywords:
                 job = db["jobs"].find_one({
                     "$or": [
                         { "normalized_company": normalized_domain },
@@ -608,6 +615,43 @@ def is_prefiltered_bounce(email_data):
         if re.search(pat, subject) or re.search(pat, from_name) or re.search(pat, from_address):
             return True
             
+    return False
+
+def is_prefiltered_system_noise(email_data):
+    subject = email_data.get("subject", "").lower()
+    from_address = email_data.get("fromAddress", "").lower()
+    body = email_data.get("bodySnippet", "").lower()
+
+    noise_patterns = [
+        r"order\s+receipt",
+        r"security\s+alert",
+        r"verification\s+code",
+        r"verify\s+your\s+email",
+        r"password\s+reset",
+        r"storage\s+warning",
+        r"out\s+of.*storage",
+        r"terms\s+of\s+service",
+        r"privacy\s+policy\s+update",
+        r"you\s+shared\s+some\s+google\s+account\s+data",
+        r"welcome\s+back\s+to\s+google\s+one",
+        r"confirm\s+your\s+subscription",
+    ]
+    for pat in noise_patterns:
+        if re.search(pat, subject) or re.search(pat, body[:300]):
+            return True
+
+    if any(addr in from_address for addr in [
+        "noreply-accounts@google.com",
+        "googleplay-noreply@google.com",
+        "googleone-noreply@google.com",
+        "stitch-noreply@google.com",
+        "google-noreply@google.com",
+        "no-reply@privy.io",
+        "no-reply@cloudinary.com",
+        "notifications@github.com",
+    ]):
+        return True
+
     return False
 
 # LLM Classification
@@ -697,11 +741,61 @@ def process_message(msg):
         print(f"Email {msg['messageId']} already exists in database. Skipping.")
         return
         
-    # 3. Rule pre-filtering for auto-replies and bounces
+    # 3. Rule pre-filtering for system noise, auto-replies, and bounces
+    is_noise = is_prefiltered_system_noise(msg)
+    if is_noise:
+        print(f"Skipping system noise / transactional email: '{msg['subject']}' from {msg['fromAddress']}")
+        primary_uid = get_primary_user_id(db)
+        received_entry = {
+            "userId": primary_uid,
+            "messageId": msg["messageId"],
+            "threadId": msg.get("threadId"),
+            "fromAddress": msg["fromAddress"],
+            "fromName": msg["fromName"],
+            "subject": msg["subject"],
+            "dateReceived": msg["dateReceived"],
+            "bodySnippet": msg["bodySnippet"],
+            "matchedJobId": None,
+            "matched_job_id": None,
+            "is_system_noise": True,
+            "classification": {
+                "is_job_offer": False,
+                "intent": "SYSTEM_NOTIFICATION",
+                "confidence_score": 1.0,
+                "summary": "Automated system receipt, account security, or platform alert."
+            },
+            "created_at": datetime.utcnow()
+        }
+        db["received_emails"].insert_one(received_entry)
+        if "gmail_id" in msg:
+            apply_gmail_label(msg["gmail_id"])
+        return
+
     is_bounce = is_prefiltered_bounce(msg)
     is_auto = is_prefiltered_autoreply(msg)
     
     if is_bounce:
+        from hr_finder.delivery.bounce import parse_bounce
+        from hr_finder.delivery.feedback import record_bounce
+
+        bounce_raw = f"{msg.get('subject', '')}\n{msg.get('bodySnippet', '')}"
+        fallback_rcpt = None
+        if matched_job and matched_job.get("sent_emails"):
+            fallback_rcpt = matched_job["sent_emails"][0] if matched_job["sent_emails"] else None
+
+        bounce_info = parse_bounce(bounce_raw, fallback_recipient=fallback_rcpt)
+        ref_url = matched_job.get("ReferenceURL") if matched_job else None
+        job_uid = matched_job.get("userId") if matched_job else None
+        record_bounce(db, bounce_info, user_id=job_uid, job_ref=ref_url, source="email_watcher")
+
+        diag_summary = bounce_info.get("diagnostic") or bounce_info.get("smtpCode") or "Delivery failure"
+        cat_desc = {
+            "undeliverable": "Mailbox does not exist (5.1.1)",
+            "policy_blocked": "Recipient organization blocks external mail (5.7.1 policy)",
+            "sender_blocked": "Sender reputation / anti-spam block (5.7.x)",
+            "temporarily_unavailable": "Temporary mail server deferral / greylisted",
+        }.get(bounce_info.get("category"), "Email Delivery Failed")
+
         classification = {
             "is_job_offer": False,
             "intent": "BOUNCE",
@@ -710,7 +804,8 @@ def process_message(msg):
             "role_title": matched_job.get("Title") if matched_job else None,
             "salary_mentioned": None,
             "deadline_to_respond": None,
-            "summary": "Email Delivery Status Notification (Failure) - Recipient email address not found or mailbox full."
+            "summary": f"{cat_desc}: {diag_summary[:180]}",
+            "delivery": bounce_info,
         }
     elif is_auto:
         classification = {
@@ -760,7 +855,9 @@ def process_message(msg):
         color = "rose"
         
     # 5. Save to received_emails collection
+    primary_uid = (matched_job.get("userId") if matched_job else None) or get_primary_user_id(db)
     received_entry = {
+        "userId": primary_uid,
         "messageId": msg["messageId"],
         "threadId": msg.get("threadId"),
         "fromAddress": msg["fromAddress"],
@@ -769,6 +866,8 @@ def process_message(msg):
         "dateReceived": msg["dateReceived"],
         "bodySnippet": msg["bodySnippet"],
         "matchedJobId": matched_job_id,
+        "matched_job_id": matched_job_id,
+        "is_system_noise": False,
         "classification": classification,
         "created_at": datetime.utcnow()
     }

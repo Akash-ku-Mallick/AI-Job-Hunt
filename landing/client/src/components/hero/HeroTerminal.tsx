@@ -34,15 +34,15 @@ export const HeroTerminal: React.FC = () => {
   };
 
   return (
-    <div className="w-full max-w-4xl mx-auto rounded-3xl bg-[#1c0f07] border border-[#d48b5e]/40 shadow-bronze-lg overflow-hidden text-left font-mono">
+    <div className="w-full max-w-4xl mx-auto rounded-3xl bg-dark-950 border border-white/[0.06] shadow-dark-lg overflow-hidden text-left font-mono">
       {/* Terminal Titlebar */}
-      <div className="flex items-center justify-between px-5 py-3.5 bg-[#28160b] border-b border-[#512c15]">
+      <div className="flex items-center justify-between px-5 py-3.5 bg-dark-900 border-b border-white/[0.04]">
         <div className="flex items-center gap-2">
-          <div className="w-3 h-3 rounded-full bg-[#c96e36]" />
-          <div className="w-3 h-3 rounded-full bg-[#dfa886]" />
-          <div className="w-3 h-3 rounded-full bg-[#eac5ae]" />
-          <span className="ml-2 text-xs text-[#dfa886] font-medium flex items-center gap-1.5">
-            <Terminal className="w-3.5 h-3.5 text-[#c96e36]" />
+          <div className="w-3 h-3 rounded-full bg-red-500/80" />
+          <div className="w-3 h-3 rounded-full bg-yellow-500/80" />
+          <div className="w-3 h-3 rounded-full bg-green-500/80" />
+          <span className="ml-2 text-xs text-dark-300 font-medium flex items-center gap-1.5">
+            <Terminal className="w-3.5 h-3.5 text-accent" />
             {t('terminal.title', 'ai-job-agent-runtime')}
           </span>
         </div>
@@ -51,15 +51,15 @@ export const HeroTerminal: React.FC = () => {
           <button
             type="button"
             onClick={handleCopyCmd}
-            className="px-2.5 py-1 rounded-lg text-[11px] text-[#eac5ae] hover:text-white bg-[#512c15]/60 hover:bg-[#c96e36] transition-colors flex items-center gap-1"
+            className="px-2.5 py-1 rounded-lg text-[11px] text-dark-300 hover:text-dark-50 bg-dark-700 hover:bg-accent transition-colors flex items-center gap-1"
           >
-            {copied ? <Check className="w-3 h-3 text-[#eac5ae]" /> : null}
+            {copied ? <Check className="w-3 h-3" /> : null}
             <span>{copied ? 'Copied' : 'copy run cmd'}</span>
           </button>
           <button
             type="button"
             onClick={handleRestart}
-            className="p-1 rounded text-[#dfa886] hover:text-white hover:bg-[#512c15] transition-colors"
+            className="p-1 rounded text-dark-400 hover:text-accent hover:bg-dark-700 transition-colors"
             title="Restart simulation"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -69,7 +69,7 @@ export const HeroTerminal: React.FC = () => {
 
       {/* Terminal Output */}
       <div className="p-6 space-y-3 min-h-[250px] text-xs">
-        <div className="text-[#dfa886]/70 text-[11px]">
+        <div className="text-dark-300 text-[11px]">
           $ python main.py --profile profile_config.json --headless
         </div>
 
@@ -80,11 +80,11 @@ export const HeroTerminal: React.FC = () => {
             <div
               key={idx}
               className={`flex items-start gap-3 transition-opacity duration-300 ${
-                isCurrent ? 'text-[#faf1eb]' : 'text-[#eac5ae]/85'
+                isCurrent ? 'text-dark-50' : 'text-dark-300'
               }`}
             >
-              <span className="text-[#dfa886]/50 select-none">[{idx + 1}]</span>
-              <span className="px-2 py-0.5 rounded text-[10px] bg-[#512c15] text-[#dfa886] border border-[#794220]">
+              <span className="text-dark-500 select-none">[{idx + 1}]</span>
+              <span className="px-2 py-0.5 rounded text-[10px] bg-accent/10 text-accent border border-accent/20">
                 {step.tag}
               </span>
               <span className="flex-1 leading-relaxed">{step.text}</span>
@@ -93,13 +93,13 @@ export const HeroTerminal: React.FC = () => {
         })}
 
         {activeStep < steps.length - 1 ? (
-          <div className="flex items-center gap-2 text-[#dfa886] animate-pulse">
-            <span className="inline-block w-2 h-4 bg-[#c96e36]" />
+          <div className="flex items-center gap-2 text-accent animate-pulse">
+            <span className="inline-block w-2 h-4 bg-accent" />
             <span className="text-[11px]">processing pipeline node...</span>
           </div>
         ) : (
-          <div className="pt-2 text-[11px] text-[#dfa886] flex items-center gap-2 font-semibold">
-            <CheckCircle className="w-4 h-4 text-[#c96e36]" />
+          <div className="pt-2 text-[11px] text-green-400 flex items-center gap-2 font-semibold">
+            <CheckCircle className="w-4 h-4 text-green-400" />
             <span>Pipeline completed successfully. Listening on IMAP socket.</span>
           </div>
         )}

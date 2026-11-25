@@ -1,8 +1,29 @@
 import { baseApi } from './baseApi';
+import { IJdOutreachConfig } from '@/types/jdOutreachConfig';
+
+export interface JdAutomationHistoryParams {
+  page?: number;
+  pageSize?: number;
+  status?: string;
+  search?: string;
+}
+
+export interface JdAutomationHistoryCounts {
+  all: number;
+  autoApplied: number;
+  sent: number;
+  filtered: number;
+  pending: number;
+}
 
 export interface JdAutomationHistoryResponse {
   success: boolean;
   count: number;
+  total?: number;
+  page?: number;
+  pageSize?: number;
+  totalPages?: number;
+  counts?: JdAutomationHistoryCounts;
   jobs: any[];
 }
 
@@ -51,9 +72,24 @@ export interface WriteMessageResponse {
 
 export const jdAutomationApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
-    getJdHistory: builder.query<JdAutomationHistoryResponse, void>({
-      query: () => '/jd-automation/history',
+    getJdHistory: builder.query<JdAutomationHistoryResponse, JdAutomationHistoryParams | void>({
+      query: (params) => ({
+        url: '/jd-automation/history',
+        params: params
+          ? {
+              page: params.page,
+              pageSize: params.pageSize,
+              status: params.status,
+              search: params.search || undefined,
+            }
+          : undefined,
+      }),
       providesTags: ['JdHistory'],
+    }),
+
+    getJdHistoryById: builder.query<{ success: boolean; job: any }, string>({
+      query: (id) => `/jd-automation/history/${encodeURIComponent(id)}`,
+      providesTags: (_res, _err, id) => [{ type: 'JdHistory', id }],
     }),
 
     analyzeJd: builder.mutation<any, { url?: string; text?: string }>({
@@ -120,15 +156,32 @@ export const jdAutomationApi = baseApi.injectEndpoints({
       }),
       providesTags: (_result, _error, { referenceUrl }) => [{ type: 'TailoredResume', id: referenceUrl }],
     }),
+
+    getJdOutreachConfig: builder.query<IJdOutreachConfig, void>({
+      query: () => '/jd-automation/config',
+      providesTags: ['JdOutreachConfig'],
+    }),
+
+    updateJdOutreachConfig: builder.mutation<{ success: boolean; config: IJdOutreachConfig }, Partial<IJdOutreachConfig>>({
+      query: (body) => ({
+        url: '/jd-automation/config',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['JdOutreachConfig'],
+    }),
   }),
 });
 
 export const {
   useGetJdHistoryQuery,
+  useGetJdHistoryByIdQuery,
   useAnalyzeJdMutation,
   useRefineEmailPromptMutation,
   useRecordJdOutreachMutation,
   useWriteOutreachMessageMutation,
   useGenerateTailoredResumeMutation,
   useGetTailoredResumeQuery,
+  useGetJdOutreachConfigQuery,
+  useUpdateJdOutreachConfigMutation,
 } = jdAutomationApi;

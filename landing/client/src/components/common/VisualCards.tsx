@@ -1,31 +1,28 @@
 import React from 'react';
 import { Heart, ChevronLeft, ChevronRight, FileText } from 'lucide-react';
 
-/**
- * Trio of Bronze Action Cards matching the top cards in the user's reference image.
- */
 export const BronzeActionCards: React.FC = () => {
   const cards = [
     {
       title: 'Target role matching',
       desc: 'Evaluate compatibility and ATS keyword alignment across enterprise job boards.',
-      bg: 'bg-[#dfa886]',
-      iconBg: 'bg-[#faf1eb]/60',
-      textColor: 'text-[#28160b]',
+      gradient: 'from-accent/20 to-accent/5',
+      iconBg: 'bg-accent/20',
+      borderColor: 'border-accent/15',
     },
     {
       title: 'Interview alert triggers',
       desc: 'Automatic IMAP listener alerts when recruiters send scheduling links or offers.',
-      bg: 'bg-[#d48b5e]',
-      iconBg: 'bg-[#faf1eb]/50',
-      textColor: 'text-[#faf1eb]',
+      gradient: 'from-cyan/15 to-cyan/5',
+      iconBg: 'bg-cyan/20',
+      borderColor: 'border-cyan/15',
     },
     {
       title: 'Download tailored PDFs',
       desc: 'Export customized, print-ready PDFs and editable Word documents in one click.',
-      bg: 'bg-[#c96e36]',
-      iconBg: 'bg-[#794220]/40',
-      textColor: 'text-[#faf1eb]',
+      gradient: 'from-accent/30 to-orange-900/30',
+      iconBg: 'bg-accent/30',
+      borderColor: 'border-accent/20',
     },
   ];
 
@@ -34,14 +31,14 @@ export const BronzeActionCards: React.FC = () => {
       {cards.map((c, i) => (
         <div
           key={i}
-          className={`${c.bg} ${c.textColor} p-6 sm:p-7 rounded-3xl shadow-bronze-md transition-all duration-300 hover:-translate-y-1 hover:shadow-bronze-lg text-left flex flex-col justify-between`}
+          className={`bg-gradient-to-br ${c.gradient} p-6 sm:p-7 rounded-3xl border ${c.borderColor} shadow-dark-md transition-all duration-300 hover:-translate-y-1 hover:shadow-glow-sm text-left flex flex-col justify-between backdrop-blur-sm`}
         >
-          <div className="w-9 h-9 rounded-xl flex items-center justify-center mb-6 bg-black/10">
-            <Heart className="w-4 h-4 text-current" />
+          <div className={`w-9 h-9 rounded-xl flex items-center justify-center mb-6 ${c.iconBg}`}>
+            <Heart className="w-4 h-4 text-dark-100" />
           </div>
           <div>
-            <h3 className="text-base font-bold mb-2 tracking-tight">{c.title}</h3>
-            <p className="text-xs opacity-90 leading-relaxed font-normal">{c.desc}</p>
+            <h3 className="text-base font-bold mb-2 tracking-tight text-dark-50">{c.title}</h3>
+            <p className="text-xs text-dark-200 leading-relaxed font-normal">{c.desc}</p>
           </div>
         </div>
       ))}
@@ -49,9 +46,6 @@ export const BronzeActionCards: React.FC = () => {
   );
 };
 
-/**
- * Activity Calendar Widget matching the July calendar with circular bronze badges.
- */
 export const ActivityCalendarWidget: React.FC = () => {
   const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const dates = [
@@ -63,20 +57,20 @@ export const ActivityCalendarWidget: React.FC = () => {
   ];
 
   return (
-    <div className="bg-[#faf1eb] p-6 rounded-3xl border border-[#eac5ae] shadow-bronze-md text-left">
+    <div className="bg-dark-800 p-6 rounded-3xl border border-white/[0.06] shadow-dark-md text-left h-full">
       <div className="flex items-center justify-between mb-4">
-        <button className="p-1 rounded-full text-[#794220] hover:bg-[#f4e2d7]">
+        <button className="p-1 rounded-full text-dark-300 hover:bg-dark-700">
           <ChevronLeft className="w-4 h-4" />
         </button>
-        <span className="text-xs font-bold font-mono text-[#28160b] uppercase tracking-wider">July Active Applications</span>
-        <button className="p-1 rounded-full text-[#794220] hover:bg-[#f4e2d7]">
+        <span className="text-xs font-bold font-mono text-dark-50 uppercase tracking-wider">July Active Applications</span>
+        <button className="p-1 rounded-full text-dark-300 hover:bg-dark-700">
           <ChevronRight className="w-4 h-4" />
         </button>
       </div>
 
       <div className="grid grid-cols-7 gap-1 text-center mb-2">
         {days.map((day) => (
-          <span key={day} className="text-[10px] font-bold text-[#794220] font-mono">
+          <span key={day} className="text-[10px] font-bold text-dark-300 font-mono">
             {day}
           </span>
         ))}
@@ -88,10 +82,10 @@ export const ActivityCalendarWidget: React.FC = () => {
             <span
               className={`w-7 h-7 text-[11px] rounded-lg flex items-center justify-center font-mono ${
                 item.active
-                  ? 'bg-[#c96e36] text-white font-bold shadow-sm'
+                  ? 'bg-accent text-white font-bold shadow-glow-sm'
                   : item.prev
-                  ? 'text-[#dfa886]/40'
-                  : 'text-[#512c15] hover:bg-[#f4e2d7]'
+                  ? 'text-dark-500'
+                  : 'text-dark-200 hover:bg-dark-700'
               }`}
             >
               {item.d}
@@ -103,15 +97,11 @@ export const ActivityCalendarWidget: React.FC = () => {
   );
 };
 
-/**
- * 3D Gradient Handbook Card matching the reference artwork.
- */
 export const GradientHandbookCard: React.FC = () => {
   return (
-    <div className="relative overflow-hidden rounded-3xl p-6 text-left shadow-bronze-md flex flex-col justify-between min-h-[260px] bg-gradient-to-br from-[#dfa886] via-[#d48b5e] to-[#a1582b] text-white">
-      {/* Decorative floating sphere gradients */}
-      <div className="absolute -top-10 -right-10 w-36 h-36 rounded-full bg-gradient-to-tr from-[#faf1eb] to-[#f4e2d7] opacity-60 blur-md pointer-events-none" />
-      <div className="absolute top-1/2 -left-8 w-24 h-24 rounded-full bg-gradient-to-br from-[#FFFD8F] to-[#c96e36] opacity-40 blur-lg pointer-events-none" />
+    <div className="relative overflow-hidden rounded-3xl p-6 text-left shadow-dark-lg flex flex-col justify-between min-h-[260px] bg-gradient-to-br from-accent via-orange-600 to-orange-900 text-white">
+      <div className="absolute -top-10 -right-10 w-36 h-36 rounded-full bg-gradient-to-tr from-white/20 to-white/5 blur-md pointer-events-none" />
+      <div className="absolute top-1/2 -left-8 w-24 h-24 rounded-full bg-gradient-to-br from-yellow-300/30 to-accent/20 blur-lg pointer-events-none" />
 
       <div className="relative z-10 flex items-center gap-2">
         <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-wider bg-black/20 text-white border border-white/20">
@@ -129,7 +119,7 @@ export const GradientHandbookCard: React.FC = () => {
       </div>
 
       <div className="relative z-10 flex items-center gap-2 text-xs font-mono">
-        <FileText className="w-4 h-4 text-[#FFFD8F]" />
+        <FileText className="w-4 h-4 text-yellow-200" />
         <span>Included in Repository /docs</span>
       </div>
     </div>

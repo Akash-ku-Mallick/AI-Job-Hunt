@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ExternalLink, Loader2, Search, Sparkles, UserPlus, X } from "lucide-react";
 import toast from "react-hot-toast";
 import { Pagination } from "@/components/Pagination";
+import { DarkSelect } from "@/components/ui/DarkSelect";
 import { ProspectFilters, useEnrichCompaniesMutation, useGetProspectsQuery } from "@/lib/store/api/campaignsApi";
 import EnrollModal from "../components/EnrollModal";
 import { Btn, EmailCell, Empty, StateBadge, getErrorMessage, inputCls, SelectInput } from "../components/ui";
@@ -122,16 +123,60 @@ export default function ProspectsPage() {
           <input className={inputCls} placeholder="Location (e.g. Bangalore)" value={draft.location || ""} onChange={(e) => set("location", e.target.value)} />
           <input className={inputCls} placeholder="Company" value={draft.company || ""} onChange={(e) => set("company", e.target.value)} />
           <input className={inputCls} placeholder="Title contains (e.g. talent)" value={draft.title || ""} onChange={(e) => set("title", e.target.value)} />
-          <SelectInput options={SENIORITY_OPTIONS} value={draft.seniority || ""}
-            onChange={(v) => set("seniority", v)} />
-          <SelectInput options={facetOptions("Any company size", facets?.companySizes, (s) => `${s} employees`)}
-            value={draft.companySize || ""} onChange={(v) => set("companySize", v)} />
-          <SelectInput searchable options={facetOptions("Any industry", facets?.industries)}
-            value={draft.industry || ""} onChange={(v) => set("industry", v)} />
-          <SelectInput searchable options={facetOptions("Any list", facets?.lists)}
-            value={draft.list || ""} onChange={(v) => set("list", v)} />
-          <SelectInput options={EMAIL_OPTIONS} value={draft.email || ""}
-            onChange={(v) => set("email", v)} />
+          <DarkSelect
+            instanceId="prospects-filter-seniority"
+            compact
+            value={draft.seniority || ""}
+            onChange={(val) => set("seniority", val)}
+            options={[
+              { value: "", label: "Any seniority" },
+              { value: "leadership", label: "Head / Director / VP" },
+              { value: "manager", label: "Manager / Lead" },
+              { value: "recruiter", label: "Recruiter / Talent" },
+            ]}
+          />
+          <DarkSelect
+            instanceId="prospects-filter-companysize"
+            compact
+            value={draft.companySize || ""}
+            onChange={(val) => set("companySize", val)}
+            options={[
+              { value: "", label: "Any company size" },
+              ...(facets?.companySizes || []).map((s) => ({ value: s, label: `${s} employees` })),
+            ]}
+          />
+          <DarkSelect
+            instanceId="prospects-filter-industry"
+            compact
+            value={draft.industry || ""}
+            onChange={(val) => set("industry", val)}
+            options={[
+              { value: "", label: "Any industry" },
+              ...(facets?.industries || []).map((s) => ({ value: s, label: s })),
+            ]}
+          />
+          <DarkSelect
+            instanceId="prospects-filter-list"
+            compact
+            value={draft.list || ""}
+            onChange={(val) => set("list", val)}
+            options={[
+              { value: "", label: "Any list" },
+              ...(facets?.lists || []).map((s) => ({ value: s, label: s })),
+            ]}
+          />
+          <DarkSelect
+            instanceId="prospects-filter-email"
+            compact
+            value={draft.email || ""}
+            onChange={(val) => set("email", val)}
+            options={[
+              { value: "verified", label: "Verified email only" },
+              { value: "any", label: "Has an email" },
+              { value: "", label: "Everyone" },
+              { value: "none", label: "No email" },
+            ]}
+          />
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
           <label className="flex items-center gap-1.5 cursor-pointer">

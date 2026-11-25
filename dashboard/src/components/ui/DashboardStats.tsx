@@ -1,11 +1,11 @@
 "use client";
 
 import React from "react";
-import { CheckCircle2, Briefcase, Zap, Clock, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useGetJobStatsQuery } from "@/lib/store/api/jobsApi";
 
 export default function DashboardStats() {
-  const { data: response, isLoading, isFetching } = useGetJobStatsQuery();
+  const { data: response, isLoading } = useGetJobStatsQuery();
   const stats = response?.stats;
 
   const offersCount = stats?.offersCount ?? 0;
@@ -15,70 +15,58 @@ export default function DashboardStats() {
   const archivedCount = stats?.archivedCount ?? 0;
 
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
       {/* 1. Offers Received */}
-      <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-emerald-500/40 transition-all group">
+      <div className="bg-[#141720] border border-white/[0.07] rounded-xl p-4 flex flex-col justify-between">
         <div>
-          <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider text-emerald-400">Offers Received</p>
-          <div className="flex items-baseline gap-2 mt-0.5">
-            <h3 className="text-2xl font-black text-emerald-400">{offersCount}</h3>
-            {isLoading && <Loader2 size={12} className="animate-spin text-emerald-400" />}
+          <span className="text-xs font-medium text-slate-400">Offers received</span>
+          <div className="flex items-baseline gap-2 mt-1">
+            <h3 className="text-2xl font-semibold text-emerald-400 tabular-nums">{offersCount}</h3>
+            {isLoading && <Loader2 size={12} className="animate-spin text-slate-500" />}
           </div>
-          <p className="text-[10px] text-slate-500 mt-0.5">Formal Job Contracts</p>
         </div>
-        <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center group-hover:scale-110 transition-transform">
-          <CheckCircle2 size={20} />
-        </div>
+        <p className="text-[11px] text-slate-400 font-mono mt-2">Active contracts</p>
       </div>
 
-      {/* 2. Filtered JDs */}
-      <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-indigo-500/40 transition-all group">
+      {/* 2. Filtered Jobs */}
+      <div className="bg-[#141720] border border-white/[0.07] rounded-xl p-4 flex flex-col justify-between">
         <div>
-          <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Filtered JDs</p>
-          <div className="flex items-baseline gap-2 mt-0.5">
-            <h3 className="text-2xl font-black text-white">{totalJobs}</h3>
-            {isLoading && <Loader2 size={12} className="animate-spin text-indigo-400" />}
+          <span className="text-xs font-medium text-slate-400">Filtered listings</span>
+          <div className="flex items-baseline gap-2 mt-1">
+            <h3 className="text-2xl font-semibold text-slate-100 tabular-nums">{totalJobs}</h3>
+            {isLoading && <Loader2 size={12} className="animate-spin text-slate-500" />}
             {archivedCount > 0 && (
-              <span className="text-[10px] text-slate-400 font-mono" title={`${archivedCount} soft-deleted jobs preserved in archive`}>
+              <span className="text-[11px] text-slate-400 font-mono" title={`${archivedCount} preserved in archive`}>
                 ({archivedCount} archived)
               </span>
             )}
           </div>
-          <p className="text-[10px] text-slate-500 mt-0.5">Active Qualified Records</p>
         </div>
-        <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center group-hover:scale-110 transition-transform">
-          <Briefcase size={20} />
-        </div>
+        <p className="text-[11px] text-slate-400 font-mono mt-2">Qualified criteria</p>
       </div>
 
       {/* 3. Auto-Applied */}
-      <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-emerald-500/40 transition-all group">
+      <div className="bg-[#141720] border border-white/[0.07] rounded-xl p-4 flex flex-col justify-between">
         <div>
-          <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Auto-Applied</p>
-          <div className="flex items-baseline gap-2 mt-0.5">
-            <h3 className="text-2xl font-black text-emerald-300">{autoAppliedJobs}</h3>
-            {isLoading && <Loader2 size={12} className="animate-spin text-emerald-400" />}
+          <span className="text-xs font-medium text-slate-400">Auto-dispatched</span>
+          <div className="flex items-baseline gap-2 mt-1">
+            <h3 className="text-2xl font-semibold text-slate-100 tabular-nums">{autoAppliedJobs}</h3>
+            {isLoading && <Loader2 size={12} className="animate-spin text-slate-500" />}
           </div>
-          <p className="text-[10px] text-slate-500 mt-0.5">Dispatched in Background</p>
         </div>
-        <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center group-hover:scale-110 transition-transform">
-          <Zap size={20} />
-        </div>
+        <p className="text-[11px] text-slate-400 font-mono mt-2">Automated outreach</p>
       </div>
 
       {/* 4. Ready for Review */}
-      <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between shadow-lg hover:border-amber-500/40 transition-all group">
+      <div className="bg-[#141720] border border-white/[0.07] rounded-xl p-4 flex flex-col justify-between">
         <div>
-          <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Ready for Review</p>
-          <div className="flex items-baseline gap-2 mt-0.5">
-            <h3 className="text-2xl font-black text-amber-400">{filteredReadyJobs}</h3>
-            {isLoading && <Loader2 size={12} className="animate-spin text-amber-400" />}
+          <span className="text-xs font-medium text-slate-400">Pending review</span>
+          <div className="flex items-baseline gap-2 mt-1">
+            <h3 className="text-2xl font-semibold text-blue-400 tabular-nums">{filteredReadyJobs}</h3>
+            {isLoading && <Loader2 size={12} className="animate-spin text-slate-500" />}
           </div>
-          <p className="text-[10px] text-slate-500 mt-0.5">Awaiting JD Parser Action</p>
         </div>
-        <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center group-hover:scale-110 transition-transform">
-          <Clock size={20} />
-        </div>
+        <p className="text-[11px] text-slate-400 font-mono mt-2">Awaiting decision</p>
       </div>
     </div>
   );

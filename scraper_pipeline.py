@@ -68,6 +68,9 @@ def has_search_criteria(cfg: dict) -> bool:
         return False
     if (cfg.get("role") or "").strip() or (cfg.get("customUrl") or "").strip():
         return True
+    # Wellfound uses tag IDs instead of a role string
+    if (cfg.get("roleTagIds") or "").strip() or (cfg.get("skillTagIds") or "").strip():
+        return True
     return any((s.get("role") or "").strip() for s in (cfg.get("searches") or []) if isinstance(s, dict))
 
 def apply_search_override(cfg: dict, role: str = "", location: str = "") -> dict:
@@ -270,6 +273,7 @@ def main():
     indeed_cfg = provider_cfg("indeed")
     hirist_cfg = provider_cfg("hirist")
     naukri_cfg = provider_cfg("naukri")
+    wellfound_cfg = provider_cfg("wellfound")
     email_cfg = load_json_config(os.path.join(root_dir, "email_config.json"))
     sender_cfg, sender_name = resolve_sender(user_doc, email_cfg)
 
@@ -277,7 +281,8 @@ def main():
         "linkedin": linkedin_cfg,
         "indeed": indeed_cfg,
         "hirist": hirist_cfg,
-        "naukri": naukri_cfg
+        "naukri": naukri_cfg,
+        "wellfound": wellfound_cfg
     }
 
     if args.role or args.location:
