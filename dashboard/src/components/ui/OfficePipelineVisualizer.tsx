@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Copy, Check, Settings2, Users, X, Play, Square, Sparkles } from "lucide-react";
 import { buildPipelineTelemetryState } from "@/lib/pipeline/logParser";
 import type { PipelineWorkerEvent } from "@/lib/pipeline/types";
+import { useGetMailboxQuery, useGetOutreachWorkerStatusQuery } from "@/lib/store/api/campaignsApi";
 import {
   OfficeSimulation,
   buildSimulatedE2EFlow,
@@ -58,6 +59,16 @@ export default function OfficePipelineVisualizer({
   const [hoveredName, setHoveredName] = useState<string | null>(null);
   const [playback, setPlayback] = useState<PlaybackProgressSnapshot | null>(null);
 
+  const { data: outreachWorker } = useGetOutreachWorkerStatusQuery(undefined, {
+    pollingInterval: 15_000,
+    skipPollingIfUnfocused: true,
+  });
+  const { data: mailboxData } = useGetMailboxQuery(undefined, {
+    pollingInterval: 15_000,
+    skipPollingIfUnfocused: true,
+    skip: !outreachWorker?.schedulerOnline,
+  });
+
   const getSim = () => {
     if (!simRef.current) {
       simRef.current = new OfficeSimulation();
@@ -99,13 +110,35 @@ export default function OfficePipelineVisualizer({
   }, [telemetry, status]);
 
   useEffect(() => {
+    const sim = getSim();
+    const mbox = mailboxData?.mailbox;
+    sim.syncCampaignScheduler(
+      Boolean(outreachWorker?.schedulerOnline),
+      mbox?.sentToday,
+      mbox?.limits?.dailyCap
+    );
+    const updatedSelected = sim.getSelectedSnapshot();
+    if (updatedSelected) {
+      setSelectedWorker(updatedSelected);
+    }
+  }, [outreachWorker?.schedulerOnline, mailboxData?.mailbox]);
+
+  useEffect(() => {
     let rafId = 0;
-    let lastTime = performance.now();
+    let lastRender = 0;
     const sim = getSim();
 
     const frame = (now: number) => {
-      const dt = (now - lastTime) / 1000;
-      lastTime = now;
+      rafId = requestAnimationFrame(frame);
+      if (typeof document !== "undefined" && document.hidden) return;
+
+      const intervalMs = sim.getRecommendedFrameIntervalMs();
+      if (lastRender !== 0 && intervalMs > 0 && now - lastRender < intervalMs) {
+        return;
+      }
+
+      const dt = lastRender === 0 ? 0.016 : Math.min(0.5, (now - lastRender) / 1000);
+      lastRender = now;
 
       const canvas = canvasRef.current;
       if (canvas) {
@@ -115,7 +148,6 @@ export default function OfficePipelineVisualizer({
           sim.render(ctx);
         }
       }
-      rafId = requestAnimationFrame(frame);
     };
 
     rafId = requestAnimationFrame(frame);
@@ -170,10 +202,21 @@ export default function OfficePipelineVisualizer({
     setSelectedWorker(hit);
   };
 
-  const displayStage = playback?.active ? playback.stage : telemetry.stage;
+  const schedulerWorking = Boolean(outreachWorker?.schedulerOnline) && status !== "Running" && !playback?.active;
+  const displayStage = playback?.active
+    ? playback.stage
+    : schedulerWorking
+      ? "auto_apply"
+      : telemetry.stage;
   const displayCounts = playback?.active ? playback.counts : telemetry.counts;
-  const displayTicker = playback?.active ? playback.tickerLine : telemetry.latestLine;
-  const showSent = playback?.active ? playback.mode === "simulate" || telemetry.autoApplyEnabled : telemetry.autoApplyEnabled;
+  const displayTicker = playback?.active
+    ? playback.tickerLine
+    : schedulerWorking && mailboxData?.mailbox
+      ? `Campaign scheduler active — ${mailboxData.mailbox.sentToday}/${mailboxData.mailbox.limits.dailyCap} sent today from ${mailboxData.mailbox.email}`
+      : telemetry.latestLine;
+  const showSent = playback?.active
+    ? playback.mode === "simulate" || telemetry.autoApplyEnabled
+    : telemetry.autoApplyEnabled || schedulerWorking;
   const stageInfo = STAGE_BADGES[displayStage] || STAGE_BADGES.idle;
 
   return (
@@ -206,7 +249,7 @@ export default function OfficePipelineVisualizer({
           </span>
           {showSent && (
             <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20">
-              Sent: {displayCounts.emailsSent}
+              Sent: {schedulerWorking && mailboxData?.mailbox ? mailboxData.mailbox.sentToday : displayCounts.emailsSent}
             </span>
           )}
 

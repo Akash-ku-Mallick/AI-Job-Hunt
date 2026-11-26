@@ -318,6 +318,9 @@ export class OfficeSimulation {
   private eventQueue: PipelineWorkerEvent[] = [];
   private queueDrainTimer = 0;
 
+  private lastCampaignSentCount: number | null = null;
+  private campaignSchedulerActive = false;
+
   // Replay / Simulated playback
   private playbackMode: 'live' | 'replay' | 'simulate' = 'live';
   private playbackEvents: PipelineWorkerEvent[] = [];
@@ -334,6 +337,81 @@ export class OfficeSimulation {
   public setOptions(opts: { showSpeechBubbles: boolean; animationSpeed: number }) {
     this.showSpeechBubbles = opts.showSpeechBubbles;
     this.speedMultiplier = opts.animationSpeed || 1;
+  }
+
+  /**
+   * Returns recommended render/update interval in ms:
+   * - 0ms (~60 FPS): active playback, walking workers, flying envelopes, badges, or queued events
+   * - 125ms (~8 FPS): workers seated and typing/coffee/alert (minimal CPU while visibly working)
+   * - 500ms (~2 FPS): everyone stationary in standby lounge
+   */
+  public getRecommendedFrameIntervalMs(): number {
+    if (
+      this.playbackMode !== 'live' ||
+      this.eventQueue.length > 0 ||
+      this.badges.length > 0 ||
+      this.envelopes.length > 0
+    ) {
+      return 0;
+    }
+    let hasActiveStationWorker = false;
+    for (const w of this.workers.values()) {
+      if (w.path.length > 0) return 0;
+      if (w.state !== 'idle') hasActiveStationWorker = true;
+    }
+    return hasActiveStationWorker ? 125 : 500;
+  }
+
+  public syncCampaignScheduler(active: boolean, sentToday?: number, dailyCap?: number) {
+    if (this.playbackMode !== 'live') return;
+    this.campaignSchedulerActive = active;
+
+    if (active && !this.workers.has('auto-apply')) {
+      this.ensureRoster(this.workers.size > 0 ? Math.max(1, Array.from(this.workers.keys()).filter((k) => k.startsWith('llm-')).length) : 3, true);
+    }
+
+    const bot = this.workers.get('auto-apply');
+    if (!bot) return;
+
+    // Only drive Outreach Bot from the standalone campaign scheduler when pipeline isn't actively running auto-apply
+    if (this.pipelineStatus === 'Running') return;
+
+    if (active) {
+      this.moveWorkerTo(bot, 'dispatch_desk');
+      bot.state = 'working';
+      const capLabel = typeof sentToday === 'number' && typeof dailyCap === 'number'
+        ? `${sentToday}/${dailyCap} today`
+        : 'Outbox live';
+      bot.currentTask = `Campaign scheduler running (${capLabel})`;
+
+      if (typeof sentToday === 'number') {
+        if (this.lastCampaignSentCount !== null && sentToday > this.lastCampaignSentCount) {
+          bot.bubbleText = 'Email sent!';
+          bot.bubbleTone = 'success';
+          bot.bubbleTimer = 4;
+          this.envelopes.push({ x: bot.x, y: bot.y - 14, vx: 42, vy: -26, life: 1.5 });
+          this.spawnBadge(bot.x, bot.y - 24, 'Sent ✉', '#fbbf24');
+        } else if (!bot.bubbleText) {
+          bot.bubbleText = capLabel;
+          bot.bubbleTone = 'info';
+          bot.bubbleTimer = 4;
+        }
+        this.lastCampaignSentCount = sentToday;
+      } else if (!bot.bubbleText) {
+        bot.bubbleText = 'Campaigns on';
+        bot.bubbleTone = 'info';
+        bot.bubbleTimer = 4;
+      }
+    } else {
+      this.lastCampaignSentCount = typeof sentToday === 'number' ? sentToday : null;
+      if (bot.state === 'working') {
+        bot.state = 'idle';
+        bot.carrying = null;
+        bot.bubbleText = null;
+        bot.currentTask = null;
+        this.moveWorkerTo(bot, bot.idleStationId);
+      }
+    }
   }
 
   public setPlaybackCallback(cb?: (snap: PlaybackProgressSnapshot) => void) {
@@ -528,7 +606,8 @@ export class OfficeSimulation {
 
     this.pipelineStatus = pipelineStatus;
     this.activeStage = telemetry.stage;
-    this.ensureRoster(telemetry.configuredWorkers, telemetry.autoApplyEnabled);
+    const hasAutoApply = telemetry.autoApplyEnabled || this.campaignSchedulerActive;
+    this.ensureRoster(telemetry.configuredWorkers, hasAutoApply);
 
     const latestSeq = telemetry.allEvents[telemetry.allEvents.length - 1]?.seq ?? 0;
     if (latestSeq < this.lastEnqueuedSeq) {
@@ -556,6 +635,10 @@ export class OfficeSimulation {
 
     if (pipelineStatus === 'Idle' || pipelineStatus === 'Success' || pipelineStatus === 'Failed') {
       for (const w of this.workers.values()) {
+        // Leave Outreach Bot working at OUTBOX if the campaign scheduler is actively running
+        if (w.id === 'auto-apply' && this.campaignSchedulerActive && pipelineStatus !== 'Failed') {
+          continue;
+        }
         w.waypointQueue = [];
         w.carrying = null;
         if (pipelineStatus === 'Failed') {
