@@ -7,6 +7,7 @@ import TemplateConfigurator from '@/components/ui/TemplateConfigurator';
 import AIPromptConfigurator from '@/components/ui/AIPromptConfigurator';
 import OffersTracker from '@/components/ui/OffersTracker';
 import WritingSamplesConfigurator from '@/components/ui/WritingSamplesConfigurator';
+import PipelineVisualizerConfigurator from '@/components/ui/PipelineVisualizerConfigurator';
 import { Settings2 } from 'lucide-react';
 import PageHeader from '@/components/ui/PageHeader';
 
@@ -29,6 +30,8 @@ export default function ConfigsPage() {
           <WellfoundConfigurator />
           <AIPromptConfigurator />
         </div>
+
+        <PipelineVisualizerConfigurator />
 
         <WritingSamplesConfigurator />
 

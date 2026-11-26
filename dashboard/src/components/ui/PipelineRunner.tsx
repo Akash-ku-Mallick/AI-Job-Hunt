@@ -16,10 +16,13 @@ import {
   Zap,
   AlertCircle,
   Copy,
-  Check
+  Check,
+  Monitor,
+  Columns2
 } from "lucide-react";
 import toast from "react-hot-toast";
 import AuthRequiredBanner from "@/components/ui/AuthRequiredBanner";
+import OfficePipelineVisualizer from "@/components/ui/OfficePipelineVisualizer";
 import {
   useGetPipelineStatusQuery,
   useStartPipelineMutation,
@@ -33,8 +36,8 @@ import {
   useGetAvailableProvidersQuery,
 } from "@/lib/store/api/configsApi";
 import { useAppDispatch, useAppSelector } from "@/lib/store/hooks";
-import { toggleSource, setAutoApply as setAutoApplyAction } from "@/lib/store/slices/configSlice";
-import { ProviderMeta } from "@/types/configs";
+import { toggleSource, setAutoApply as setAutoApplyAction, setPipelineVisualizer } from "@/lib/store/slices/configSlice";
+import { ProviderMeta, DEFAULT_PIPELINE_VISUALIZER, type PipelineViewMode } from "@/types/configs";
 import LinkedInConfigurator from "@/components/ui/LinkedInConfigurator";
 import IndeedConfigurator from "@/components/ui/IndeedConfigurator";
 import HiristConfigurator from "@/components/ui/HiristConfigurator";
@@ -138,9 +141,22 @@ export default function PipelineRunner() {
     return DEFAULT_PROVIDER_LIST.filter((p) => p.isEnabled);
   }, [providersResponse, reduxConfig]);
 
-  // Read selected sources and autoApply directly from Redux / DB
+  // Read selected sources, autoApply, and visualizer config directly from Redux / DB
   const selectedSources = reduxConfig.selectedSources || {};
   const autoApply = Boolean(reduxConfig.autoApply);
+  const visualizerConfig = reduxConfig.pipelineVisualizer || DEFAULT_PIPELINE_VISUALIZER;
+  const viewMode: PipelineViewMode = visualizerConfig.viewMode || "terminal";
+
+  const handleQuickViewModeChange = async (nextMode: PipelineViewMode) => {
+    if (nextMode === viewMode) return;
+    const nextVisualizer = { ...visualizerConfig, viewMode: nextMode };
+    dispatch(setPipelineVisualizer(nextVisualizer));
+    try {
+      await updateUserConfig({ pipelineVisualizer: nextVisualizer }).unwrap();
+    } catch (err) {
+      console.error("Failed to persist pipeline view mode:", err);
+    }
+  };
 
   // Active sources selected among currently enabled providers
   const activeSources = useMemo(() => {
@@ -535,50 +551,122 @@ export default function PipelineRunner() {
           })}
         </div>
 
-        <span className="text-[11px] font-mono text-slate-500 hidden xl:inline-flex shrink-0 items-center gap-1">
-          <Info size={12} />
-          Auto-applied during 2-tier filtering
-        </span>
+        <div className="flex items-center gap-2 shrink-0">
+          {activeTab === "console" && (
+            <div
+              className="inline-flex items-center gap-0.5 bg-black/30 p-0.5 rounded-lg border border-white/[0.08]"
+              role="group"
+              aria-label="Pipeline visualization mode"
+            >
+              <button
+                type="button"
+                onClick={() => handleQuickViewModeChange("terminal")}
+                title="Terminal Logs view"
+                className={`px-2 py-1 rounded-md text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer ${
+                  viewMode === "terminal"
+                    ? "bg-white/[0.1] text-white"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <Terminal size={12} />
+                <span className="hidden sm:inline">Logs</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleQuickViewModeChange("office_2d")}
+                title="2D Worker Office view"
+                className={`px-2 py-1 rounded-md text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer ${
+                  viewMode === "office_2d"
+                    ? "bg-sky-500/20 text-sky-300 border border-sky-400/30"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <Monitor size={12} />
+                <span className="hidden sm:inline">2D Office</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleQuickViewModeChange("split")}
+                title="Split View (2D Office + Logs)"
+                className={`px-2 py-1 rounded-md text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer ${
+                  viewMode === "split"
+                    ? "bg-white/[0.1] text-white"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <Columns2 size={12} />
+                <span className="hidden md:inline">Split</span>
+              </button>
+            </div>
+          )}
+
+          <span className="text-[11px] font-mono text-slate-500 hidden xl:inline-flex shrink-0 items-center gap-1">
+            <Info size={12} />
+            Auto-applied during 2-tier filtering
+          </span>
+        </div>
       </div>
 
-      {/* Tab 1: Terminal Code Console */}
+      {/* Tab 1: Execution Console (Terminal / 2D Office / Split) */}
       {activeTab === "console" && (
         <div className="space-y-3">
-          <div className="relative">
-            {logs && (
-              <div className="absolute top-2.5 right-2.5 z-10">
-                <button
-                  type="button"
-                  onClick={handleCopyLogs}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-black/60 hover:bg-black/80 text-slate-300 hover:text-white border border-white/[0.08] text-xs font-medium transition-colors backdrop-blur-md"
-                  title="Copy terminal logs to clipboard"
-                >
-                  {copiedLogs ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      <span className="text-emerald-400 font-medium">Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5 text-slate-400" />
-                      <span>Copy logs</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            )}
-            <div ref={logContainerRef} className="bg-black/50 rounded-lg p-4 pr-32 overflow-x-auto overflow-y-auto font-mono text-xs scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent text-emerald-400/90 h-[340px] border border-white/[0.08] relative w-full leading-relaxed">
-              {logs ? (
-                <pre className="whitespace-pre-wrap break-all">{logs}</pre>
-              ) : (
-                <div className="text-slate-500 italic py-16 text-center space-y-2">
-                  <Terminal className="w-6 h-6 text-slate-600 mx-auto" />
-                  <p>No active scraper logs. Click <span className="text-slate-200 font-medium">Start scraper</span> to extract and filter jobs.</p>
-                  <p className="text-[11px] text-slate-600 font-mono">Tier 1 filters irrelevant JDs in milliseconds. Tier 2 scores fit in seconds.</p>
+          {(viewMode === "office_2d" || viewMode === "split") && (
+            <OfficePipelineVisualizer
+              status={status}
+              logs={logs}
+              events={pipelineData?.events}
+              sources={runningSources}
+              authRequired={pipelineData?.authRequired}
+              autoApply={autoApply}
+              config={visualizerConfig}
+              copiedLogs={copiedLogs}
+              onCopyLogs={handleCopyLogs}
+              compact={viewMode === "split"}
+            />
+          )}
+
+          {(viewMode === "terminal" || viewMode === "split") && (
+            <div className="relative">
+              {logs && (
+                <div className="absolute top-2.5 right-2.5 z-10">
+                  <button
+                    type="button"
+                    onClick={handleCopyLogs}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-black/60 hover:bg-black/80 text-slate-300 hover:text-white border border-white/[0.08] text-xs font-medium transition-colors backdrop-blur-md cursor-pointer"
+                    title="Copy terminal logs to clipboard"
+                  >
+                    {copiedLogs ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <span className="text-emerald-400 font-medium">Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5 text-slate-400" />
+                        <span>Copy logs</span>
+                      </>
+                    )}
+                  </button>
                 </div>
               )}
+              <div
+                ref={logContainerRef}
+                className={`bg-black/50 rounded-lg p-4 pr-32 overflow-x-auto overflow-y-auto font-mono text-xs scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent text-emerald-400/90 border border-white/[0.08] relative w-full leading-relaxed ${
+                  viewMode === "split" ? "h-[180px]" : "h-[340px]"
+                }`}
+              >
+                {logs ? (
+                  <pre className="whitespace-pre-wrap break-all">{logs}</pre>
+                ) : (
+                  <div className="text-slate-500 italic py-16 text-center space-y-2">
+                    <Terminal className="w-6 h-6 text-slate-600 mx-auto" />
+                    <p>No active scraper logs. Click <span className="text-slate-200 font-medium">Start scraper</span> to extract and filter jobs.</p>
+                    <p className="text-[11px] text-slate-600 font-mono">Tier 1 filters irrelevant JDs in milliseconds. Tier 2 scores fit in seconds.</p>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
           {status === "Failed" && (
             <div className="p-3 bg-rose-950/40 border border-rose-800/40 rounded-lg flex items-start gap-2.5">
