@@ -3,8 +3,16 @@ import sys
 import json
 import re
 import time
+import threading
 import requests
 from dotenv import load_dotenv
+
+_rate_limit_tls = threading.local()
+
+
+def set_rate_limit_callback(callback):
+    """Registers an optional per-thread callback(wait_seconds) invoked during 429 backoff."""
+    _rate_limit_tls.callback = callback
 
 if hasattr(sys.stdout, "reconfigure") and sys.stdout.encoding != "utf-8":
     try:
@@ -158,6 +166,12 @@ def call_ai_chat(messages, format_json=True, temperature=0.0, timeout=15, fallba
                 if (attempt + 1) % len(rotation) == 0:
                     wait = min(max(retry_after, 2.0), GROQ_MAX_BACKOFF_SECONDS)
                     print(f"[Groq Cloud] All models rate limited. Waiting {wait:.0f}s...", file=sys.stderr)
+                    cb = getattr(_rate_limit_tls, "callback", None)
+                    if callable(cb):
+                        try:
+                            cb(wait)
+                        except Exception:
+                            pass
                     time.sleep(wait)
                 continue
 
