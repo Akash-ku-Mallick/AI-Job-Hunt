@@ -11,6 +11,7 @@ outputs/
 .pipeline.log
 .pipeline_status.json
 .pipeline_auth.json
+.pipeline_events.jsonl
 .automation_run.lock
 .automation_worker.lock
 .mcp_scrape.json
