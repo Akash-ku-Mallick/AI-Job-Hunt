@@ -92,8 +92,9 @@ export async function POST(request: Request) {
       }
     }
 
-    // Reset log file and remove any existing pause lock
+    // Reset log and structured event files, and remove any existing pause lock
     fs.writeFileSync(logFile, '');
+    fs.writeFileSync(path.join(projectRoot, '.pipeline_events.jsonl'), '');
     const pauseFile = path.join(projectRoot, '.pipeline_pause');
     if (fs.existsSync(pauseFile)) {
       fs.unlinkSync(pauseFile);

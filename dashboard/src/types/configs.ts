@@ -161,11 +161,28 @@ export interface WellfoundConfigData {
   [key: string]: any;
 }
 
+export type PipelineViewMode = 'terminal' | 'office_2d' | 'split';
+
+export interface PipelineVisualizerConfig {
+  viewMode: PipelineViewMode;
+  showSpeechBubbles: boolean;
+  showLogTicker: boolean;
+  animationSpeed: 0.5 | 1 | 2;
+}
+
+export const DEFAULT_PIPELINE_VISUALIZER: PipelineVisualizerConfig = {
+  viewMode: 'terminal',
+  showSpeechBubbles: true,
+  showLogTicker: true,
+  animationSpeed: 1,
+};
+
 export interface UserSearchConfig {
   _id?: string;
   userId?: string;
   selectedSources: Record<string, boolean>;
   autoApply: boolean;
+  pipelineVisualizer?: PipelineVisualizerConfig;
   providers: {
     linkedin: LinkedinConfigData;
     indeed: IndeedConfigData;
@@ -188,6 +205,7 @@ export const DEFAULT_SEARCH_CONFIG: UserSearchConfig = {
     wellfound: false,
   },
   autoApply: false,
+  pipelineVisualizer: { ...DEFAULT_PIPELINE_VISUALIZER },
   providers: {
     linkedin: {
       isEnabled: true,

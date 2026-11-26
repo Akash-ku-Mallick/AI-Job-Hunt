@@ -1,5 +1,10 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
-import { UserSearchConfig, DEFAULT_SEARCH_CONFIG, ScraperSources } from '@/types/configs';
+import {
+  UserSearchConfig,
+  DEFAULT_SEARCH_CONFIG,
+  DEFAULT_PIPELINE_VISUALIZER,
+  PipelineVisualizerConfig,
+} from '@/types/configs';
 import { configsApi } from '../api/configsApi';
 
 export interface ConfigState {
@@ -8,6 +13,17 @@ export interface ConfigState {
 }
 
 export const CONFIG_STORAGE_KEY = 'user_search_config';
+
+function mergeVisualizer(
+  base?: PipelineVisualizerConfig,
+  incoming?: Partial<PipelineVisualizerConfig>
+): PipelineVisualizerConfig {
+  return {
+    ...DEFAULT_PIPELINE_VISUALIZER,
+    ...(base || {}),
+    ...(incoming || {}),
+  };
+}
 
 function loadStoredConfig(): UserSearchConfig {
   if (typeof window !== 'undefined') {
@@ -22,6 +38,10 @@ function loadStoredConfig(): UserSearchConfig {
             ...DEFAULT_SEARCH_CONFIG.selectedSources,
             ...(parsed.selectedSources || {}),
           },
+          pipelineVisualizer: mergeVisualizer(
+            DEFAULT_SEARCH_CONFIG.pipelineVisualizer,
+            parsed.pipelineVisualizer
+          ),
           providers: {
             ...DEFAULT_SEARCH_CONFIG.providers,
             ...(parsed.providers || {}),
@@ -59,6 +79,9 @@ export const configSlice = createSlice({
     setAutoApply: (state, action: PayloadAction<boolean>) => {
       state.config.autoApply = action.payload;
     },
+    setPipelineVisualizer: (state, action: PayloadAction<Partial<PipelineVisualizerConfig>>) => {
+      state.config.pipelineVisualizer = mergeVisualizer(state.config.pipelineVisualizer, action.payload);
+    },
     setProviderEnabled: (state, action: PayloadAction<{ providerId: string; isEnabled: boolean }>) => {
       const { providerId, isEnabled } = action.payload;
       if (state.config.providers[providerId]) {
@@ -89,6 +112,10 @@ export const configSlice = createSlice({
               ...state.config.selectedSources,
               ...(action.payload.selectedSources || {}),
             },
+            pipelineVisualizer: mergeVisualizer(
+              state.config.pipelineVisualizer,
+              action.payload.pipelineVisualizer
+            ),
             providers: {
               ...state.config.providers,
               ...(action.payload.providers || {}),
@@ -111,6 +138,10 @@ export const configSlice = createSlice({
               ...state.config.selectedSources,
               ...(action.payload.config.selectedSources || {}),
             },
+            pipelineVisualizer: mergeVisualizer(
+              state.config.pipelineVisualizer,
+              action.payload.config.pipelineVisualizer
+            ),
             providers: {
               ...state.config.providers,
               ...(action.payload.config.providers || {}),
@@ -216,6 +247,7 @@ export const {
   setSelectedSources,
   toggleSource,
   setAutoApply,
+  setPipelineVisualizer,
   setProviderEnabled,
   resetConfig,
 } = configSlice.actions;
