@@ -215,6 +215,15 @@ export interface Mailbox {
   sync: { lastSyncAt?: string; lastError?: string | null } | null;
 }
 
+export interface OutreachWorkerStatus {
+  campaignWorkerOnline: boolean;
+  automationWorkerOnline: boolean;
+  schedulerOnline: boolean;
+  pid: number | null;
+  heartbeatAt: string | null;
+  dbConnected: boolean;
+}
+
 export interface EnrollResult {
   enrolled: number;
   skipped: number;
@@ -326,6 +335,18 @@ export const campaignsApi = baseApi.injectEndpoints({
       query: (id) => ({ url: '/outreach/suppressions', method: 'DELETE', params: { id } }),
       invalidatesTags: ['OutreachMailbox'],
     }),
+    getOutreachWorkerStatus: builder.query<OutreachWorkerStatus, void>({
+      query: () => '/outreach/worker',
+      providesTags: ['OutreachWorker'],
+    }),
+    startOutreachWorker: builder.mutation<{ success: boolean; pid?: number; alreadyRunning?: boolean; message: string }, void>({
+      query: () => ({ url: '/outreach/worker', method: 'POST' }),
+      invalidatesTags: ['OutreachWorker', 'OutreachCampaigns', 'OutreachMailbox'],
+    }),
+    stopOutreachWorker: builder.mutation<{ success: boolean; stopped: boolean; message: string }, void>({
+      query: () => ({ url: '/outreach/worker', method: 'DELETE' }),
+      invalidatesTags: ['OutreachWorker'],
+    }),
   }),
 });
 
@@ -353,4 +374,7 @@ export const {
   useGetSuppressionsQuery,
   useAddSuppressionMutation,
   useRemoveSuppressionMutation,
+  useGetOutreachWorkerStatusQuery,
+  useStartOutreachWorkerMutation,
+  useStopOutreachWorkerMutation,
 } = campaignsApi;

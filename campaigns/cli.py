@@ -16,8 +16,11 @@ import argparse
 import json
 import logging
 import os
+import signal
 import sys
+import threading
 import time
+from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
@@ -92,22 +95,57 @@ def main(argv=None):
             m.pop("sync", None)
             _print({"success": True, "mailbox": m})
         elif cmd == "loop":
+            from automation.util import PidLock
+            lock = PidLock(os.path.join(ROOT, ".campaign_worker.lock"))
+            if not lock.acquire():
+                _print({"success": False, "error": "Campaign worker is already running"})
+                return 2
+            stop_ev = threading.Event()
+
+            def _stop(*_):
+                stop_ev.set()
+
+            signal.signal(signal.SIGINT, _stop)
+            try:
+                signal.signal(signal.SIGTERM, _stop)
+            except (AttributeError, ValueError):
+                pass
+            if hasattr(signal, "SIGBREAK"):
+                signal.signal(signal.SIGBREAK, _stop)
+
+            def _hb(stopped=False):
+                try:
+                    db["automation_heartbeat"].update_one(
+                        {"_id": "campaign_worker"},
+                        {"$set": {"updatedAt": datetime.utcnow(), "pid": os.getpid(),
+                                  "mode": "campaigns_only", "stopped": stopped}},
+                        upsert=True,
+                    )
+                except Exception:
+                    pass
+
             ensure_indexes(db)
             owner = engine.worker_id()
             last = {"sync": 0.0, "rec": 0.0}
-            engine.reconcile(db)
-            while True:
-                t = time.monotonic()
-                if t - last["rec"] >= 300:
-                    last["rec"] = t
-                    engine.reconcile(db)
-                if t - last["sync"] >= 120:
-                    last["sync"] = t
-                    inbox.sync_all(db, owner)
-                out = engine.tick(db, owner)
-                if out:
-                    logging.getLogger("campaigns").info("tick: %s", out)
-                time.sleep(max(5, args.interval))
+            _hb(stopped=False)
+            try:
+                engine.reconcile(db)
+                while not stop_ev.is_set():
+                    t = time.monotonic()
+                    if t - last["rec"] >= 300:
+                        last["rec"] = t
+                        engine.reconcile(db)
+                    if t - last["sync"] >= 120:
+                        last["sync"] = t
+                        inbox.sync_all(db, owner, user_id=args.user_id)
+                    out = engine.tick(db, owner, user_id=args.user_id)
+                    if out:
+                        logging.getLogger("campaigns").info("tick: %s", out)
+                    _hb(stopped=False)
+                    stop_ev.wait(max(5, args.interval))
+            finally:
+                _hb(stopped=True)
+                lock.release()
         else:
             _print({"success": False, "error": f"Unknown command {cmd}"})
             return 2

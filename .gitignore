@@ -14,6 +14,7 @@ outputs/
 .pipeline_events.jsonl
 .automation_run.lock
 .automation_worker.lock
+.campaign_worker.lock
 .mcp_scrape.json
 frontend_jobs.json
 
