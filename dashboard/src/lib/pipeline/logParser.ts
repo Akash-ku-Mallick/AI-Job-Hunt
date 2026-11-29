@@ -51,6 +51,8 @@ const PROVIDER_NAME_MAP: Record<string, string> = {
   naukri: 'naukri',
   'naukri.com': 'naukri',
   wellfound: 'wellfound',
+  greenhouse: 'greenhouse',
+  mygreenhouse: 'greenhouse',
 };
 
 function normalizeProvider(raw?: string): string | undefined {

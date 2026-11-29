@@ -17,6 +17,7 @@ const SOURCES: { id: AutomationSource; label: string }[] = [
   { id: "indeed", label: "Indeed" },
   { id: "hirist", label: "Hirist" },
   { id: "naukri", label: "Naukri" },
+  { id: "greenhouse", label: "Greenhouse" },
 ];
 
 const INTERVAL_PRESETS = [60, 120, 180, 360, 720, 1440];

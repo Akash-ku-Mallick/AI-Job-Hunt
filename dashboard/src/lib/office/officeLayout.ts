@@ -19,8 +19,9 @@ export const STATIONS: Record<string, StationDef> = {
   desk_linkedin:  { id: 'desk_linkedin',  col: 6,  row: 2,  facing: 'down', deskPixel: { x: 5 * TILE_SIZE,  y: 3 * TILE_SIZE, color: '#38bdf8' } },
   desk_indeed:    { id: 'desk_indeed',    col: 11, row: 2,  facing: 'down', deskPixel: { x: 10 * TILE_SIZE, y: 3 * TILE_SIZE, color: '#60a5fa' } },
   desk_hirist:    { id: 'desk_hirist',    col: 16, row: 2,  facing: 'down', deskPixel: { x: 15 * TILE_SIZE, y: 3 * TILE_SIZE, color: '#2dd4bf' } },
-  desk_naukri:    { id: 'desk_naukri',    col: 5,  row: 6,  facing: 'down', deskPixel: { x: 4 * TILE_SIZE,  y: 7 * TILE_SIZE, color: '#fbbf24' } },
-  desk_wellfound: { id: 'desk_wellfound', col: 12, row: 6,  facing: 'down', deskPixel: { x: 11 * TILE_SIZE, y: 7 * TILE_SIZE, color: '#fb7185' } },
+  desk_naukri:     { id: 'desk_naukri',     col: 4,  row: 6,  facing: 'down', deskPixel: { x: 3 * TILE_SIZE,  y: 7 * TILE_SIZE, color: '#fbbf24' } },
+  desk_wellfound:  { id: 'desk_wellfound',  col: 8,  row: 6,  facing: 'down', deskPixel: { x: 7 * TILE_SIZE,  y: 7 * TILE_SIZE, color: '#fb7185' } },
+  desk_greenhouse: { id: 'desk_greenhouse', col: 12, row: 6,  facing: 'down', deskPixel: { x: 11 * TILE_SIZE, y: 7 * TILE_SIZE, color: '#34d399' } },
   copier:         { id: 'copier',         col: 14, row: 7,  facing: 'right' },
 
   // 429 Cafe & Break Park (Building 2, cols 20..30, rows 1..9)
@@ -67,7 +68,7 @@ const BLOCKED: boolean[][] = Array.from({ length: GRID_ROWS }, (_, r) =>
     // Portals Plaza furniture
     if ((r === 2 || r === 3) && c >= 2 && c <= 3) return true; // CV cabinet
     if (r === 3 && ((c >= 5 && c <= 7) || (c >= 10 && c <= 12) || (c >= 15 && c <= 17))) return true;
-    if (r === 7 && ((c >= 4 && c <= 6) || (c >= 11 && c <= 13))) return true;
+    if (r === 7 && ((c >= 3 && c <= 5) || (c >= 7 && c <= 9) || (c >= 11 && c <= 13))) return true;
     if ((r === 6 || r === 7) && (c === 15 || c === 16)) return true; // Raw tray copier
 
     // Building 2: 429 Cafe (cols 20..30, rows 1..9), door at row 9 cols 24..25

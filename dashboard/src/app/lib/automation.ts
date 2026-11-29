@@ -7,7 +7,7 @@ import { resolvePythonCmd } from '@/app/lib/python';
 // Shared helpers for the automation worker dashboard routes.
 // Field names follow docs/automation.md exactly - the Python worker reads the same documents.
 
-export const AUTOMATION_SOURCES = ['linkedin', 'indeed', 'hirist', 'naukri'] as const;
+export const AUTOMATION_SOURCES = ['linkedin', 'indeed', 'hirist', 'naukri', 'greenhouse'] as const;
 export type AutomationSource = (typeof AUTOMATION_SOURCES)[number];
 
 export const QUEUE_STATUSES = [

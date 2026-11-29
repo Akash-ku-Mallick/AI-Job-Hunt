@@ -106,6 +106,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   hirist: 'Hirist',
   naukri: 'Naukri',
   wellfound: 'Wellfound',
+  greenhouse: 'Greenhouse',
 };
 
 const SOURCE_STATIONS: Record<string, string> = {
@@ -114,6 +115,7 @@ const SOURCE_STATIONS: Record<string, string> = {
   hirist: 'desk_hirist',
   naukri: 'desk_naukri',
   wellfound: 'desk_wellfound',
+  greenhouse: 'desk_greenhouse',
 };
 
 const EMPTY_COUNTS: PipelineCounts = {
@@ -135,7 +137,7 @@ const EMPTY_COUNTS: PipelineCounts = {
 export function buildSimulatedE2EFlow(selectedSources: string[], autoApply = true): PipelineWorkerEvent[] {
   const sources = selectedSources.length > 0
     ? selectedSources
-    : ['linkedin', 'indeed', 'hirist', 'naukri', 'wellfound'];
+    : ['linkedin', 'indeed', 'hirist', 'naukri', 'wellfound', 'greenhouse'];
 
   const events: PipelineWorkerEvent[] = [];
   let seq = 0;
@@ -156,8 +158,9 @@ export function buildSimulatedE2EFlow(selectedSources: string[], autoApply = tru
     linkedin:  { count: 25, sampleTitle: 'Full Stack Software Engineer', sampleCompany: 'Recruitable' },
     indeed:    { count: 40, sampleTitle: 'Senior React + Node Engineer', sampleCompany: 'Azzurro AI' },
     hirist:    { count: 3,  sampleTitle: 'Software Engineer - Full Stack', sampleCompany: 'JustDial' },
-    naukri:    { count: 60, sampleTitle: 'MERN Stack Developer', sampleCompany: 'Relinns Tech' },
-    wellfound: { count: 0,  sampleTitle: '', sampleCompany: '', fail: true },
+    naukri:     { count: 60, sampleTitle: 'MERN Stack Developer', sampleCompany: 'Relinns Tech' },
+    wellfound:  { count: 0,  sampleTitle: '', sampleCompany: '', fail: true },
+    greenhouse: { count: 18, sampleTitle: 'Senior Frontend Engineer', sampleCompany: 'Linear' },
   };
 
   let totalRaw = 0;

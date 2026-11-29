@@ -67,7 +67,7 @@ export async function POST(request: Request) {
       if (Array.isArray(candidateSources) && candidateSources.length > 0) {
         sources = candidateSources
           .map((s: any) => String(s).toLowerCase().trim())
-          .filter((s: string) => s === 'linkedin' || s === 'indeed' || s === 'hirist' || s === 'naukri' || s === 'wellfound');
+          .filter((s: string) => s === 'linkedin' || s === 'indeed' || s === 'hirist' || s === 'naukri' || s === 'wellfound' || s === 'greenhouse');
       }
     } catch (e) {
       // ignore
@@ -75,7 +75,7 @@ export async function POST(request: Request) {
 
     if (!sources || sources.length === 0) {
       return NextResponse.json(
-        { error: "Please select at least one valid source (LinkedIn, Indeed, Hirist, Naukri, or Wellfound)." },
+        { error: "Please select at least one valid source (LinkedIn, Indeed, Hirist, Naukri, Wellfound, or MyGreenhouse)." },
         { status: 400 }
       );
     }

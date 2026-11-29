@@ -90,11 +90,12 @@ export function drawCampusLabels(ctx: CanvasRenderingContext2D) {
   drawZonePlate(ctx, 15 * TILE_SIZE, 8 * TILE_SIZE + 2, 'RAW TRAY', '#38bdf8');
 
   const sourceDesks: { col: number; row: number; label: string; color: string }[] = [
-    { col: 5,  row: 3, label: 'LINKEDIN',  color: '#38bdf8' },
-    { col: 10, row: 3, label: 'INDEED',    color: '#60a5fa' },
-    { col: 15, row: 3, label: 'HIRIST',    color: '#2dd4bf' },
-    { col: 4,  row: 7, label: 'NAUKRI',    color: '#fbbf24' },
-    { col: 11, row: 7, label: 'WELLFOUND', color: '#fb7185' },
+    { col: 5,  row: 3, label: 'LINKEDIN',   color: '#38bdf8' },
+    { col: 10, row: 3, label: 'INDEED',     color: '#60a5fa' },
+    { col: 15, row: 3, label: 'HIRIST',     color: '#2dd4bf' },
+    { col: 3,  row: 7, label: 'NAUKRI',     color: '#fbbf24' },
+    { col: 7,  row: 7, label: 'WELLFOUND',  color: '#fb7185' },
+    { col: 11, row: 7, label: 'GREENHOUSE', color: '#34d399' },
   ];
   for (const d of sourceDesks) {
     drawZonePlate(ctx, d.col * TILE_SIZE, (d.row + 1) * TILE_SIZE + 1, d.label, d.color);
@@ -223,8 +224,9 @@ export function buildOfficeBackgroundCanvas(): HTMLCanvasElement {
     { col: 5,  row: 3, color: '#38bdf8' },
     { col: 10, row: 3, color: '#60a5fa' },
     { col: 15, row: 3, color: '#2dd4bf' },
-    { col: 4,  row: 7, color: '#fbbf24' },
-    { col: 11, row: 7, color: '#fb7185' },
+    { col: 3,  row: 7, color: '#fbbf24' },
+    { col: 7,  row: 7, color: '#fb7185' },
+    { col: 11, row: 7, color: '#34d399' },
   ];
   for (const d of sourceDesks) {
     drawWorkstationDesk(ctx, d.col * TILE_SIZE, d.row * TILE_SIZE, d.color, false);

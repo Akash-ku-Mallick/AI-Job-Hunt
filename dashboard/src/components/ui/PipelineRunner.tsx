@@ -43,8 +43,9 @@ import IndeedConfigurator from "@/components/ui/IndeedConfigurator";
 import HiristConfigurator from "@/components/ui/HiristConfigurator";
 import NaukriConfigurator from "@/components/ui/NaukriConfigurator";
 import WellfoundConfigurator from "@/components/ui/WellfoundConfigurator";
+import GreenhouseConfigurator from "@/components/ui/GreenhouseConfigurator";
 
-type ActiveTab = "console" | "linkedin" | "indeed" | "hirist" | "naukri" | "wellfound" | string;
+type ActiveTab = "console" | "linkedin" | "indeed" | "hirist" | "naukri" | "wellfound" | "greenhouse" | string;
 
 const PROVIDER_STYLES: Record<string, { activeText: string; activeBg: string; activeBorder: string; dot: string; checkboxText: string }> = {
   linkedin: {
@@ -82,6 +83,13 @@ const PROVIDER_STYLES: Record<string, { activeText: string; activeBg: string; ac
     dot: "bg-rose-400",
     checkboxText: "text-blue-500 focus:ring-0",
   },
+  greenhouse: {
+    activeText: "text-slate-200",
+    activeBg: "bg-white/[0.08]",
+    activeBorder: "border-white/[0.14]",
+    dot: "bg-emerald-400",
+    checkboxText: "text-emerald-500 focus:ring-0",
+  },
 };
 
 const DEFAULT_PROVIDER_LIST: ProviderMeta[] = [
@@ -90,6 +98,7 @@ const DEFAULT_PROVIDER_LIST: ProviderMeta[] = [
   { id: "hirist", name: "Hirist", description: "Hirist.tech Jobs", isEnabled: true, isSelected: true },
   { id: "naukri", name: "Naukri", description: "Naukri.com Jobs", isEnabled: true, isSelected: true },
   { id: "wellfound", name: "Wellfound", description: "Wellfound (AngelList) Startup Jobs", isEnabled: false, isSelected: false },
+  { id: "greenhouse", name: "MyGreenhouse", description: "MyGreenhouse ATS Job Search", isEnabled: false, isSelected: false },
 ];
 
 export default function PipelineRunner() {
@@ -714,6 +723,13 @@ export default function PipelineRunner() {
       {activeTab === "wellfound" && (
         <div>
           <WellfoundConfigurator />
+        </div>
+      )}
+
+      {/* Tab 7: MyGreenhouse Configurator */}
+      {activeTab === "greenhouse" && (
+        <div>
+          <GreenhouseConfigurator />
         </div>
       )}
 

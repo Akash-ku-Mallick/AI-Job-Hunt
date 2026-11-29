@@ -71,6 +71,7 @@ const PORTAL_COLORS: Record<string, string> = {
   indeed: '#2164f3',
   naukri: '#275df5',
   hirist: '#00bfa5',
+  greenhouse: '#10b981',
   other: '#64748b',
 };
 
@@ -79,6 +80,7 @@ const PORTAL_NAMES: Record<string, string> = {
   indeed: 'Indeed',
   naukri: 'Naukri',
   hirist: 'Hirist',
+  greenhouse: 'Greenhouse',
   other: 'Other / Direct',
 };
 
@@ -147,6 +149,15 @@ export const CLEAN_SOURCE_EXPR = {
               ],
             },
             then: 'hirist',
+          },
+          {
+            case: {
+              $or: [
+                { $regexMatch: { input: '$$rawSource', regex: /greenhouse/i } },
+                { $regexMatch: { input: '$$rawUrl', regex: /greenhouse\.io/i } },
+              ],
+            },
+            then: 'greenhouse',
           },
         ],
         default: 'other',
@@ -700,7 +711,7 @@ export async function getPortalAnalytics(
     const d = item._id.date || 'Unknown';
     const s = item._id.source || 'other';
     if (!dailyMap.has(d)) {
-      dailyMap.set(d, { linkedin: 0, indeed: 0, naukri: 0, hirist: 0, other: 0 });
+      dailyMap.set(d, { linkedin: 0, indeed: 0, naukri: 0, hirist: 0, greenhouse: 0, other: 0 });
     }
     dailyMap.get(d)![s] = item.count;
   }
@@ -1505,6 +1516,7 @@ export async function getEfficiencyAnalytics(
     linkedin: { scraped: 0, minutes: 0 },
     naukri: { scraped: 0, minutes: 0 },
     hirist: { scraped: 0, minutes: 0 },
+    greenhouse: { scraped: 0, minutes: 0 },
   };
 
   const runsHistory = runs.map((r) => {

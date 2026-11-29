@@ -3,6 +3,7 @@ import IndeedConfigurator from '@/components/ui/IndeedConfigurator';
 import HiristConfigurator from '@/components/ui/HiristConfigurator';
 import NaukriConfigurator from '@/components/ui/NaukriConfigurator';
 import WellfoundConfigurator from '@/components/ui/WellfoundConfigurator';
+import GreenhouseConfigurator from '@/components/ui/GreenhouseConfigurator';
 import TemplateConfigurator from '@/components/ui/TemplateConfigurator';
 import AIPromptConfigurator from '@/components/ui/AIPromptConfigurator';
 import OffersTracker from '@/components/ui/OffersTracker';
@@ -28,6 +29,7 @@ export default function ConfigsPage() {
           <HiristConfigurator />
           <NaukriConfigurator />
           <WellfoundConfigurator />
+          <GreenhouseConfigurator />
           <AIPromptConfigurator />
         </div>
 

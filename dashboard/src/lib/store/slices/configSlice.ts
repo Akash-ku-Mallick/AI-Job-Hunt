@@ -192,6 +192,14 @@ export const configSlice = createSlice({
         }
       }
     );
+    builder.addMatcher(
+      configsApi.endpoints.getGreenhouseConfig.matchFulfilled,
+      (state, action) => {
+        if (action.payload) {
+          state.config.providers.greenhouse = action.payload;
+        }
+      }
+    );
 
     // 4. Provider-specific UPDATE matchers
     builder.addMatcher(
@@ -236,6 +244,15 @@ export const configSlice = createSlice({
         const updated = (action.payload as any)?.config || action.payload;
         if (updated) {
           state.config.providers.wellfound = { ...state.config.providers.wellfound, ...updated };
+        }
+      }
+    );
+    builder.addMatcher(
+      configsApi.endpoints.updateGreenhouseConfig.matchFulfilled,
+      (state, action) => {
+        const updated = (action.payload as any)?.config || action.payload;
+        if (updated) {
+          state.config.providers.greenhouse = { ...state.config.providers.greenhouse, ...updated };
         }
       }
     );

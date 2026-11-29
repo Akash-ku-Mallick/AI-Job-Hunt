@@ -1,6 +1,6 @@
 import { baseApi } from './baseApi';
 
-export type AutomationSource = 'linkedin' | 'indeed' | 'hirist' | 'naukri';
+export type AutomationSource = 'linkedin' | 'indeed' | 'hirist' | 'naukri' | 'greenhouse';
 export type AutomationQueueStatus =
   | 'pending_email'
   | 'pending_approval'
