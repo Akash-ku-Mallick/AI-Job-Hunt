@@ -1,0 +1,17 @@
+{
+  "isEnabled": false,
+  "role": "",
+  "location": "",
+  "datePosted": "past_ten_days",
+  "salaryBucket": "",
+  "workTypes": ["remote", "hybrid"],
+  "employmentTypes": ["full_time"],
+  "customUrl": "",
+  "maxJobs": 30,
+  "salaryMin": "",
+  "salaryCurrency": "USD",
+  "salaryPeriod": "Yearly",
+  "customInstructions": "",
+  "minScore": 75,
+  "llmModel": "openai/gpt-oss-120b"
+}

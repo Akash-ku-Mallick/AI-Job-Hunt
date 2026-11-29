@@ -312,6 +312,7 @@ def main():
     hirist_cfg = provider_cfg("hirist")
     naukri_cfg = provider_cfg("naukri")
     wellfound_cfg = provider_cfg("wellfound")
+    greenhouse_cfg = provider_cfg("greenhouse")
     email_cfg = load_json_config(os.path.join(root_dir, "email_config.json"))
     sender_cfg, sender_name = resolve_sender(user_doc, email_cfg)
 
@@ -320,7 +321,8 @@ def main():
         "indeed": indeed_cfg,
         "hirist": hirist_cfg,
         "naukri": naukri_cfg,
-        "wellfound": wellfound_cfg
+        "wellfound": wellfound_cfg,
+        "greenhouse": greenhouse_cfg,
     }
 
     if args.role or args.location:

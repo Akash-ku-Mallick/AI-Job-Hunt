@@ -5,6 +5,7 @@ from .indeed_provider import IndeedProvider
 from .hirist_provider import HiristProvider
 from .naukri_provider import NaukriProvider
 from .wellfound_provider import WellfoundProvider
+from .greenhouse_provider import GreenhouseProvider
 
 class ProviderRegistry:
     def __init__(self):
@@ -15,6 +16,7 @@ class ProviderRegistry:
         self.register(HiristProvider())
         self.register(NaukriProvider())
         self.register(WellfoundProvider())
+        self.register(GreenhouseProvider())
 
     def register(self, provider: BaseScraperProvider):
         self._providers[provider.provider_id.lower()] = provider
