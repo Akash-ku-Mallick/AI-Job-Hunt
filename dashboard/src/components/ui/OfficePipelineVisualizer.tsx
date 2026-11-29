@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Copy, Check, Settings2, Users, X, Play, Square, Sparkles } from "lucide-react";
+import { Copy, Check, Settings2, Users, X, Play, Square, Sparkles, Maximize2, Minimize2 } from "lucide-react";
 import { buildPipelineTelemetryState } from "@/lib/pipeline/logParser";
 import type { PipelineWorkerEvent } from "@/lib/pipeline/types";
 import { useGetMailboxQuery, useGetOutreachWorkerStatusQuery } from "@/lib/store/api/campaignsApi";
@@ -12,7 +12,7 @@ import {
   type OfficeWorkerSnapshot,
   type PlaybackProgressSnapshot,
 } from "@/lib/office/officeEngine";
-import { CANVAS_HEIGHT, CANVAS_WIDTH } from "@/lib/office/pixelSprites";
+import { BACKING_HEIGHT, BACKING_WIDTH, CANVAS_HEIGHT, CANVAS_WIDTH } from "@/lib/office/pixelSprites";
 import type { PipelineVisualizerConfig } from "@/types/configs";
 
 interface OfficePipelineVisualizerProps {
@@ -58,6 +58,7 @@ export default function OfficePipelineVisualizer({
   const [selectedWorker, setSelectedWorker] = useState<OfficeWorkerSnapshot | null>(null);
   const [hoveredName, setHoveredName] = useState<string | null>(null);
   const [playback, setPlayback] = useState<PlaybackProgressSnapshot | null>(null);
+  const [expanded, setExpanded] = useState(false);
 
   const { data: outreachWorker } = useGetOutreachWorkerStatusQuery(undefined, {
     pollingInterval: 15_000,
@@ -323,6 +324,14 @@ export default function OfficePipelineVisualizer({
               )}
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/[0.04] hover:bg-white/[0.09] text-slate-400 hover:text-slate-200 border border-white/[0.08] transition-colors cursor-pointer"
+            title={expanded ? "Restore default size" : "Expand 2D campus view"}
+          >
+            {expanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+          </button>
           <Link
             href="/configs"
             className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/[0.04] hover:bg-white/[0.09] text-slate-400 hover:text-slate-200 border border-white/[0.08] transition-colors"
@@ -333,27 +342,43 @@ export default function OfficePipelineVisualizer({
         </div>
       </div>
 
-      {/* 2D Pixel Office Canvas Viewport */}
-      <div className={`relative w-full bg-[#2b2620] flex items-center justify-center ${compact ? "h-[240px]" : "h-[300px] sm:h-[340px]"}`}>
+      {/* 2D Pixel Campus Canvas Viewport */}
+      <div
+        className={`relative w-full bg-[#6ab841] flex items-center justify-center transition-all ${
+          expanded
+            ? "aspect-[44/24] max-h-[680px]"
+            : compact
+              ? "aspect-[44/24] max-h-[300px]"
+              : "aspect-[44/24] max-h-[520px]"
+        }`}
+      >
         <canvas
           ref={canvasRef}
-          width={CANVAS_WIDTH}
-          height={CANVAS_HEIGHT}
+          width={BACKING_WIDTH}
+          height={BACKING_HEIGHT}
           onMouseMove={handleCanvasMove}
           onMouseLeave={() => {
             simRef.current?.setHoveredWorker(null);
             setHoveredName(null);
           }}
           onClick={handleCanvasClick}
-          style={{ imageRendering: "pixelated" }}
           className={`w-full h-full object-contain ${hoveredName ? "cursor-pointer" : "cursor-default"}`}
         />
 
-        {/* Room Zone Watermarks */}
-        <div className="pointer-events-none absolute bottom-2 left-3 flex items-center gap-2 text-[10px] font-mono text-white/60">
-          <span className="px-1.5 py-0.5 rounded bg-black/50 border border-white/10">1. Collect & Filter</span>
-          <span className="px-1.5 py-0.5 rounded bg-black/50 border border-white/10 hidden sm:inline">2. DB Sync & Lounge</span>
-          <span className="px-1.5 py-0.5 rounded bg-black/50 border border-white/10 hidden md:inline">3. 429 Break & Outbox</span>
+        {/* Smallville-style Live Activity Callout Card */}
+        {(playback?.active || status === "Running" || schedulerWorking) && displayTicker && (
+          <div className="pointer-events-none absolute top-2.5 right-2.5 max-w-[260px] rounded-lg bg-white/95 border-2 border-slate-800 px-2.5 py-1.5 shadow-lg text-[11px] font-mono text-slate-900 leading-snug">
+            <span className="font-bold text-sky-700">{stageInfo.label}: </span>
+            <span>{displayTicker}</span>
+          </div>
+        )}
+
+        {/* Campus Legend Pills */}
+        <div className="pointer-events-none absolute bottom-2 left-3 flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-white/90">
+          <span className="px-1.5 py-0.5 rounded bg-slate-950/75 border border-white/15">Portals Plaza</span>
+          <span className="px-1.5 py-0.5 rounded bg-slate-950/75 border border-white/15 hidden sm:inline">Filter & AI Lab</span>
+          <span className="px-1.5 py-0.5 rounded bg-slate-950/75 border border-white/15 hidden md:inline">429 Cafe</span>
+          <span className="px-1.5 py-0.5 rounded bg-slate-950/75 border border-white/15 hidden md:inline">DB Vault & Outbox</span>
         </div>
 
         {/* Selected Worker Inspector Card */}

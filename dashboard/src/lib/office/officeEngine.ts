@@ -1,10 +1,16 @@
 import type { PipelineCounts, PipelineTelemetryState } from '@/lib/pipeline/logParser';
 import type { PipelineStage, PipelineWorkerEvent } from '@/lib/pipeline/types';
 import {
+  BACKING_HEIGHT,
+  BACKING_WIDTH,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
+  RENDER_SCALE,
+  TILE_SIZE,
   WORKER_PALETTES,
   buildOfficeBackgroundCanvas,
+  drawCampusLabels,
+  drawSmallvilleBubble,
   drawWorkerSprite,
   drawWorkstationDesk,
   type Facing,
@@ -50,6 +56,7 @@ interface WaypointStep {
 
 interface OfficeWorker {
   id: string;
+  initials: string;
   label: string;
   role: string;
   provider?: string;
@@ -320,6 +327,7 @@ export class OfficeSimulation {
 
   private lastCampaignSentCount: number | null = null;
   private campaignSchedulerActive = false;
+  private envClock = 0;
 
   // Replay / Simulated playback
   private playbackMode: 'live' | 'replay' | 'simulate' = 'live';
@@ -531,34 +539,37 @@ export class OfficeSimulation {
     if (!this.workers.has('collector-bot')) {
       this.spawnWorker({
         id: 'collector-bot',
+        initials: 'CB',
         label: 'Collector Bot (You)',
         role: 'Portal Scraper & Collector',
         workStationId: 'desk_linkedin',
-        idleStationId: 'sofa_top_l',
-        breakStationId: 'break_1',
+        idleStationId: 'park_bench_1',
+        breakStationId: 'cafe_1',
       });
     }
 
     if (!this.workers.has('tier1-clerk')) {
       this.spawnWorker({
         id: 'tier1-clerk',
+        initials: 'T1',
         label: 'Tier 1 System',
         role: 'Heuristic Prefilter',
         workStationId: 'desk_tier1',
-        idleStationId: 'sofa_bot_l',
-        breakStationId: 'break_2',
+        idleStationId: 'cafe_1',
+        breakStationId: 'cafe_2',
       });
     }
 
     const llmCount = Math.min(4, Math.max(1, configuredWorkers || 3));
-    const llmIdleSlots = ['conf_west', 'conf_south', 'sofa_top_r', 'sofa_bot_r'];
-    const llmBreakSlots = ['water_cooler', 'vending', 'break_1', 'break_2'];
+    const llmIdleSlots = ['cafe_2', 'cafe_3', 'cafe_4', 'park_bench_2'];
+    const llmBreakSlots = ['water_cooler', 'vending', 'cafe_3', 'cafe_4'];
     for (let i = 1; i <= llmCount; i++) {
       const id = `llm-${i}`;
       desiredIds.push(id);
       if (!this.workers.has(id)) {
         this.spawnWorker({
           id,
+          initials: `A${i}`,
           label: `AI Analyst #${i}`,
           role: 'Tier 2 LLM Scorer',
           workStationId: `desk_llm_${i}`,
@@ -572,6 +583,7 @@ export class OfficeSimulation {
     if (!this.workers.has('sync-coord')) {
       this.spawnWorker({
         id: 'sync-coord',
+        initials: 'DB',
         label: 'DB Coordinator',
         role: 'MongoDB Sync',
         workStationId: 'conf_north',
@@ -585,8 +597,9 @@ export class OfficeSimulation {
       if (!this.workers.has('auto-apply')) {
         this.spawnWorker({
           id: 'auto-apply',
+          initials: 'OB',
           label: 'Outreach Bot',
-          role: 'Auto-Apply Dispatcher',
+          role: 'Auto-Apply & Campaigns',
           workStationId: 'dispatch_desk',
           idleStationId: 'armchair',
           breakStationId: 'vending',
@@ -992,6 +1005,7 @@ export class OfficeSimulation {
 
   private spawnWorker(cfg: {
     id: string;
+    initials: string;
     label: string;
     role: string;
     provider?: string;
@@ -999,7 +1013,7 @@ export class OfficeSimulation {
     idleStationId: string;
     breakStationId: string;
   }) {
-    const station = STATIONS[cfg.idleStationId] || STATIONS.sofa_top_l;
+    const station = STATIONS[cfg.idleStationId] || STATIONS.park_bench_1;
     const pos = tileToPixel(station.col, station.row);
     const palette = WORKER_PALETTES[cfg.id] || WORKER_PALETTES['llm-1'];
     this.workers.set(cfg.id, {
@@ -1054,7 +1068,8 @@ export class OfficeSimulation {
 
   public update(dtSeconds: number) {
     const dt = Math.min(0.1, dtSeconds) * this.speedMultiplier;
-    const walkSpeed = 58; // px / sec so cross-room transitions are crisp
+    this.envClock += dt;
+    const walkSpeed = 62; // px / sec across campus avenues
     const now = performance.now();
 
     // 1. Advance Replay or Simulated E2E playback
@@ -1177,8 +1192,19 @@ export class OfficeSimulation {
   }
 
   public render(ctx: CanvasRenderingContext2D) {
+    // Pass 1: Crisp 2x pixel-art terrain, buildings, props, and workers
+    ctx.setTransform(RENDER_SCALE, 0, 0, RENDER_SCALE, 0, 0);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(this.bgCanvas, 0, 0);
+
+    // Subtle ambient town life: pond water shimmer & DB Vault server LEDs
+    const shimmerPhase = Math.floor(this.envClock * 2.5) % 4;
+    ctx.fillStyle = '#bfdbfe';
+    ctx.fillRect((2 + (shimmerPhase % 2)) * TILE_SIZE + 5, 16 * TILE_SIZE + 8, 5, 1);
+    ctx.fillRect((3 - (shimmerPhase % 2)) * TILE_SIZE + 4, 17 * TILE_SIZE + 10, 6, 1);
+    ctx.fillStyle = shimmerPhase % 2 === 0 ? '#34d399' : '#38bdf8';
+    ctx.fillRect(41 * TILE_SIZE + 2, 3 * TILE_SIZE + 5, 2, 2);
+    ctx.fillRect(41 * TILE_SIZE + 2, 6 * TILE_SIZE + 5, 2, 2);
 
     // Light up workstation monitors when actively worked on
     for (const w of this.workers.values()) {
@@ -1197,7 +1223,7 @@ export class OfficeSimulation {
       const st = stId ? STATIONS[stId] : undefined;
       if (st?.deskPixel) {
         ctx.fillStyle = '#f43f5e';
-        ctx.fillRect(st.deskPixel.x + 28, st.deskPixel.y - 8, 5, 5);
+        ctx.fillRect(st.deskPixel.x + 27, st.deskPixel.y - 8, 5, 5);
       }
     }
 
@@ -1219,71 +1245,54 @@ export class OfficeSimulation {
       ctx.fillRect(ex + 1, ey + 1, 6, 1);
     }
 
-    // Speech bubbles & floating badges
+    // Pass 2: Native 2x (1408x768) razor-sharp signs, zone plates, speech bubbles & badges
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+
+    drawCampusLabels(ctx);
+
     if (this.showSpeechBubbles) {
       for (const w of sorted) {
-        if (!w.bubbleText) continue;
-        this.drawSpeechBubble(ctx, w.x, w.y - 24, w.bubbleText, w.bubbleTone);
+        if (w.bubbleText) {
+          drawSmallvilleBubble(ctx, w.x, w.y - 23, w.initials, w.bubbleText, w.bubbleTone);
+        } else if (w.state === 'idle' && w.id === 'collector-bot' && this.pipelineStatus === 'Idle') {
+          drawSmallvilleBubble(ctx, w.x, w.y - 23, w.initials, 'Ready', 'info');
+        }
       }
     }
 
     for (const b of this.badges) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, Math.min(1, b.life / b.maxLife));
-      ctx.font = 'bold 8px monospace';
+      ctx.font = 'bold 15px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textAlign = 'center';
+      const bx = Math.round(b.x * RENDER_SCALE);
+      const by = Math.round(b.y * RENDER_SCALE);
       ctx.fillStyle = '#090d16';
-      ctx.fillText(b.text, Math.round(b.x) + 1, Math.round(b.y) + 1);
+      ctx.fillText(b.text, bx + 2, by + 2);
       ctx.fillStyle = b.color;
-      ctx.fillText(b.text, Math.round(b.x), Math.round(b.y));
+      ctx.fillText(b.text, bx, by);
       ctx.restore();
     }
 
     if (this.hoveredWorkerId || this.selectedWorkerId) {
       const target = this.workers.get(this.hoveredWorkerId || this.selectedWorkerId || '');
       if (target) {
-        ctx.font = 'bold 7px monospace';
+        ctx.font = 'bold 13px ui-sans-serif, system-ui, -apple-system, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-        const textW = ctx.measureText(target.label).width + 6;
-        ctx.fillRect(Math.round(target.x - textW / 2), Math.round(target.y + 4), Math.round(textW), 10);
-        ctx.fillStyle = '#e2e8f0';
-        ctx.fillText(target.label, Math.round(target.x), Math.round(target.y + 11));
+        const tx = Math.round(target.x * RENDER_SCALE);
+        const ty = Math.round(target.y * RENDER_SCALE);
+        const textW = ctx.measureText(target.label).width + 16;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+        ctx.fillRect(Math.round(tx - textW / 2), ty + 8, Math.round(textW), 22);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(target.label, tx, ty + 23);
       }
     }
 
+    void BACKING_WIDTH;
+    void BACKING_HEIGHT;
     void CANVAS_WIDTH;
     void CANVAS_HEIGHT;
-  }
-
-  private drawSpeechBubble(
-    ctx: CanvasRenderingContext2D,
-    cx: number,
-    y: number,
-    text: string,
-    tone: 'info' | 'success' | 'warn' | 'error'
-  ) {
-    ctx.font = 'bold 7px monospace';
-    const padding = 4;
-    const textWidth = Math.min(72, ctx.measureText(text).width);
-    const boxW = Math.round(textWidth + padding * 2);
-    const boxH = 11;
-    const bx = Math.max(4, Math.min(CANVAS_WIDTH - boxW - 4, Math.round(cx - boxW / 2)));
-    const by = Math.max(2, Math.round(y - boxH));
-
-    const border =
-      tone === 'success' ? '#10b981' :
-      tone === 'warn' ? '#f59e0b' :
-      tone === 'error' ? '#f43f5e' : '#38bdf8';
-
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-    ctx.fillRect(bx, by, boxW, boxH);
-    ctx.strokeStyle = border;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(bx + 0.5, by + 0.5, boxW - 1, boxH - 1);
-
-    ctx.fillStyle = '#f8fafc';
-    ctx.textAlign = 'center';
-    ctx.fillText(text.slice(0, 14), bx + boxW / 2, by + 8);
   }
 }
