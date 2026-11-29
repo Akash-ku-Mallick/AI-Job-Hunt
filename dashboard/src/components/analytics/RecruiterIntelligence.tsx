@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import {
   ResponsiveContainer,
@@ -23,8 +23,9 @@ import {
   ExternalLink,
 } from "lucide-react";
 import toast from "react-hot-toast";
-import { RecruiterAnalyticsResponse } from "@/lib/analytics/aggregations";
 import EmailThreadBadge from "@/components/ui/EmailThreadBadge";
+import { useGetRecruiterAnalyticsQuery } from "@/lib/store/api/analyticsApi";
+import { useRunEmailThreadActionMutation } from "@/lib/store/api/emailThreadsApi";
 
 interface RecruiterIntelligenceProps {
   range: string;
@@ -37,40 +38,20 @@ export default function RecruiterIntelligence({
   startDate,
   endDate,
 }: RecruiterIntelligenceProps) {
-  const [data, setData] = useState<RecruiterAnalyticsResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [syncing, setSyncing] = useState<boolean>(false);
+  const {
+    data: res,
+    isFetching: loading,
+    refetch: loadAnalytics,
+  } = useGetRecruiterAnalyticsQuery({ range, startDate, endDate });
+  const data = res?.success ? res.data ?? null : null;
+
+  const [runEmailThreadAction, { isLoading: syncing }] = useRunEmailThreadActionMutation();
   const [threadFilter, setThreadFilter] = useState<"all" | "succeeded" | "failed">("all");
 
-  const loadAnalytics = useCallback(() => {
-    let url = `/api/analytics/recruiters?range=${range}`;
-    if (range === "custom" && startDate && endDate) {
-      url += `&startDate=${startDate}&endDate=${endDate}`;
-    }
-    setLoading(true);
-    fetch(url)
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success && json.data) setData(json.data);
-      })
-      .catch((err) => console.error("Error loading recruiter analytics:", err))
-      .finally(() => setLoading(false));
-  }, [range, startDate, endDate]);
-
-  useEffect(() => {
-    loadAnalytics();
-  }, [loadAnalytics]);
-
   const handleSyncThreads = async () => {
-    setSyncing(true);
     try {
-      const res = await fetch("/api/email/threads", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "sync" }),
-      });
-      const json = await res.json();
-      if (res.ok && json.success) {
+      const json = await runEmailThreadAction({ action: "sync" }).unwrap();
+      if (json.success) {
         toast.success(
           `Synced! ${json.processed ?? 0} matched replies, ${json.silentFailedMarked ?? 0} silent failures flagged.`
         );
@@ -78,10 +59,9 @@ export default function RecruiterIntelligence({
       } else {
         toast.error(json.error || "Sync failed");
       }
-    } catch {
-      toast.error("Failed to sync email threads");
-    } finally {
-      setSyncing(false);
+    } catch (err: unknown) {
+      const msg = (err as { data?: { error?: string } })?.data?.error || "Failed to sync email threads";
+      toast.error(msg);
     }
   };
 

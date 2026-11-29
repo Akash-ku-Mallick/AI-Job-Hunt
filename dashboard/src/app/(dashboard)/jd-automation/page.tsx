@@ -9,6 +9,7 @@ import JdParsedResult from "./components/JdParsedResult";
 import OutreachSuite from "./components/OutreachSuite";
 
 import { useAnalyzeJdMutation } from "@/lib/store/api/jdAutomationApi";
+import { authorizedStreamPost } from "@/lib/store/api/streamClient";
 import { useDeleteJobMutation } from "@/lib/store/api/jobsApi";
 import { useAppDispatch, useAppSelector } from "@/lib/store/hooks";
 import { clearForwardedJob } from "@/lib/store/slices/jdAutomationSlice";
@@ -122,14 +123,10 @@ export default function JDAutomationAnalyzePage() {
 
         // Step 2: Launch Progressive Background SSE Enrichment
         try {
-          const enrichResp = await fetch("/api/jd-automation/enrich", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              url: payload.url,
-              text: payload.text,
-              referenceUrl: data.job?.ReferenceURL,
-            }),
+          const enrichResp = await authorizedStreamPost("/jd-automation/enrich", {
+            url: payload.url,
+            text: payload.text,
+            referenceUrl: data.job?.ReferenceURL,
           });
 
           if (enrichResp.ok && enrichResp.body) {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState } from "react";
 import {
   Search,
   ExternalLink,
@@ -19,6 +19,10 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useConfirm } from "@/components/ui/ConfirmModalProvider";
+import {
+  useGetAnalyticsQueueQuery,
+  useMutateAnalyticsQueueMutation,
+} from "@/lib/store/api/analyticsApi";
 
 export interface ContactInfo {
   id: string;
@@ -54,49 +58,37 @@ const PORTAL_COLORS: Record<string, { bg: string; text: string; border: string }
 export default function UntouchedLeadsQueue() {
   const confirm = useConfirm();
 
-  const [leads, setLeads] = useState<QualifiedLead[]>([]);
-  const [stats, setStats] = useState({ totalUntouched: 0, withDirectEmail: 0, needsContact: 0 });
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState("all");
   const [emailFilter, setEmailFilter] = useState<"all" | "true" | "false">("all");
   const [sortField, setSortField] = useState<"score" | "date">("score");
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [copiedEmail, setCopiedEmail] = useState<string | null>(null);
-  const [actionLoading, setActionLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  const fetchQueue = useCallback(async () => {
-    try {
-      setLoading(true);
-      const params = new URLSearchParams();
-      if (sourceFilter !== "all") params.set("source", sourceFilter);
-      if (search.trim()) params.set("search", search.trim());
-      if (emailFilter !== "all") params.set("hasEmail", emailFilter);
-      params.set("sort", sortField);
-      params.set("page", page.toString());
-      params.set("limit", "25");
+  const {
+    data: queueRes,
+    isFetching: loading,
+    refetch: fetchQueue,
+  } = useGetAnalyticsQueueQuery({
+    source: sourceFilter,
+    search,
+    hasEmail: emailFilter,
+    sort: sortField,
+    page,
+    limit: 25,
+  });
 
-      const res = await fetch(`/api/analytics/queue?${params.toString()}`);
-      const json = await res.json();
+  const [mutateQueue, { isLoading: actionLoading }] = useMutateAnalyticsQueueMutation();
 
-      if (json.success && json.data) {
-        setLeads(json.data.jobs || []);
-        setStats(json.data.stats || { totalUntouched: 0, withDirectEmail: 0, needsContact: 0 });
-        setTotalPages(json.data.totalPages || 1);
-      }
-    } catch (err) {
-      console.error("Error fetching queue:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [sourceFilter, search, emailFilter, sortField, page]);
-
-  useEffect(() => {
-    fetchQueue();
-  }, [fetchQueue]);
+  const leads: QualifiedLead[] = (queueRes?.success ? queueRes.data?.jobs : undefined) ?? [];
+  const stats = (queueRes?.success ? queueRes.data?.stats : undefined) ?? {
+    totalUntouched: 0,
+    withDirectEmail: 0,
+    needsContact: 0,
+  };
+  const totalPages = (queueRes?.success ? queueRes.data?.totalPages : undefined) ?? 1;
 
   const copyToClipboard = (email: string) => {
     navigator.clipboard.writeText(email);
@@ -145,17 +137,11 @@ export default function UntouchedLeadsQueue() {
     if (!ok) return;
 
     try {
-      setActionLoading(true);
-      const res = await fetch("/api/analytics/queue", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "mark_outreach",
-          jobId,
-          recipientEmail: recipient,
-        }),
-      });
-      const data = await res.json();
+      const data = await mutateQueue({
+        action: "mark_outreach",
+        jobId,
+        recipientEmail: recipient,
+      }).unwrap();
       if (data.success) {
         setStatusMessage(`Marked ${company} as Outreach Sent.`);
         setTimeout(() => setStatusMessage(null), 3000);
@@ -168,8 +154,6 @@ export default function UntouchedLeadsQueue() {
       }
     } catch (err) {
       console.error("Error marking outreach:", err);
-    } finally {
-      setActionLoading(false);
     }
   };
 
@@ -195,16 +179,10 @@ export default function UntouchedLeadsQueue() {
     if (!ok) return;
 
     try {
-      setActionLoading(true);
-      const res = await fetch("/api/analytics/queue", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "mark_outreach",
-          jobIds: Array.from(selectedIds),
-        }),
-      });
-      const data = await res.json();
+      const data = await mutateQueue({
+        action: "mark_outreach",
+        jobIds: Array.from(selectedIds),
+      }).unwrap();
       if (data.success) {
         setStatusMessage(`Successfully marked ${selectedIds.size} opportunities as Outreach Sent.`);
         setTimeout(() => setStatusMessage(null), 3500);
@@ -213,8 +191,6 @@ export default function UntouchedLeadsQueue() {
       }
     } catch (err) {
       console.error("Error batch marking outreach:", err);
-    } finally {
-      setActionLoading(false);
     }
   };
 
@@ -239,17 +215,11 @@ export default function UntouchedLeadsQueue() {
     if (!ok) return;
 
     try {
-      setActionLoading(true);
-      const res = await fetch("/api/analytics/queue", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "dismiss",
-          jobId,
-          reason: "manual_reject",
-        }),
-      });
-      const data = await res.json();
+      const data = await mutateQueue({
+        action: "dismiss",
+        jobId,
+        reason: "manual_reject",
+      }).unwrap();
       if (data.success) {
         setStatusMessage(`Dismissed ${company}.`);
         setTimeout(() => setStatusMessage(null), 3000);
@@ -262,8 +232,6 @@ export default function UntouchedLeadsQueue() {
       }
     } catch (err) {
       console.error("Error dismissing lead:", err);
-    } finally {
-      setActionLoading(false);
     }
   };
 

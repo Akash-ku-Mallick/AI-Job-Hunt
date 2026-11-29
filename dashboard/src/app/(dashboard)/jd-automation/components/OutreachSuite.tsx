@@ -38,6 +38,7 @@ import {
   useWriteOutreachMessageMutation,
   TailoredResume,
 } from "@/lib/store/api/jdAutomationApi";
+import { authorizedStreamPost } from "@/lib/store/api/streamClient";
 
 interface OutreachSuiteProps {
   result: ParseResponse;
@@ -361,14 +362,10 @@ export default function OutreachSuite({
     setRefineStatus("Initiating refinement request...");
 
     try {
-      const res = await fetch("/api/jd-automation/prompt", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          context: emailBody,
-          prompt: refinePrompt.trim(),
-          channel: "email"
-        })
+      const res = await authorizedStreamPost("/jd-automation/prompt", {
+        context: emailBody,
+        prompt: refinePrompt.trim(),
+        channel: "email"
       });
 
       if (!res.ok) throw new Error(`Server returned error: ${res.statusText}`);

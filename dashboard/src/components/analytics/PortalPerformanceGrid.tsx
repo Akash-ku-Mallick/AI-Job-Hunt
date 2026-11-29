@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React from "react";
 import {
   ResponsiveContainer,
   AreaChart,
@@ -12,7 +12,7 @@ import {
   Legend,
 } from "recharts";
 import { Globe, Award, AlertCircle, ArrowUpRight, CheckCircle2, ShieldAlert } from "lucide-react";
-import { PortalAnalyticsResponse } from "@/lib/analytics/aggregations";
+import { useGetPortalAnalyticsQuery } from "@/lib/store/api/analyticsApi";
 
 interface PortalPerformanceGridProps {
   range: string;
@@ -25,23 +25,12 @@ export default function PortalPerformanceGrid({
   startDate,
   endDate,
 }: PortalPerformanceGridProps) {
-  const [data, setData] = useState<PortalAnalyticsResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-
-  useEffect(() => {
-    let url = `/api/analytics/portals?range=${range}`;
-    if (range === "custom" && startDate && endDate) {
-      url += `&startDate=${startDate}&endDate=${endDate}`;
-    }
-    setLoading(true);
-    fetch(url)
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success && json.data) setData(json.data);
-      })
-      .catch((err) => console.error("Error loading portals analytics:", err))
-      .finally(() => setLoading(false));
-  }, [range, startDate, endDate]);
+  const { data: res, isFetching: loading } = useGetPortalAnalyticsQuery({
+    range,
+    startDate,
+    endDate,
+  });
+  const data = res?.success ? res.data ?? null : null;
 
   if (loading && !data) {
     return (

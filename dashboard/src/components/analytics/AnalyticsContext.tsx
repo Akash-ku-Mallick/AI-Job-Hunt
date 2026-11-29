@@ -1,8 +1,9 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { useSearchParams, useRouter, usePathname } from "next/navigation";
+import React, { createContext, useContext, useState, useCallback } from "react";
+import { useSearchParams, usePathname } from "next/navigation";
 import { OverviewAnalyticsResponse } from "@/lib/analytics/aggregations";
+import { useGetOverviewAnalyticsQuery } from "@/lib/store/api/analyticsApi";
 
 interface AnalyticsContextType {
   range: string;
@@ -22,7 +23,6 @@ const AnalyticsContext = createContext<AnalyticsContextType | undefined>(undefin
 
 export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
   const searchParams = useSearchParams();
-  const router = useRouter();
   const pathname = usePathname();
 
   const initialRange = searchParams.get("range") || "30d";
@@ -32,9 +32,14 @@ export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
   const [range, setRangeState] = useState<string>(initialRange);
   const [startDate, setStartDateState] = useState<string>(initialStart);
   const [endDate, setEndDateState] = useState<string>(initialEnd);
-  const [overviewData, setOverviewData] = useState<OverviewAnalyticsResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
   const [refreshKey, setRefreshKey] = useState<number>(0);
+
+  const {
+    data: overviewRes,
+    isFetching: loading,
+    refetch,
+  } = useGetOverviewAnalyticsQuery({ range, startDate, endDate });
+  const overviewData = overviewRes?.success ? overviewRes.data ?? null : null;
 
   // Sync state with URL without full reload
   const updateUrl = useCallback(
@@ -70,31 +75,9 @@ export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
     updateUrl("custom", startDate, d);
   };
 
-  const fetchOverview = useCallback(async () => {
-    setLoading(true);
-    let url = `/api/analytics/overview?range=${range}`;
-    if (range === "custom" && startDate && endDate) {
-      url += `&startDate=${startDate}&endDate=${endDate}`;
-    }
-    try {
-      const res = await fetch(url);
-      const json = await res.json();
-      if (json.success && json.data) {
-        setOverviewData(json.data);
-      }
-    } catch (err) {
-      console.error("Error loading overview analytics:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [range, startDate, endDate]);
-
-  useEffect(() => {
-    fetchOverview();
-  }, [fetchOverview, refreshKey]);
-
   const refreshOverview = () => {
     setRefreshKey((prev) => prev + 1);
+    refetch();
   };
 
   const exportCsv = () => {

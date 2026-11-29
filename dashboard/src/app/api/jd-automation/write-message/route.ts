@@ -5,7 +5,7 @@ import path from 'path';
 import { requireAuth } from '@/app/lib/auth';
 import { runPythonJson } from '@/app/lib/python';
 
-const KINDS = ['email', 'followup', 'linkedin_note', 'inmail', 'whatsapp'] as const;
+const KINDS = ['email', 'followup', 'linkedin_note', 'inmail', 'whatsapp', 'reply'] as const;
 
 interface WriteMessageResult {
   success: boolean;

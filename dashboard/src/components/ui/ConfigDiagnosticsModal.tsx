@@ -21,66 +21,49 @@ import {
 } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/lib/store/hooks';
 import { dismissHealthCheck } from '@/lib/store/slices/uiSlice';
+import {
+  useLazyGetSystemHealthQuery,
+  type SystemHealthCheckItem,
+  type SystemHealthResponse,
+} from '@/lib/store/api/systemApi';
 
-export interface HealthCheckItem {
-  id: string;
-  name: string;
-  category: 'DATABASE' | 'PYTHON' | 'STORAGE' | 'AI' | 'EMAIL' | 'BROWSER' | 'RESUME' | 'AUTH';
-  status: 'PASS' | 'WARN' | 'FAIL';
-  required: boolean;
-  message: string;
-  details?: string;
-  fixGuide?: string;
-}
-
-interface HealthResponse {
-  timestamp: string;
-  overallStatus: 'PASS' | 'WARN' | 'FAIL';
-  passedCount: number;
-  totalCount: number;
-  checks: HealthCheckItem[];
-}
+export type HealthCheckItem = SystemHealthCheckItem;
+type HealthResponse = SystemHealthResponse;
 
 export default function ConfigDiagnosticsModal() {
   const dispatch = useAppDispatch();
   const healthCheckDismissed = useAppSelector((state) => state.ui.healthCheckDismissed);
   const [mounted, setMounted] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
   const [data, setData] = useState<HealthResponse | null>(null);
   const [expandedCheck, setExpandedCheck] = useState<string | null>(null);
   const [hasAutoOpened, setHasAutoOpened] = useState(false);
+  const [triggerHealth, { isFetching: isLoading }] = useLazyGetSystemHealthQuery();
 
   const fetchHealth = async (manual = false) => {
-    setIsLoading(true);
     try {
-      const res = await fetch(manual ? '/api/system/health?refresh=1' : '/api/system/health');
-      if (res.ok) {
-        const json: HealthResponse = await res.json();
-        setData(json);
+      const json = await triggerHealth({ refresh: manual }).unwrap();
+      setData(json);
 
-        // Auto-open only when a REQUIRED check has failed, and only once per
-        // browser session (sessionStorage remembers a prior dismissal).
-        if (!manual && !hasAutoOpened) {
-          const hasRequiredFailures = json.checks.some(
-            (c) => c.status === 'FAIL' && c.required
-          );
-          let dismissedThisSession = false;
-          try {
-            dismissedThisSession = window.sessionStorage.getItem('configDiagnosticsDismissed') === '1';
-          } catch {
-            // sessionStorage unavailable (private mode, etc.) - fall back to not dismissed
-          }
-          if (hasRequiredFailures && !dismissedThisSession && !healthCheckDismissed) {
-            setIsOpen(true);
-            setHasAutoOpened(true);
-          }
+      // Auto-open only when a REQUIRED check has failed, and only once per
+      // browser session (sessionStorage remembers a prior dismissal).
+      if (!manual && !hasAutoOpened) {
+        const hasRequiredFailures = json.checks.some(
+          (c) => c.status === 'FAIL' && c.required
+        );
+        let dismissedThisSession = false;
+        try {
+          dismissedThisSession = window.sessionStorage.getItem('configDiagnosticsDismissed') === '1';
+        } catch {
+          // sessionStorage unavailable (private mode, etc.) - fall back to not dismissed
+        }
+        if (hasRequiredFailures && !dismissedThisSession && !healthCheckDismissed) {
+          setIsOpen(true);
+          setHasAutoOpened(true);
         }
       }
     } catch (err) {
       console.error('Failed to run configuration diagnostics:', err);
-    } finally {
-      setIsLoading(false);
     }
   };
 

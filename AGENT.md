@@ -37,5 +37,6 @@ The **AI Job Hunt Platform** runs as three coordinated layers backed by **MongoD
 ## 4. Coding & Safety Conventions
 
 - Always enforce multi-user data isolation (`userId` scoping) on candidate APIs and `requireAdmin()` + `admin_audit_logs` on `/api/admin/*`.
+- **Dashboard Client API Rule (Strict)**: Never call raw `fetch()` from dashboard client components, pages, or contexts. All client-to-API requests MUST go through RTK Query endpoints injected into `dashboard/src/lib/store/api/baseApi.ts` (or `authorizedStreamPost()` in `dashboard/src/lib/store/api/streamClient.ts` for incremental `ReadableStream` NDJSON responses) so `Authorization: Bearer <token>`, automatic `401` refresh via `/api/auth/refresh`, and cache-tag invalidation apply uniformly. Enforced by ESLint `no-restricted-globals` in `dashboard/eslint.config.mjs`.
 - Never ingest unrelated emails in `email_watcher.py`—only track threads matching known `email_threads` `Message-ID`s or bounce targets.
 - Never commit `.env`, `.pipeline_auth.json`, credentials, or generated lock/log runtime files.

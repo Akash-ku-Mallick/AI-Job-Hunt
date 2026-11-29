@@ -48,7 +48,7 @@ export interface TailoredResume {
   jdKeys?: string[];
 }
 
-export type OutreachMessageKind = 'email' | 'followup' | 'linkedin_note' | 'inmail' | 'whatsapp';
+export type OutreachMessageKind = 'email' | 'followup' | 'linkedin_note' | 'inmail' | 'whatsapp' | 'reply';
 
 export interface WriteMessageRequest {
   kind: OutreachMessageKind;

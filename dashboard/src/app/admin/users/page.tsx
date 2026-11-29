@@ -1,20 +1,22 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Search, RefreshCw, Shield, UserCheck, UserX } from "lucide-react";
+import { Search, RefreshCw, Shield, UserCheck, UserX, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
+import DarkSelect from "@/components/ui/DarkSelect";
 import { useAppSelector } from "@/lib/store/hooks";
+import {
+  useGetAdminUsersQuery,
+  useUpdateAdminUserMutation,
+} from "@/lib/store/api/adminApi";
 
 export default function AdminUsersPage() {
   const { user: currentUser } = useAppSelector((s) => s.auth);
-  const [users, setUsers] = useState<any[]>([]);
-  const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [role, setRole] = useState("all");
-  const [loading, setLoading] = useState(true);
   const [isSubdomain, setIsSubdomain] = useState(true);
 
   useEffect(() => {
@@ -23,66 +25,66 @@ export default function AdminUsersPage() {
     }
   }, []);
 
-  const loadUsers = useCallback(() => {
-    setLoading(true);
-    const qs = new URLSearchParams({
-      page: String(page),
-      limit: "20",
-      search,
-      role,
-    });
-    fetch(`/api/admin/users?${qs.toString()}`)
-      .then((r) => r.json())
-      .then((j) => {
-        if (j.success && j.data) {
-          setUsers(j.data.users || []);
-          setTotal(j.data.total || 0);
-          setTotalPages(j.data.totalPages || 1);
-        }
-      })
-      .finally(() => setLoading(false));
-  }, [page, search, role]);
-
   useEffect(() => {
-    const t = setTimeout(loadUsers, 200);
+    const t = setTimeout(() => setDebouncedSearch(search), 200);
     return () => clearTimeout(t);
-  }, [loadUsers]);
+  }, [search]);
+
+  const {
+    data: res,
+    isFetching: loading,
+    refetch: loadUsers,
+  } = useGetAdminUsersQuery({
+    page,
+    limit: 20,
+    search: debouncedSearch,
+    role,
+  });
+
+  const [updateAdminUser] = useUpdateAdminUserMutation();
+  const [mutatingUserId, setMutatingUserId] = useState<string | null>(null);
+
+  const users: any[] = res?.success ? res.data?.users || [] : [];
+  const total: number = res?.success ? res.data?.total || 0 : 0;
+  const totalPages: number = res?.success ? res.data?.totalPages || 1 : 1;
 
   const toggleActive = async (u: any) => {
+    setMutatingUserId(u._id);
     try {
-      const res = await fetch(`/api/admin/users/${u._id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isActive: !u.isActive }),
-      });
-      const json = await res.json();
-      if (res.ok && json.success) {
+      const json = await updateAdminUser({
+        id: u._id,
+        patch: { isActive: !u.isActive },
+      }).unwrap();
+      if (json.success) {
         toast.success(`${u.email} ${u.isActive ? "deactivated" : "activated"}`);
         loadUsers();
       } else {
         toast.error(json.error || "Update failed");
       }
-    } catch {
-      toast.error("Failed to update user");
+    } catch (err: unknown) {
+      toast.error((err as { data?: { error?: string } })?.data?.error || "Failed to update user");
+    } finally {
+      setMutatingUserId((prev) => (prev === u._id ? null : prev));
     }
   };
 
   const changeRole = async (u: any, newRole: string) => {
+    setMutatingUserId(u._id);
     try {
-      const res = await fetch(`/api/admin/users/${u._id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userType: newRole }),
-      });
-      const json = await res.json();
-      if (res.ok && json.success) {
+      const json = await updateAdminUser({
+        id: u._id,
+        patch: { userType: newRole },
+      }).unwrap();
+      if (json.success) {
         toast.success(`Updated role for ${u.email} to ${newRole}`);
         loadUsers();
       } else {
         toast.error(json.error || "Role update failed");
       }
-    } catch {
-      toast.error("Failed to update role");
+    } catch (err: unknown) {
+      toast.error((err as { data?: { error?: string } })?.data?.error || "Failed to update role");
+    } finally {
+      setMutatingUserId((prev) => (prev === u._id ? null : prev));
     }
   };
 
@@ -157,15 +159,22 @@ export default function AdminUsersPage() {
                 </td>
                 <td className="py-3 px-2">
                   {currentUser?.userType === "superadmin" && currentUser._id !== u._id ? (
-                    <select
+                    <DarkSelect
+                      instanceId={`admin-role-${u._id}`}
+                      compact
+                      accentColor="amber"
+                      isDisabled={mutatingUserId === u._id}
+                      className={`min-w-[120px] ${mutatingUserId === u._id ? "opacity-60" : ""}`}
+                      options={[
+                        { value: "user", label: "user" },
+                        { value: "admin", label: "admin" },
+                        { value: "superadmin", label: "superadmin" },
+                      ]}
                       value={u.userType}
-                      onChange={(e) => changeRole(u, e.target.value)}
-                      className="bg-black/40 border border-white/[0.08] rounded px-2 py-1 text-[11px] font-mono text-amber-300"
-                    >
-                      <option value="user">user</option>
-                      <option value="admin">admin</option>
-                      <option value="superadmin">superadmin</option>
-                    </select>
+                      onChange={(val) => {
+                        if (val && String(val) !== u.userType) changeRole(u, String(val));
+                      }}
+                    />
                   ) : (
                     <span className="font-mono text-[11px] text-amber-300 inline-flex items-center gap-1">
                       <Shield size={11} />
@@ -196,13 +205,20 @@ export default function AdminUsersPage() {
                     <button
                       type="button"
                       onClick={() => toggleActive(u)}
-                      className={`px-2 py-1 rounded text-[11px] inline-flex items-center gap-1 cursor-pointer ${
+                      disabled={mutatingUserId === u._id}
+                      className={`px-2 py-1 rounded text-[11px] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                         u.isActive
                           ? "bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
                           : "bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
                       }`}
                     >
-                      {u.isActive ? <UserX size={11} /> : <UserCheck size={11} />}
+                      {mutatingUserId === u._id ? (
+                        <Loader2 size={11} className="animate-spin" />
+                      ) : u.isActive ? (
+                        <UserX size={11} />
+                      ) : (
+                        <UserCheck size={11} />
+                      )}
                       <span>{u.isActive ? "Deactivate" : "Activate"}</span>
                     </button>
                   )}

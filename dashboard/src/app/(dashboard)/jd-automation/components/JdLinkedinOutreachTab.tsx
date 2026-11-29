@@ -1,14 +1,14 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { 
-  Send, 
-  Copy, 
-  ExternalLink, 
-  Sparkles, 
-  Loader2, 
-  CheckCircle2, 
-  User, 
+import {
+  Send,
+  Copy,
+  ExternalLink,
+  Sparkles,
+  Loader2,
+  CheckCircle2,
+  User,
   FileText,
   AlertCircle
 } from "lucide-react";
@@ -21,6 +21,7 @@ const LinkedinIcon = ({ className = "w-4 h-4" }: { className?: string }) => (
 import { toast } from "react-hot-toast";
 import { ParseResponse, HRContact } from "../types";
 import { useRecordJdOutreachMutation, useRefineEmailPromptMutation, useWriteOutreachMessageMutation } from "@/lib/store/api/jdAutomationApi";
+import { authorizedStreamPost } from "@/lib/store/api/streamClient";
 import { useGetProfileQuery } from "@/lib/store/api/profileApi";
 
 interface JdLinkedinOutreachTabProps {
@@ -38,11 +39,11 @@ export default function JdLinkedinOutreachTab({
   const defaultUrl = selectedContact?.linkedinUrl || "";
   const [linkedinUrl, setLinkedinUrl] = useState(defaultUrl);
   const [mode, setMode] = useState<"note" | "inmail">("note");
-  
+
   // Plain starting text (saved-template mode). "Write with AI" replaces it with an AI-written message.
   const { data: profile } = useGetProfileQuery();
   const candidateName = profile?.name || "";
-  const defaultNotePitch = result.linkedinDraft || 
+  const defaultNotePitch = result.linkedinDraft ||
     `Hi ${selectedContact?.firstName || "there"}, I applied for the ${job?.Title || "role"} role at ${job?.Company || "your company"} and would like to connect.${candidateName ? ` - ${candidateName}` : ""}`;
 
   const defaultInmailPitch = `Hi ${selectedContact?.firstName || "there"},\n\nI applied for the ${job?.Title || "role"} role at ${job?.Company || "your company"} and my background lines up with the requirements.\n\nI would be glad to share details or a few project examples.\n\nBest,\n${candidateName}`;
@@ -91,16 +92,12 @@ export default function JdLinkedinOutreachTab({
     setRefinementStatus("Initiating pitch refinement...");
 
     try {
-      const res = await fetch("/api/jd-automation/prompt", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          context: pitchText,
-          prompt: refinePrompt.trim(),
-          channel: "linkedin",
-          mode: mode,
-          maxChars: mode === "note" ? 300 : 1200,
-        }),
+      const res = await authorizedStreamPost("/jd-automation/prompt", {
+        context: pitchText,
+        prompt: refinePrompt.trim(),
+        channel: "linkedin",
+        mode,
+        maxChars: mode === "note" ? 300 : 1200,
       });
 
       if (!res.ok) {
@@ -285,22 +282,20 @@ export default function JdLinkedinOutreachTab({
           <button
             type="button"
             onClick={() => setMode("note")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-              mode === "note"
-                ? "bg-white/[0.08] text-white border border-white/[0.1]"
-                : "text-slate-400 hover:text-slate-200 border border-transparent"
-            }`}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${mode === "note"
+              ? "bg-white/[0.08] text-white border border-white/[0.1]"
+              : "text-slate-400 hover:text-slate-200 border border-transparent"
+              }`}
           >
             Connection note (300 chars)
           </button>
           <button
             type="button"
             onClick={() => setMode("inmail")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-              mode === "inmail"
-                ? "bg-white/[0.08] text-white border border-white/[0.1]"
-                : "text-slate-400 hover:text-slate-200 border border-transparent"
-            }`}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${mode === "inmail"
+              ? "bg-white/[0.08] text-white border border-white/[0.1]"
+              : "text-slate-400 hover:text-slate-200 border border-transparent"
+              }`}
           >
             InMail / direct message
           </button>
@@ -318,9 +313,8 @@ export default function JdLinkedinOutreachTab({
             <span>{writtenOnce ? "New variant" : "Write with AI"}</span>
           </button>
           <span
-            className={`text-xs font-mono ${
-              isOverCharLimit ? "text-rose-400 font-medium" : "text-slate-500"
-            }`}
+            className={`text-xs font-mono ${isOverCharLimit ? "text-rose-400 font-medium" : "text-slate-500"
+              }`}
           >
             {pitchText.length} {mode === "note" && `/ ${maxNoteChars}`}
           </span>
@@ -338,11 +332,10 @@ export default function JdLinkedinOutreachTab({
           value={pitchText}
           onChange={(e) => setPitchText(e.target.value)}
           placeholder="Type or paste your LinkedIn connection note or message..."
-          className={`w-full bg-black/30 border rounded-lg p-3 text-xs text-white placeholder-slate-500 outline-none transition-colors font-sans leading-relaxed ${
-            isOverCharLimit
-              ? "border-rose-500/80 focus:border-rose-500"
-              : "border-white/[0.08] hover:border-white/[0.14] focus:border-white/20"
-          }`}
+          className={`w-full bg-black/30 border rounded-lg p-3 text-xs text-white placeholder-slate-500 outline-none transition-colors font-sans leading-relaxed ${isOverCharLimit
+            ? "border-rose-500/80 focus:border-rose-500"
+            : "border-white/[0.08] hover:border-white/[0.14] focus:border-white/20"
+            }`}
         />
         {isOverCharLimit && (
           <p className="text-xs text-rose-400 font-mono">

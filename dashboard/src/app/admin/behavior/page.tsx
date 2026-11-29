@@ -1,26 +1,17 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Activity, AlertTriangle, Sparkles, RefreshCw } from "lucide-react";
+import { useGetAdminBehaviorQuery } from "@/lib/store/api/adminApi";
 
 export default function AdminBehaviorPage() {
   const [days, setDays] = useState(30);
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const { data: res, isFetching: loading, refetch } = useGetAdminBehaviorQuery(days);
+  const data = res?.success ? res.data : null;
 
-  const load = (d: number) => {
-    setLoading(true);
-    fetch(`/api/admin/behavior?days=${d}`)
-      .then((r) => r.json())
-      .then((j) => {
-        if (j.success) setData(j.data);
-      })
-      .finally(() => setLoading(false));
+  const load = (_d?: number) => {
+    refetch();
   };
-
-  useEffect(() => {
-    load(days);
-  }, [days]);
 
   if (loading && !data) {
     return <p className="text-xs font-mono text-slate-500 py-16 text-center">Loading behavioral telemetry...</p>;

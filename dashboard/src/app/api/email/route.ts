@@ -23,6 +23,8 @@ interface EmailRequestBody {
   inReplyTo?: string;
   references?: string[];
   threadId?: string;
+  agencyId?: string;
+  customAttachments?: { filename: string; contentBase64: string; contentType?: string }[];
   archetype?: string;
   opener?: string;
 }
@@ -79,6 +81,8 @@ export async function POST(request: Request) {
       inReplyTo,
       references,
       threadId,
+      agencyId,
+      customAttachments,
       archetype,
       opener
     } = body as EmailRequestBody;
@@ -294,6 +298,24 @@ export async function POST(request: Request) {
           return NextResponse.json({ error: "Could not attach your resume right now. Email not sent; please try again." }, { status: 502 });
         }
         return NextResponse.json({ error: "You haven't uploaded a resume yet. Upload one on the Profile page first. Email not sent." }, { status: 400 });
+      }
+    }
+
+    if (Array.isArray(customAttachments) && customAttachments.length > 0) {
+      let extraBytes = 0;
+      for (const att of customAttachments.slice(0, 5)) {
+        if (!att || typeof att.filename !== 'string' || typeof att.contentBase64 !== 'string') continue;
+        const rawB64 = att.contentBase64.includes(',') ? att.contentBase64.split(',').pop() || '' : att.contentBase64;
+        const buf = Buffer.from(rawB64, 'base64');
+        extraBytes += buf.byteLength;
+        if (buf.byteLength === 0 || extraBytes > 8 * 1024 * 1024) {
+          return NextResponse.json({ error: "Custom attachments exceed the 8 MB limit." }, { status: 400 });
+        }
+        attachments.push({
+          filename: path.basename(att.filename).slice(0, 120) || 'attachment.pdf',
+          content: buf,
+          ...(typeof att.contentType === 'string' && att.contentType ? { contentType: att.contentType } : {}),
+        });
       }
     }
 
@@ -514,6 +536,7 @@ export async function POST(request: Request) {
                   lastOutboundAt: now,
                   updatedAt: now,
                   status: ['replied', 'interview', 'offer'].includes(existingThread.status) ? existingThread.status : 'sent',
+                  ...(agencyId && MongoObjectId.isValid(agencyId) ? { agencyId: new MongoObjectId(agencyId) } : {}),
                 },
                 $addToSet: {
                   messageIds: { $each: allMids },
@@ -525,6 +548,7 @@ export async function POST(request: Request) {
           } else {
             const insertThreadRes = await db.collection('email_threads').insertOne({
               userId: userIdObj,
+              ...(agencyId && MongoObjectId.isValid(agencyId) ? { agencyId: new MongoObjectId(agencyId) } : {}),
               jobId: matchedJobDoc?._id || null,
               jobRef: referenceUrl || matchedJobDoc?.ReferenceURL || '',
               company,

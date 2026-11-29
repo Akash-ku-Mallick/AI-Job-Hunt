@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import {
   Building2,
   Search,
@@ -14,8 +14,10 @@ import {
   Layers,
 } from "lucide-react";
 import toast from "react-hot-toast";
-import { CompanyAnalyticsResponse, CompanyDetailedItem } from "@/lib/analytics/aggregations";
+import { CompanyDetailedItem } from "@/lib/analytics/aggregations";
 import { useConfirm } from "@/components/ui/ConfirmModalProvider";
+import { useGetCompanyAnalyticsQuery } from "@/lib/store/api/analyticsApi";
+import { useBlacklistJobCompanyMutation } from "@/lib/store/api/outreachApi";
 
 interface CompanySpamTableProps {
   range: string;
@@ -28,31 +30,18 @@ export default function CompanySpamTable({
   startDate,
   endDate,
 }: CompanySpamTableProps) {
-  const [data, setData] = useState<CompanyAnalyticsResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const {
+    data: res,
+    isFetching: loading,
+    refetch: refetchCompanies,
+  } = useGetCompanyAnalyticsQuery({ range, startDate, endDate });
+  const data = res?.success ? res.data ?? null : null;
+  const [blacklistJobCompany] = useBlacklistJobCompanyMutation();
+
   const [searchTerm, setSearchTerm] = useState<string>("");
   const [activeTier, setActiveTier] = useState<string>("ALL");
   const [blacklistingCompany, setBlacklistingCompany] = useState<string | null>(null);
   const confirm = useConfirm();
-
-  const fetchCompanies = () => {
-    let url = `/api/analytics/companies?range=${range}`;
-    if (range === "custom" && startDate && endDate) {
-      url += `&startDate=${startDate}&endDate=${endDate}`;
-    }
-    setLoading(true);
-    fetch(url)
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success && json.data) setData(json.data);
-      })
-      .catch((err) => console.error("Error fetching company analytics:", err))
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(() => {
-    fetchCompanies();
-  }, [range, startDate, endDate]);
 
   const handleBlacklist = async (companyName: string) => {
     if (!companyName) return;
@@ -68,36 +57,15 @@ export default function CompanySpamTable({
 
     setBlacklistingCompany(companyName);
     try {
-      const res = await fetch("/api/jobs/blacklist", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ companyName }),
-      });
-      const json = await res.json();
-      if (res.ok && (json.success || json.message)) {
+      const json = await blacklistJobCompany({ companyName }).unwrap();
+      if (json.success || json.message) {
         toast.success(`'${companyName}' blacklisted successfully`);
-        // Update local state to show as blacklisted
-        setData((prev) => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            summary: {
-              ...prev.summary,
-              blacklistedCount: prev.summary.blacklistedCount + 1,
-            },
-            companies: prev.companies.map((c) =>
-              c.companyName.toLowerCase() === companyName.toLowerCase() ||
-              c.normalizedCompany === companyName.toLowerCase()
-                ? { ...c, isBlacklisted: true }
-                : c
-            ),
-          };
-        });
+        await refetchCompanies();
       } else {
-        throw new Error(json.error || "Failed to blacklist company");
+        throw new Error("Failed to blacklist company");
       }
     } catch (err: any) {
-      toast.error(err.message || "Failed to blacklist company");
+      toast.error(err?.data?.error || err?.message || "Failed to blacklist company");
     } finally {
       setBlacklistingCompany(null);
     }

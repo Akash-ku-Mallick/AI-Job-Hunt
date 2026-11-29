@@ -1,25 +1,12 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { Server, ShieldAlert, FileCheck2, RefreshCw } from "lucide-react";
+import { useGetAdminSystemQuery } from "@/lib/store/api/adminApi";
 
 export default function AdminSystemPage() {
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-
-  const load = () => {
-    setLoading(true);
-    fetch("/api/admin/system")
-      .then((r) => r.json())
-      .then((j) => {
-        if (j.success) setData(j.data);
-      })
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(() => {
-    load();
-  }, []);
+  const { data: res, isFetching: loading, refetch: load } = useGetAdminSystemQuery();
+  const data = res?.success ? res.data : null;
 
   if (loading && !data) {
     return <p className="text-xs font-mono text-slate-500 py-16 text-center">Loading system telemetry...</p>;

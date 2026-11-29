@@ -34,6 +34,15 @@ export interface PortalsResponse {
   };
 }
 
+export interface BotLogDoc {
+  portal_id: string;
+  company_name: string;
+  status: 'RUNNING' | 'SUCCESS' | 'FAILED' | 'NEEDS_MANUAL';
+  logs: string[];
+  started_at?: string;
+  updated_at?: string;
+}
+
 export interface UpdatePortalRequest {
   portal_id: string;
   user_status: string;
@@ -125,6 +134,42 @@ export const portalsApi = baseApi.injectEndpoints({
       },
       invalidatesTags: ['Portals', 'Activities'],
     }),
+
+    getAutoSignupStatus: builder.query<{ success: boolean; log?: BotLogDoc; error?: string }, string>({
+      query: (portalId) => `/portals/auto-signup?portal_id=${encodeURIComponent(portalId)}`,
+    }),
+
+    triggerAutoSignup: builder.mutation<
+      { success: boolean; error?: string },
+      { portal_id: string; engine: string }
+    >({
+      query: (body) => ({
+        url: '/portals/auto-signup',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['Portals', 'Activities'],
+    }),
+
+    portalBrowserAct: builder.mutation<
+      { success: boolean; oauth_options?: string[]; last_ats_url?: string; error?: string },
+      {
+        action: 'detect' | 'open' | 'record_oauth';
+        portal_id: string;
+        provider?: string;
+        url?: string;
+        email?: string;
+        notes?: string;
+      }
+    >({
+      query: (body) => ({
+        url: '/portals/browser-act',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: (_res, _err, arg) =>
+        arg.action === 'record_oauth' ? ['Portals', 'Activities'] : [],
+    }),
   }),
 });
 
@@ -132,4 +177,8 @@ export const {
   useGetPortalsQuery,
   useUpdatePortalMutation,
   useBulkUpdatePortalsMutation,
+  useGetAutoSignupStatusQuery,
+  useLazyGetAutoSignupStatusQuery,
+  useTriggerAutoSignupMutation,
+  usePortalBrowserActMutation,
 } = portalsApi;
