@@ -17,12 +17,18 @@ An end-to-end, multi-user AI job hunting, recruiter intelligence, outreach autom
    - AI-scored recruiter engagement (`0-100`), SMTP/bounce diagnosis, and configurable silent-failure escalation (`EMAIL_SILENT_FAILURE_DAYS=3`, `EMAIL_WATCHER_LOOKBACK_DAYS=30`).
    - Surfaces per-thread status badges and **Reply / Follow-up / Retry** actions in `/jd-automation/history` and `/activity`, plus response/bounce analytics in `/analytics/recruiters`.
 4. **Cold Outreach Campaigns & Autonomous Worker (`campaigns/`, `automation_worker.py`, `automation/`)**
-   - Multi-step cold email sequences (`outreach_*` collections), IMAP sync/reconciliation, queue-driven scraping/matching/outreach daemon, and Telegram notifications.
-5. **Recruiter Discovery & Verification (`hr_finder/`, `hr_pipeline.py`, `email_verifier.py`)**
+   - Multi-step cold email sequences (`outreach_*` collections), IMAP sync/reconciliation, standalone campaign scheduler worker, live 2D Smallville campus pipeline visualizer, and queue-driven autonomous daemon.
+5. **Multi-Portal Job Scrapers & Agencies Pipeline (`scraper_engine/`, `/agencies`, `/configs`)**
+   - Pluggable scrapers for LinkedIn, Indeed (multi-country), Hirist, Naukri, Wellfound (GraphQL), and MyGreenhouse, plus a dedicated Recruitment Agencies discovery and outreach workspace (`/agencies`).
+   - Lazy-loaded tabbed `/configs` workspace (`Sources`, `AI & Pipeline`, `Reports & Alerts`, `Outreach`) with `/` quick-jump navigation.
+6. **HTML Run Reports, Cloudflare Quick Tunnel & Push Notifications (`reporting/`, `templates/run_report.html`)**
+   - Generates self-contained static HTML dashboards in gitignored `reports/` after Automation, Scraper, or Campaign runs complete.
+   - Serves reports via a hardened `127.0.0.1` static host (`REPORT_SERVER_PORT=8787`) and on-demand `cloudflared` Quick Tunnel with token-gated index links, Telegram inline links, and Firebase Cloud Messaging (FCM HTTP v1) desktop/mobile Web Push notifications.
+7. **Recruiter Discovery & Verification (`hr_finder/`, `hr_pipeline.py`, `email_verifier.py`)**
    - Discovers target HR/recruiter contacts and validates deliverability via DNS MX, SMTP handshake, and catch-all checks.
-6. **Product Telemetry & Macro Market Sentiment (`market_sentiment.py`, `/api/telemetry/event`)**
+8. **Product Telemetry & Macro Market Sentiment (`market_sentiment.py`, `/api/telemetry/event`)**
    - Captures first-party funnel/behavior events (`user_behavior_events`) and computes anonymized hiring-pulse snapshots (`market_sentiment_snapshots`) with $k$-anonymity suppression (`MARKET_SENTIMENT_MIN_COHORT_USERS=5`).
-7. **MCP Server (`mcp_server/server.py`)**
+9. **MCP Server (`mcp_server/server.py`)**
    - Exposes `job-hunt-agent` tools (`analyze_job`, `list_jobs`, `find_recruiter`, `verify_email`, `generate_application_docs`, `log_outreach`, `check_inbox_replies`, `scrape_jobs`, `automation_*`, etc.) to AI coding agents.
 
 ---
@@ -32,22 +38,26 @@ An end-to-end, multi-user AI job hunting, recruiter intelligence, outreach autom
 ```text
 AI-Job-Hunt/
 ├── dashboard/                  # Next.js 16 (App Router) web app & admin.* console
+│   ├── public/                 # Static assets & firebase-messaging-sw.js service worker
 │   ├── scripts/seed-admin.js   # CLI script for seeding admin/superadmin users
 │   └── src/
 │       ├── proxy.ts            # Subdomain routing (admin.* -> /admin/*)
-│       ├── app/(dashboard)/    # User-facing dashboard routes & history/analytics
+│       ├── app/(dashboard)/    # User-facing dashboard routes (jobs, agencies, configs, analytics)
 │       ├── app/admin/          # Admin Console pages (overview, users, behavior, market-sentiment, system)
-│       ├── app/api/            # API routes (/auth, /jd-automation, /email, /admin, /telemetry, /system/health)
+│       ├── app/api/            # API routes (/auth, /jd-automation, /notifications, /agencies, /admin, etc.)
 │       ├── app/lib/            # MongoDB, JWT auth, emailThreads, adminAudit, python runner
-│       ├── components/         # UI components (AuthGuard, AdminShell, EmailThreadBadge, analytics)
-│       └── lib/                # Aggregation pipelines for analytics & admin
+│       ├── components/         # Ink UI modules, RTK Query views, ConfigsWorkspace, AdminShell
+│       └── lib/                # RTK Query slices, FCM config helpers, analytics pipelines
 ├── landing/                    # Standalone public landing page
-├── automation/                 # Autonomous worker modules & outreach helpers
+├── automation/                 # Autonomous worker modules, Telegram bot & outreach helpers
 ├── campaigns/                  # Multi-step cold campaign engine & IMAP inbox sync
 ├── hr_finder/                  # Recruiter lookup pipeline & benchmarks
-├── scraper_engine/             # Multi-portal job scrapers
+├── reporting/                  # HTML report generator, local static host, Quick Tunnel & FCM client
+├── templates/                  # Static HTML dashboard templates (run_report.html)
+├── reports/                    # Gitignored directory for generated HTML run reports
+├── scraper_engine/             # Multi-portal job scrapers (LinkedIn, Indeed, Hirist, Naukri, Wellfound, Greenhouse)
 ├── mcp_server/                 # Model Context Protocol server (server.py)
-├── tests/                      # Python unit test suite (test_email_tracker.py, test_market_sentiment.py, etc.)
+├── tests/                      # Python unit test suite (test_reporting.py, test_email_tracker.py, etc.)
 ├── docs/                       # Architecture, usage, and subsystem documentation
 ├── email_tracker.py            # Outbound/inbound thread state machine, bounce & silent-failure scoring
 ├── email_watcher.py            # Privacy-scoped IMAP watcher (Message-ID header matching)
@@ -71,6 +81,7 @@ Copy `.env.example` to `.env` in the repository root and configure:
 - **Storage**: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
 - **Email Tracking**: `EMAIL_SILENT_FAILURE_DAYS=3`, `EMAIL_WATCHER_LOOKBACK_DAYS=30`
 - **Admin Subdomain & Sentiment**: `ADMIN_SUBDOMAIN_PREFIX=admin`, `ADMIN_ALLOW_PATH_FALLBACK=false`, `MARKET_SENTIMENT_MIN_COHORT_USERS=5`
+- **Run Reports, Quick Tunnel & FCM Push**: `REPORT_SERVER_PORT=8787`, `REPORTS_RETENTION_DAYS=14`, `FIREBASE_SERVICE_ACCOUNT_FILE`, `FIREBASE_PROJECT_ID`, `FIREBASE_WEB_*`, `FIREBASE_VAPID_KEY` (plus `cloudflared` installed for Mode 1 Quick Tunnels)
 
 ### 2. Python Setup
 ```bash
@@ -94,10 +105,11 @@ npm.cmd run dev
 
 *Local subdomain testing*: Open `http://admin.localhost:3000` for the Admin Console (or set `ADMIN_ALLOW_PATH_FALLBACK=true` in local dev only if your host blocks `.localhost` subdomains).
 
-### 4. Background Workers (Optional)
+### 4. Background Workers & Run Reporting (Optional)
 - **Email Inbox Watcher**: `python email_watcher.py`
 - **Autonomous Worker**: `python automation_worker.py`
 - **Market Sentiment Snapshot**: `python market_sentiment.py`
+- **HTML Report & Push Smoke Test**: `python -m reporting.cli_test` (generates a sample report, ensures Quick Tunnel if active, and dispatches Telegram / FCM alerts)
 
 ### 5. Verification & Tests
 ```bash
@@ -114,6 +126,7 @@ npm.cmd run build
 
 ## Documentation Index
 
+- [CHANGELOG.md](CHANGELOG.md) — Release notes and version history
 - [PROJECT_DETAILS.md](PROJECT_DETAILS.md) — Feature map, database collections, API routes, and UI specs
 - [AGENT.md](AGENT.md) — Agent & developer architecture quick reference
 - [docs/EMAIL_TRACKING_AND_ADMIN.md](docs/EMAIL_TRACKING_AND_ADMIN.md) — Privacy-scoped email watcher, thread scoring, `admin.*` RBAC, and market sentiment engine
