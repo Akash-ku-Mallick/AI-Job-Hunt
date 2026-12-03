@@ -111,7 +111,8 @@ export const baseApi = createApi({
     'Analytics',
     'Admin',
     'SystemHealth',
-    'EmailOAuth'
+    'EmailOAuth',
+    'Notifications'
   ],
   endpoints: () => ({}),
 });
