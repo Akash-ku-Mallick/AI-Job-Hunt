@@ -63,3 +63,10 @@ unslop/
 
 graphify-out
 .claude
+
+# Generated Run HTML Reports & Local Tunnel / Firebase Credentials
+reports/
+.tunnel_state.json
+.report_server.lock
+.tunnel.lock
+firebase_service_account*.json

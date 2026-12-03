@@ -182,7 +182,7 @@ class TelegramBot:
             rows = rows[:limit - 1] + [f"... and {len(rows) - (limit - 1)} more (/queue shows what is waiting)"]
         return rows
 
-    def run_summary(self, user_id, status, summary, items=None):
+    def run_summary(self, user_id, status, summary, items=None, report_url=None):
         text = (f"<b>Run finished</b> ({esc(status)})\nScraped {summary.get('scraped', 0)}, "
                 f"qualified {summary.get('qualified', 0)}, auto-sent {summary.get('autoSent', 0)}, "
                 f"waiting for you {summary.get('queued', 0)}")
@@ -192,7 +192,21 @@ class TelegramBot:
         errors = summary.get("errors") or []
         if errors:
             text += "\nErrors:\n" + "\n".join(f"- {esc(e)}" for e in errors[:5])
-        self.send(text)
+        markup = None
+        if report_url and str(report_url).startswith("https://"):
+            markup = {"inline_keyboard": [[{"text": "Open HTML Dashboard", "url": str(report_url)}]]}
+        elif report_url:
+            text += f"\nReport: <code>{esc(report_url)}</code>"
+        self.send(text, reply_markup=markup)
+
+    def send_process_report(self, headline, summary_text, report_url=None):
+        text = f"<b>{esc(headline)}</b>\n{esc(summary_text)}"
+        markup = None
+        if report_url and str(report_url).startswith("https://"):
+            markup = {"inline_keyboard": [[{"text": "Open HTML Dashboard", "url": str(report_url)}]]}
+        elif report_url:
+            text += f"\nReport: <code>{esc(report_url)}</code>"
+        self.send(text, reply_markup=markup)
 
     def auth_required(self, user_id, providers, message):
         names = ", ".join(p.capitalize() for p in providers)

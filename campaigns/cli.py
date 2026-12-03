@@ -35,6 +35,54 @@ def _print(obj):
     print(json.dumps(obj, default=_json_default))
 
 
+def _notify_campaign_pass(db, user_id, outcomes, trigger="campaigns", synced=None):
+    """Generate an HTML campaign report + notify only when emails, tasks, or failures occurred."""
+    if not isinstance(outcomes, dict):
+        return
+    meaningful_keys = ("sent", "bounce", "send failed", "error", "task created", "completed")
+    activity_count = sum(int(outcomes.get(k) or 0) for k in meaningful_keys)
+    replied_count = 0
+    if isinstance(synced, list):
+        replied_count = sum(int(m.get("matched") or 0) for m in synced if isinstance(m, dict))
+    if activity_count == 0 and replied_count == 0:
+        return
+
+    try:
+        from mongo_client import get_primary_user_id
+        from reporting.notify import finalize_and_notify_run
+
+        uid = user_id or get_primary_user_id()
+        sent_n = int(outcomes.get("sent") or 0)
+        err_n = int(outcomes.get("bounce") or 0) + int(outcomes.get("send failed") or 0) + int(outcomes.get("error") or 0)
+        tasks_n = int(outcomes.get("task created") or 0)
+        status = "error" if err_n > 0 and sent_n == 0 else ("partial" if err_n > 0 else "ok")
+        summary_line = f"Sent {sent_n}, Replies matched {replied_count}, LinkedIn tasks {tasks_n}, Errors {err_n}"
+
+        finalize_and_notify_run(
+            db=db,
+            user_id=uid,
+            process_type="campaigns",
+            status=status,
+            headline=f"Campaign Outreach Pass ({sent_n} sent)",
+            subtitle="Autonomous sequence scheduler & inbox sync summary",
+            push_body=summary_line,
+            kpis=[
+                {"label": "Emails Sent", "value": sent_n, "tone": "ok" if sent_n else ""},
+                {"label": "Replies Matched", "value": replied_count, "tone": "accent" if replied_count else ""},
+                {"label": "LinkedIn Tasks", "value": tasks_n, "tone": "warn" if tasks_n else ""},
+                {"label": "Errors / Bounces", "value": err_n, "tone": "err" if err_n else ""},
+            ],
+            items=[
+                {"title": f"Campaign outcome: {k}", "company": "Cold Outreach", "outcome": k, "reason": f"{v} enrollment(s)"}
+                for k, v in outcomes.items()
+            ],
+            trigger=trigger,
+            section_title="Scheduler Pass Breakdown",
+        )
+    except Exception as exc:
+        logging.getLogger("campaigns").warning("Campaign report/notification failed: %s", exc)
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         try:
@@ -75,6 +123,7 @@ def main(argv=None):
             rec = engine.reconcile(db)
             synced = inbox.sync_all(db, user_id=args.user_id)
             outcomes = engine.tick(db, user_id=args.user_id)
+            _notify_campaign_pass(db, args.user_id, outcomes, trigger="manual", synced=synced)
             _print({"success": True, "reconcile": rec, "sync": synced, "outcomes": outcomes})
         elif cmd == "enroll":
             with open(args.ids_file, "r", encoding="utf-8") as f:
@@ -141,6 +190,7 @@ def main(argv=None):
                     out = engine.tick(db, owner, user_id=args.user_id)
                     if out:
                         logging.getLogger("campaigns").info("tick: %s", out)
+                        _notify_campaign_pass(db, args.user_id, out, trigger="campaign_worker")
                     _hb(stopped=False)
                     stop_ev.wait(max(5, args.interval))
             finally:

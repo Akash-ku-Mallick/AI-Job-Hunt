@@ -257,6 +257,7 @@ def main():
     args = parser.parse_args()
 
     root_dir = os.path.dirname(os.path.abspath(__file__))
+    run_started = time.monotonic()
     reset_events()
     print("=" * 70)
     print("   AI JOB HUNT: PLUGGABLE SCRAPER & 2-TIER FILTERING PIPELINE")
@@ -487,6 +488,52 @@ def main():
     for j in qualified_jobs[:10]:
         print(f"  * {j.get('Title')} at {j.get('Company')} (Score: {j.get('Score')}%) - Status: {j.get('Status')}")
     print("=" * 70)
+
+    if os.getenv("SKIP_PIPELINE_REPORT", "").strip() != "1":
+        try:
+            from reporting.notify import finalize_and_notify_run
+
+            target_uid = user_oid or get_primary_user_id()
+            db_conn = get_db()
+            report_items = [
+                {
+                    "title": j.get("Title"),
+                    "company": j.get("Company"),
+                    "location": j.get("Location"),
+                    "score": j.get("Score"),
+                    "outcome": "inserted" if j in newly_added_jobs else "filtered",
+                    "jobRef": j.get("ReferenceURL") or j.get("url"),
+                }
+                for j in qualified_jobs
+            ]
+            sources_str = ", ".join(s.upper() for s in args.sources)
+            summary_line = (
+                f"Sources: {sources_str} | Scraped {len(all_raw_jobs)}, "
+                f"Qualified {len(qualified_jobs)}, Newly saved {len(newly_added_jobs)}"
+            )
+            res = finalize_and_notify_run(
+                db=db_conn,
+                user_id=target_uid,
+                process_type="scraper",
+                status="ok",
+                headline=f"Portal Scrape Complete ({len(qualified_jobs)} qualified)",
+                subtitle=f"Sources: {sources_str}",
+                push_body=summary_line,
+                kpis=[
+                    {"label": "Raw Scraped", "value": len(all_raw_jobs)},
+                    {"label": "AI Qualified", "value": len(qualified_jobs), "tone": "accent"},
+                    {"label": "Newly Inserted", "value": len(newly_added_jobs), "tone": "ok"},
+                    {"label": "Refreshed", "value": existing_updated},
+                ],
+                items=report_items,
+                trigger="dashboard",
+                duration_seconds=time.monotonic() - run_started,
+                section_title="Qualified Jobs",
+            )
+            print(f"[Report] Dashboard hosted at: {res['urls']['best_url']}")
+        except Exception as rep_err:
+            print(f"[Report] Warning: could not generate/notify report: {rep_err}")
+
 
 if __name__ == "__main__":
     main()
