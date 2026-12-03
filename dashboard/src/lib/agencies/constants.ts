@@ -235,9 +235,12 @@ export function buildDefaultFooter(profile?: {
   linkedin?: string;
   phone?: string;
 }): string {
-  const name = (profile?.name || '').trim() || 'Akash Kumar Mallick';
-  const linkedin = (profile?.linkedin || '').trim() || 'https://www.linkedin.com/in/akash-mallick/';
-  const lines = ['Regards,', name, 'Full Stack Developer', `LinkedIn: ${linkedin}`];
+  const name = (profile?.name || '').trim() || 'Candidate';
+  const linkedin = (profile?.linkedin || '').trim();
+  const lines = ['Regards,', name];
+  if (linkedin) {
+    lines.push(`LinkedIn: ${linkedin}`);
+  }
   if (profile?.phone?.trim()) {
     lines.push(`Phone: ${profile.phone.trim()}`);
   }

@@ -15,7 +15,7 @@ import { type EmailConfigData, useGetEmailConfigQuery, useUpdateEmailConfigMutat
 import { useRefineTemplateMutation } from "@/lib/store/api/configsApi";
 import { getApiErrorMessage } from "@/lib/apiError";
 
-const DEFAULT_TEMPLATE_SUBJECT = "Application & Outreach for {title} - Akash Kumar Mallick";
+const DEFAULT_TEMPLATE_SUBJECT = "Application & Outreach for {title}";
 const DEFAULT_TEMPLATE_BODY = `Hi {firstName},
 
 I hope this message finds you well.
@@ -26,12 +26,12 @@ With strong experience in Full Stack Web Development (React, Next.js, Node.js, P
 
 I have attached my resume for your review. I would welcome the opportunity to briefly connect and share how my technical background aligns with your hiring goals at {company}.
 
-Looking forward to speaking with you!
+Looking forward to speaking with you.
 
 Best regards,
-Akash Kumar Mallick
-Full Stack Developer & AI Engineer
-Email: user@example.com`;
+Your Name
+Full Stack Developer
+Email: your.email@example.com`;
 
 export default function TemplateConfigurator() {
   const { data: configData, isLoading: loading, refetch: loadConfig } = useGetEmailConfigQuery();

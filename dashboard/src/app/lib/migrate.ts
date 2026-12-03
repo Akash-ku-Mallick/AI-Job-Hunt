@@ -83,7 +83,7 @@ export async function runMigration() {
         } catch (e) {}
       }
 
-      const email = (profileData.email || 'akashkumarmallick@outlook.com').toLowerCase().trim();
+      const email = (profileData.email || process.env.SEED_USER_EMAIL || 'user@example.com').toLowerCase().trim();
       const rawPassword = process.env.DEFAULT_MIGRATION_PASSWORD || 'Password@1234';
       const hashedPassword = await hashPassword(rawPassword);
 
@@ -91,11 +91,11 @@ export async function runMigration() {
         email,
         password: hashedPassword,
         userType: 'user', // explicitly 'user'
-        name: profileData.name || 'Akash Kumar Mallick',
+        name: profileData.name || 'Candidate',
         phone: profileData.phone || '',
-        location: profileData.location || 'Chandigarh India',
-        linkedin: profileData.linkedin || 'https://www.linkedin.com/in/akash-mallick/',
-        github: profileData.github || 'https://github.com/Akash-ku-Mallick',
+        location: profileData.location || '',
+        linkedin: profileData.linkedin || '',
+        github: profileData.github || '',
         emailConfig: emailConfigData,
         isActive: true,
         createdAt: new Date(),

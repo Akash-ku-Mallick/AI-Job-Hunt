@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Akash Kumar Mallick. All Rights Reserved.
+# SPDX-License-Identifier: LicenseRef-AIJobHunt-Personal-NonCommercial
+# See LICENSE and NOTICE in the repository root for attribution and usage terms.
+
 import os
 import json
 import sys
@@ -365,9 +369,12 @@ def process_single_job(job, i, total, cv_text, profile_config, llm_model, custom
                     import smtplib
                     from email.message import EmailMessage
                     
+                    sender_name = (profile_config.get("name") or "Candidate").strip()
+                    safe_sender = re.sub(r"[^A-Za-z0-9]+", "_", sender_name).strip("_") or "Candidate"
+
                     msg = EmailMessage()
-                    msg['Subject'] = f"Application for {title} - Akash Kumar Mallick"
-                    msg['From'] = f"Akash Kumar Mallick <{email_config['email']}>"
+                    msg['Subject'] = f"Application for {title} - {sender_name}"
+                    msg['From'] = f"{sender_name} <{email_config['email']}>"
                     msg['To'] = contact_email
                     
                     resume_link = profile_config.get("resumeLink", "")
@@ -379,7 +386,7 @@ def process_single_job(job, i, total, cv_text, profile_config, llm_model, custom
                     if os.path.exists(cv_pdf_path):
                         with open(cv_pdf_path, 'rb') as f:
                             pdf_data = f.read()
-                        msg.add_attachment(pdf_data, maintype='application', subtype='pdf', filename=f"{company.replace(' ', '_')}_Akash_Mallick_CV.pdf")
+                        msg.add_attachment(pdf_data, maintype='application', subtype='pdf', filename=f"{company.replace(' ', '_')}_{safe_sender}_CV.pdf")
                         
                     port = int(email_config.get('port', 587))
                     if port == 465:

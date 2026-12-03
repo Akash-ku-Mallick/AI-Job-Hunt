@@ -20,11 +20,19 @@ frontend_jobs.json
 
 # Credentials / Private Configs
 email_config.json
+profile_config.json
 service_account.json
 credentials.json
 client_secret*.json
 authorized_user.json
 my_resume.pdf
+
+# Personal / Scraped Debug Captures & Exports
+indeed_posts_sample_response.html
+indeed_test.html
+screenshot.png
+Gurugram.csv
+frontend_referrals.json
 
 # Node / Next.js (Dashboard is inside /dashboard, but global ignores help)
 node_modules/

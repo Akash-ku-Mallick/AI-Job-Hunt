@@ -452,7 +452,7 @@ export default function IntegrationsPage() {
   const [oauthModalPortal, setOauthModalPortal] = useState<Portal | null>(null);
   const [selectedOAuthProvider, setSelectedOAuthProvider] = useState<string>("Google");
   const [customOAuthProvider, setCustomOAuthProvider] = useState<string>("");
-  const [oauthEmail, setOauthEmail] = useState<string>("akashkumarmallick@outlook.com");
+  const [oauthEmail, setOauthEmail] = useState<string>("");
   const [oauthNotes, setOauthNotes] = useState<string>("");
   const [oauthLaunching, setOauthLaunching] = useState<boolean>(false);
   const [oauthSessionActive, setOauthSessionActive] = useState<boolean>(false);
@@ -530,7 +530,7 @@ export default function IntegrationsPage() {
   const openEditModal = useCallback((portal: Portal) => {
     setEditingPortal(portal);
     setEditStatus(portal.user_status === "NOT_SIGNED_UP" ? "SIGNED_UP" : portal.user_status);
-    setEditEmail(portal.email_used || "akashkumarmallick@outlook.com");
+    setEditEmail(portal.email_used || "");
     setEditUsername(portal.username || "");
     setEditPassword(portal.password || "");
     setEditNotes(portal.notes || "");
@@ -613,7 +613,7 @@ export default function IntegrationsPage() {
     const initialProvider = portal.oauth_provider || (portal.oauth_options && portal.oauth_options.length > 0 ? portal.oauth_options[0] : "Google");
     setSelectedOAuthProvider(initialProvider);
     setCustomOAuthProvider("");
-    setOauthEmail(portal.email_used || "akashkumarmallick@outlook.com");
+    setOauthEmail(portal.email_used || "");
     setOauthNotes(portal.notes || "");
     setOauthSessionActive(false);
 

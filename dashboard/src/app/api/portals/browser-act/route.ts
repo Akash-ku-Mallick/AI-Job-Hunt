@@ -194,7 +194,7 @@ export async function POST(request: Request) {
 
     if (action === 'record_oauth') {
       const now = new Date();
-      const userEmail = email || 'akashkumarmallick@outlook.com';
+      const userEmail = (email || '').trim();
       const userHandle = username || (userEmail.includes('@') ? userEmail.split('@')[0] : userEmail);
       const chosenProvider = provider || 'Google';
 
