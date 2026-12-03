@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Akash Kumar Mallick. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-AIJobHunt-Personal-NonCommercial
+// See LICENSE and NOTICE in the repository root for attribution and usage terms.
+
 import { Suspense } from "react";
 import { Loader2, Settings2 } from "lucide-react";
 import PageHeader from "@/components/ui/PageHeader";

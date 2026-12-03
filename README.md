@@ -126,6 +126,9 @@ npm.cmd run build
 
 ## Documentation Index
 
+- [LICENSE](LICENSE) — Source-available personal non-commercial use license
+- [NOTICE](NOTICE) — Copyright and mandatory attribution notice
+- [docs/PRE_PUBLIC_CHECKLIST.md](docs/PRE_PUBLIC_CHECKLIST.md) — Personal data sanitization and pre-public repository checklist
 - [CHANGELOG.md](CHANGELOG.md) — Release notes and version history
 - [PROJECT_DETAILS.md](PROJECT_DETAILS.md) — Feature map, database collections, API routes, and UI specs
 - [AGENT.md](AGENT.md) — Agent & developer architecture quick reference
@@ -135,3 +138,16 @@ npm.cmd run build
 - [docs/hr_finder.md](docs/hr_finder.md) — Recruiter discovery and email verification pipeline
 - [docs/PRODUCTION_DEPLOYMENT_ARCHITECTURE.md](docs/PRODUCTION_DEPLOYMENT_ARCHITECTURE.md) — VPS deployment strategy and remote browser architecture
 - [docs/ADMIN_PANEL_MFE_MULTI_TENANT_ARCHITECTURE.md](docs/ADMIN_PANEL_MFE_MULTI_TENANT_ARCHITECTURE.md) — Long-term MFE and multi-tenant isolation blueprint
+
+---
+
+## License & Attribution
+
+**Copyright © 2026 Akash Kumar Mallick. All Rights Reserved.**
+
+This repository is published as **Source-Available (Personal Non-Commercial Use Only)**:
+- Individuals may view, clone, build, and run this software locally solely for personal job-search use.
+- **No commercial use, hosted SaaS deployment, resale, rebranding, or claiming authorship** is permitted without prior written permission from the Author.
+- Every copy, fork, demo, or reference must retain the root [LICENSE](LICENSE), [NOTICE](NOTICE), and existing source copyright headers intact.
+
+For commercial or white-label licensing inquiries, contact `akashkumarmallick@outlook.com`.

@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Akash Kumar Mallick. All Rights Reserved.
+# SPDX-License-Identifier: LicenseRef-AIJobHunt-Personal-NonCommercial
+# See LICENSE and NOTICE in the repository root for attribution and usage terms.
+
 """Cross-user Job Market Sentiment Engine (anonymized, k-anonymous).
 
 Aggregates supply (jobs, portals, GCC, rejection reasons), employer responsiveness

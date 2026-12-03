@@ -1,0 +1,59 @@
+AI Job Hunt Agent — Source-Available Personal Non-Commercial Use License
+Version 1.0 (2026)
+
+Copyright (c) 2026 Akash Kumar Mallick. All Rights Reserved.
+Repository: https://github.com/Akash-ku-Mallick/AI-Job-Hunt
+Author: Akash Kumar Mallick <akashkumarmallick@outlook.com>
+
+1. GRANT OF PERSONAL USE LICENSE
+Subject to the terms and conditions of this License, the Author grants you a
+limited, non-exclusive, non-transferable, revocable, royalty-free right to:
+  (a) View, download, and clone the source code of this repository ("Software");
+  (b) Install, build, and execute the Software locally on hardware you own or
+      control strictly for your own personal, non-commercial job-search and
+      career-management use.
+
+2. MANDATORY ATTRIBUTION & ANTI-PLAGIARISM
+You MUST NOT:
+  (a) Claim authorship, ownership, or original creation of the Software or any
+      substantial portion of it;
+  (b) Remove, alter, obscure, or omit any copyright header, attribution text,
+      author name, this LICENSE file, or the accompanying NOTICE file from any
+      copy, fork, screenshot, demo, or documentation;
+  (c) Use the Author's name, handle, branding, or likeness to endorse or promote
+      any derivative product, service, or publication without prior written
+      permission from the Author.
+
+3. RESTRICTIONS (NO COMMERCIAL USE OR REDISTRIBUTION)
+All rights not expressly granted in Section 1 are reserved by the Author.
+Without prior written permission from the Author, you MUST NOT:
+  (a) Use the Software, in whole or in part, for any commercial purpose;
+  (b) Host, deploy, operate, or offer the Software (or a modified version of it)
+      as a hosted service, SaaS platform, agency tool, paid API, or multi-user
+      service for third parties, whether paid or free;
+  (c) Sell, rent, lease, sublicense, distribute, republish, or repackage the
+      Software or any derivative work as your own product or template;
+  (d) Fork this repository publicly and present or distribute it as an independent
+      or rebranded project.
+
+4. TERMINATION
+Your rights under this License terminate automatically without notice if you
+breach any term of this License. Upon termination, you must cease all use and
+destroy all copies of the Software in your possession.
+
+5. CONTRIBUTIONS
+Any pull request, patch, or suggestion you submit to this repository is deemed
+licensed to the Author on a perpetual, irrevocable, worldwide, royalty-free basis
+to use, modify, sublicense, and distribute under this License or any future
+license chosen by the Author.
+
+6. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM, OUT OF, OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+For commercial licensing, hosted deployment, or white-label inquiries, contact:
+Akash Kumar Mallick <akashkumarmallick@outlook.com>
