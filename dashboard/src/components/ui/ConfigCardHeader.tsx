@@ -21,11 +21,11 @@ export default function ConfigCardHeader({ icon, iconClassName, title, badge, de
           {icon}
         </div>
         <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-semibold text-slate-100 truncate" title={title}>{title}</h2>
+          <h2 className="text-[15px] font-semibold text-[#eef0f5] truncate" title={title}>{title}</h2>
           {badge ? <div className="mt-1 flex flex-wrap gap-1.5 min-w-0">{badge}</div> : null}
         </div>
       </div>
-      <p className="text-xs text-slate-400 leading-relaxed">{description}</p>
+      <p className="text-xs text-[#7a8296] leading-relaxed">{description}</p>
       {children ? <div className="flex flex-wrap items-center gap-2 min-w-0 [&>*]:shrink-0 [&_button]:whitespace-nowrap">{children}</div> : null}
     </div>
   );

@@ -38,16 +38,16 @@ export default function WritingSamplesConfigurator() {
   };
 
   return (
-    <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-5">
-      <div className="flex justify-between items-center border-b border-slate-800 pb-4 gap-3">
+    <div className="bg-[#121622] border border-white/[0.08] rounded-2xl p-5 sm:p-6 space-y-5">
+      <div className="flex justify-between items-center border-b border-white/[0.06] pb-4 gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center">
-            <PenLine size={20} />
+          <div className="w-9 h-9 rounded-lg bg-[#1a1f2e] border border-white/[0.08] text-[#a3a9b8] flex items-center justify-center shrink-0">
+            <PenLine size={17} strokeWidth={1.5} />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-white tracking-tight">Writing samples</h2>
-            <p className="text-slate-400 text-xs mt-0.5">
-              Optional. Paste up to {MAX_SAMPLES} messages you wrote yourself so AI-written outreach sounds like you.
+            <h2 className="text-[15px] font-semibold text-[#eef0f5]">Writing samples</h2>
+            <p className="text-[#7a8296] text-xs mt-0.5">
+              Optional. Paste up to {MAX_SAMPLES} messages you wrote so AI-drafted outreach matches your tone.
             </p>
           </div>
         </div>
@@ -55,39 +55,39 @@ export default function WritingSamplesConfigurator() {
           type="button"
           onClick={handleSave}
           disabled={saving || !dirty}
-          className="bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 disabled:pointer-events-none text-slate-950 font-bold px-3 py-1.5 min-h-9 sm:min-h-0 rounded-xl text-xs flex items-center gap-1 transition-all active:scale-95 cursor-pointer shrink-0"
+          className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:pointer-events-none text-white font-medium px-3 py-1.5 min-h-9 sm:min-h-0 rounded-lg text-xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
         >
-          {saving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save size={12} />}
+          {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save size={13} strokeWidth={1.5} />}
           Save
         </button>
       </div>
 
       {isLoading ? (
-        <div className="flex items-center gap-2 text-xs text-slate-400">
-          <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading samples...
+        <div className="flex items-center gap-2 text-xs font-mono text-[#7a8296]">
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" /> Loading samples
         </div>
       ) : (
         <div className="space-y-3">
           {samples.map((sample, i) => (
-            <div key={i} className="space-y-1">
+            <div key={i} className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label htmlFor={`writing-sample-${i}`} className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">
+                <label htmlFor={`writing-sample-${i}`} className="text-xs font-medium text-[#a3a9b8]">
                   Sample {i + 1}
                 </label>
-                <span className="text-[10px] font-mono text-slate-500">{sample.length} / {MAX_CHARS}</span>
+                <span className="text-[11px] font-mono tabular-nums text-[#7a8296]">{sample.length} / {MAX_CHARS}</span>
               </div>
               <textarea
                 id={`writing-sample-${i}`}
                 rows={3}
                 value={sample}
                 onChange={(e) => update(i, e.target.value)}
-                placeholder="A past email, LinkedIn note or message in your own words..."
-                className="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-amber-500 rounded-xl p-3 text-xs text-white placeholder-slate-500 outline-none transition-all resize-y leading-relaxed"
+                placeholder="Past email, LinkedIn note, or message in your own voice"
+                className="w-full bg-[#0d1018] border border-white/[0.08] hover:border-white/[0.14] focus:border-blue-500/60 rounded-xl p-3 text-xs text-[#eef0f5] placeholder-[#7a8296] outline-none transition-colors resize-y leading-relaxed"
               />
             </div>
           ))}
-          <p className="text-[10px] text-slate-500 leading-relaxed">
-            {filled} of {MAX_SAMPLES} filled. One or two are picked at random per message; only the tone is imitated, never the content.
+          <p className="text-xs text-[#7a8296] leading-relaxed tabular-nums">
+            {filled} of {MAX_SAMPLES} filled. One or two are sampled per message to match tone without copying content.
           </p>
         </div>
       )}

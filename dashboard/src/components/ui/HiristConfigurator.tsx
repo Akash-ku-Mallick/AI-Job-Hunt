@@ -1,11 +1,30 @@
 "use client";
 
 import ConfigCardHeader from "./ConfigCardHeader";
-import { useState, useEffect } from "react";
-import { Settings2, Save, X, Globe, Sparkles, Sliders } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Settings2, Save, X, Globe, Sparkles, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
 import { useGetHiristConfigQuery, useUpdateHiristConfigMutation, HiristConfigData } from "@/lib/store/api/configsApi";
 import DarkSelect, { LLM_MODEL_OPTIONS } from "./DarkSelect";
+import { getApiErrorMessage } from "@/lib/apiError";
+
+const DEFAULT_HIRIST_CONFIG: HiristConfigData = {
+  isEnabled: true,
+  role: "",
+  location: "",
+  minexp: "",
+  maxexp: "",
+  posting: "3",
+  workMode: "All",
+  customUrl: "",
+  salaryMin: "",
+  salaryCurrency: "INR",
+  salaryPeriod: "Yearly",
+  customInstructions: "",
+  minScore: 75,
+  llmModel: "openai/gpt-oss-120b",
+  resumeLink: "",
+};
 
 const POSTING_OPTIONS = [
   { value: "1", label: "Past 24 Hours" },
@@ -24,91 +43,79 @@ export default function HiristConfigurator() {
   const { data: fetchedConfig, isLoading } = useGetHiristConfigQuery();
   const [updateHiristConfig, { isLoading: isSaving }] = useUpdateHiristConfigMutation();
 
-  const [config, setConfig] = useState<HiristConfigData>({
-    isEnabled: true,
-    role: "",
-    location: "",
-    minexp: "",
-    maxexp: "",
-    posting: "3",
-    workMode: "All",
-    customUrl: "",
-    salaryMin: "",
-    salaryCurrency: "INR",
-    salaryPeriod: "Yearly",
-    customInstructions: "",
-    minScore: 75,
-    llmModel: "openai/gpt-oss-120b",
-    resumeLink: ""
-  });
+  const [savedOverride, setSavedOverride] = useState<HiristConfigData | null>(null);
+  const config = useMemo<HiristConfigData>(
+    () => ({ ...DEFAULT_HIRIST_CONFIG, ...(fetchedConfig || {}), ...(savedOverride || {}) }),
+    [fetchedConfig, savedOverride]
+  );
 
   const [isEditing, setIsEditing] = useState(false);
-  const [editConfig, setEditConfig] = useState<HiristConfigData>(config);
+  const [editConfig, setEditConfig] = useState<HiristConfigData>(DEFAULT_HIRIST_CONFIG);
 
-  useEffect(() => {
-    if (fetchedConfig) {
-      setConfig(fetchedConfig);
-      setEditConfig(fetchedConfig);
-    }
-  }, [fetchedConfig]);
+  const startEditing = () => {
+    setEditConfig({ ...config });
+    setIsEditing(true);
+  };
 
   const handleSave = async () => {
     try {
       await updateHiristConfig(editConfig).unwrap();
-      setConfig(editConfig);
+      setSavedOverride(editConfig);
       setIsEditing(false);
-      toast.success("Hirist configuration saved!");
-    } catch (error: any) {
-      toast.error(error?.data?.error || "Failed to save configuration.");
+      toast.success("Hirist configuration saved");
+    } catch (error: unknown) {
+      toast.error(getApiErrorMessage(error, "Failed to save configuration"));
     }
   };
 
   const handleCancel = () => {
-    setEditConfig(config);
+    setEditConfig({ ...config });
     setIsEditing(false);
   };
 
-  const updateConfig = (field: keyof HiristConfigData, value: any) => {
+  const updateConfig = <K extends keyof HiristConfigData>(field: K, value: HiristConfigData[K]) => {
     setEditConfig(prev => ({ ...prev, [field]: value }));
   };
 
   if (isLoading) {
     return (
-      <div className="p-6 bg-slate-900/80 rounded-3xl border border-slate-800 text-slate-400 text-xs font-mono animate-pulse">
-        Loading Hirist Configuration...
+      <div className="p-6 bg-[#121622] rounded-2xl border border-white/[0.08] text-[#7a8296] text-xs font-mono flex items-center gap-2">
+        <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
+        <span>Loading Hirist configuration</span>
       </div>
     );
   }
 
   return (
-    <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-6">
+    <div className="bg-[#121622] border border-white/[0.08] rounded-2xl p-5 sm:p-6 space-y-5">
       <ConfigCardHeader
-        icon={<Globe size={20} />}
-        iconClassName="bg-teal-500/10 border-teal-500/20 text-teal-400"
-        title="Hirist.tech Search Config"
-        badge={<span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-teal-500/10 text-teal-300 border border-teal-500/20 whitespace-nowrap">
-            ACTIVE PROVIDER
+        icon={<Globe size={18} strokeWidth={1.5} />}
+        iconClassName="bg-[#1a1f2e] border-white/[0.08] text-teal-400"
+        title="Hirist.tech search config"
+        badge={<span className="px-2 py-0.5 rounded-md text-[11px] font-mono bg-[#0d1018] text-[#a3a9b8] border border-white/[0.08] whitespace-nowrap">
+            Active provider
           </span>}
         description="Target high-density Indian tech roles with direct recruiter reach."
       >
           {/* isEnabled toggle */}
-          <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-full border border-slate-800" title="Enable or disable Hirist scraper across the application">
-            <span className="text-xs font-semibold text-slate-300">
+          <div className="flex items-center gap-2 bg-[#0d1018] px-3 py-1.5 rounded-lg border border-white/[0.08]" title="Enable or disable Hirist scraper across the application">
+            <span className="text-xs font-medium text-[#a3a9b8]">
               {config.isEnabled !== false ? "Enabled" : "Disabled"}
             </span>
             <button
               onClick={async () => {
                 const nextVal = config.isEnabled === false ? true : false;
-                setConfig(prev => ({ ...prev, isEnabled: nextVal }));
+                const updated = { ...config, isEnabled: nextVal };
+                setSavedOverride(updated);
                 setEditConfig(prev => ({ ...prev, isEnabled: nextVal }));
                 try {
-                  await updateHiristConfig({ ...config, isEnabled: nextVal }).unwrap();
+                  await updateHiristConfig(updated).unwrap();
                   toast.success(`Hirist scraper ${nextVal ? "enabled" : "disabled"}`);
                 } catch {
                   toast.error("Failed to update status");
                 }
               }}
-              className={`w-9 h-5 rounded-full transition-colors relative flex items-center ${config.isEnabled !== false ? 'bg-teal-600' : 'bg-slate-700'}`}
+              className={`w-9 h-5 rounded-full transition-colors relative flex items-center cursor-pointer ${config.isEnabled !== false ? 'bg-blue-600' : 'bg-slate-700'}`}
             >
               <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-sm absolute transition-transform ${config.isEnabled !== false ? 'translate-x-4' : 'translate-x-0.5'}`} />
             </button>
@@ -119,99 +126,99 @@ export default function HiristConfigurator() {
               <button
                 onClick={handleCancel}
                 disabled={isSaving}
-                className="px-3 py-1.5 rounded-xl border border-slate-700 hover:bg-slate-800 text-slate-300 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+                className="px-3 py-1.5 rounded-lg border border-white/[0.08] bg-[#1a1f2e] hover:bg-white/[0.08] text-[#a3a9b8] hover:text-[#eef0f5] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <X size={14} />
+                <X size={13} strokeWidth={1.5} />
                 Cancel
               </button>
               <button
                 onClick={handleSave}
                 disabled={isSaving}
-                className="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-teal-600/20 transition-all cursor-pointer"
+                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Save size={14} />
-                {isSaving ? "Saving..." : "Save Config"}
+                <Save size={13} strokeWidth={1.5} />
+                {isSaving ? "Saving" : "Save config"}
               </button>
             </div>
           ) : (
             <button
-              onClick={() => setIsEditing(true)}
-              className="px-3 py-1.5 min-h-9 sm:min-h-0 rounded-xl border border-slate-700 hover:bg-slate-800 text-slate-300 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+              onClick={startEditing}
+              className="px-3 py-1.5 min-h-9 sm:min-h-0 rounded-lg border border-white/[0.08] bg-[#1a1f2e] hover:bg-white/[0.08] text-[#eef0f5] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Settings2 size={14} />
-              Edit Config
+              <Settings2 size={13} strokeWidth={1.5} />
+              Edit config
             </button>
           )}
       </ConfigCardHeader>
 
       <div className="space-y-4">
         {/* Custom URL Field (Priority Override) */}
-        <div className="space-y-1.5 bg-slate-950/60 p-4 rounded-2xl border border-slate-800/80">
+        <div className="space-y-1.5 bg-[#0d1018] p-4 rounded-xl border border-white/[0.07]">
           <div className="flex flex-wrap gap-2 items-center justify-between">
-            <label className="text-xs font-bold text-teal-300 flex items-center gap-1.5">
-              <Globe size={13} />
-              Hirist Direct Filter / Search URL (Overrides Individual Fields)
+            <label className="text-xs font-medium text-[#eef0f5] flex items-center gap-1.5">
+              <Globe size={13} strokeWidth={1.5} className="text-blue-400" />
+              Hirist direct filter URL (overrides individual fields)
             </label>
-            <span className="text-[10px] text-slate-500 font-mono">Recommended for 100% exact matches</span>
+            <span className="text-[11px] text-[#7a8296] font-mono">Exact match override</span>
           </div>
           {isEditing ? (
             <input
               type="text"
               value={editConfig.customUrl || ""}
               onChange={(e) => updateConfig("customUrl", e.target.value)}
-              placeholder="https://www.hirist.tech/c/full-stack-jobs?minexp=2&maxexp=3&loc=Bangalore_Bhubaneshwar_Chandigarh_Gurgaon%2FGurugram&posting=3"
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-teal-500 font-mono"
+              placeholder="https://www.hirist.tech/c/full-stack-jobs?minexp=2&maxexp=3"
+              className="w-full bg-[#121622] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-[#eef0f5] placeholder-[#7a8296] focus:outline-none focus:border-blue-500/60 font-mono"
             />
           ) : (
-            <div className="text-xs font-mono text-slate-300 truncate bg-slate-900/80 px-3 py-2 rounded-xl border border-slate-800">
-              {config.customUrl || <span className="text-slate-500 italic">None specified (using field filters below)</span>}
+            <div className="text-xs font-mono text-[#a3a9b8] truncate bg-[#121622] px-3 py-2 rounded-lg border border-white/[0.06]">
+              {config.customUrl || <span className="text-[#7a8296]">None specified (using field filters below)</span>}
             </div>
           )}
-          <p className="text-[11px] text-slate-400">
-            Paste any filtered category or search link from Hirist.tech. The scraper automatically extracts all location IDs, experience bounds, and category filters directly.
+          <p className="text-xs text-[#7a8296]">
+            Paste any filtered search link from Hirist.tech to extract location IDs and experience bounds directly.
           </p>
         </div>
 
         <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4">
           {/* Target Role */}
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Target Role / Category</label>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[#a3a9b8] block">Target role / category</label>
             {isEditing ? (
               <input
                 type="text"
                 value={editConfig.role || ""}
                 onChange={(e) => updateConfig("role", e.target.value)}
                 placeholder="Full Stack Developer"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                className="w-full bg-[#0d1018] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-[#eef0f5] placeholder-[#7a8296] focus:outline-none focus:border-blue-500/60"
               />
             ) : (
-              <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
-                {config.role || <span className="text-slate-500 italic font-normal">Not set</span>}
+              <div className="text-xs font-medium text-[#eef0f5] bg-[#0d1018] px-3 py-2 rounded-lg border border-white/[0.07]">
+                {config.role || <span className="text-[#7a8296] font-normal">Not set</span>}
               </div>
             )}
           </div>
 
           {/* Location */}
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Target Locations</label>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[#a3a9b8] block">Target locations</label>
             {isEditing ? (
               <input
                 type="text"
                 value={editConfig.location || ""}
                 onChange={(e) => updateConfig("location", e.target.value)}
                 placeholder="Gurgaon, Noida, Bangalore"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                className="w-full bg-[#0d1018] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-[#eef0f5] placeholder-[#7a8296] focus:outline-none focus:border-blue-500/60"
               />
             ) : (
-              <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
-                {config.location || <span className="text-slate-500 italic font-normal">Not set</span>}
+              <div className="text-xs font-medium text-[#eef0f5] bg-[#0d1018] px-3 py-2 rounded-lg border border-white/[0.07]">
+                {config.location || <span className="text-[#7a8296] font-normal">Not set</span>}
               </div>
             )}
           </div>
 
           {/* Min / Max Exp */}
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Experience (Min - Max Yrs)</label>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[#a3a9b8] block">Experience (min – max yrs)</label>
             {isEditing ? (
               <div className="flex gap-2">
                 <input
@@ -219,26 +226,26 @@ export default function HiristConfigurator() {
                   value={editConfig.minexp || "2"}
                   onChange={(e) => updateConfig("minexp", e.target.value)}
                   placeholder="Min"
-                  className="w-1/2 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  className="w-1/2 bg-[#0d1018] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-[#eef0f5] focus:outline-none focus:border-blue-500/60 tabular-nums"
                 />
                 <input
                   type="number"
                   value={editConfig.maxexp || "3"}
                   onChange={(e) => updateConfig("maxexp", e.target.value)}
                   placeholder="Max"
-                  className="w-1/2 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  className="w-1/2 bg-[#0d1018] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-[#eef0f5] focus:outline-none focus:border-blue-500/60 tabular-nums"
                 />
               </div>
             ) : (
-              <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
-                {config.minexp || "2"} – {config.maxexp || "3"} Years
+              <div className="text-xs font-medium text-[#eef0f5] font-mono tabular-nums bg-[#0d1018] px-3 py-2 rounded-lg border border-white/[0.07]">
+                {config.minexp || "2"} – {config.maxexp || "3"} years
               </div>
             )}
           </div>
 
           {/* Posting Age */}
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Posted Within</label>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[#a3a9b8] block">Posted within</label>
             {isEditing ? (
               <DarkSelect
                 options={POSTING_OPTIONS}
@@ -247,7 +254,7 @@ export default function HiristConfigurator() {
                 accentColor="cyan"
               />
             ) : (
-              <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
+              <div className="text-xs font-medium text-[#eef0f5] bg-[#0d1018] px-3 py-2 rounded-lg border border-white/[0.07]">
                 {config.posting === "1" ? "Past 24 Hours" : `Past ${config.posting || "3"} Days`}
               </div>
             )}
@@ -256,8 +263,8 @@ export default function HiristConfigurator() {
 
         {/* Second Row: Salary & Threshold */}
         <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4">
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Min Salary Filter</label>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[#a3a9b8] block">Min salary filter</label>
             {isEditing ? (
               <div className="flex gap-2">
                 <input
@@ -265,7 +272,7 @@ export default function HiristConfigurator() {
                   value={editConfig.salaryMin || ""}
                   onChange={(e) => updateConfig("salaryMin", e.target.value)}
                   placeholder="1200000"
-                  className="w-2/3 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  className="w-2/3 bg-[#0d1018] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-[#eef0f5] focus:outline-none focus:border-blue-500/60 tabular-nums"
                 />
                 <div className="w-1/3">
                   <DarkSelect
@@ -278,14 +285,14 @@ export default function HiristConfigurator() {
                 </div>
               </div>
             ) : (
-              <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
+              <div className="text-xs font-medium text-[#eef0f5] font-mono tabular-nums bg-[#0d1018] px-3 py-2 rounded-lg border border-white/[0.07]">
                 ₹{config.salaryMin || "12,00,000"} {config.salaryPeriod || "Yearly"}
               </div>
             )}
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Min Match Score</label>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[#a3a9b8] block">Min match score</label>
             {isEditing ? (
               <input
                 type="number"
@@ -293,17 +300,17 @@ export default function HiristConfigurator() {
                 max={100}
                 value={editConfig.minScore ?? 75}
                 onChange={(e) => updateConfig("minScore", Number(e.target.value))}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
+                className="w-full bg-[#0d1018] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-[#eef0f5] focus:outline-none focus:border-blue-500/60 tabular-nums"
               />
             ) : (
-              <div className="text-xs font-semibold text-teal-400 font-mono bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
-                {config.minScore ?? 75}% Threshold
+              <div className="text-xs font-semibold text-emerald-400 font-mono tabular-nums bg-[#0d1018] px-3 py-2 rounded-lg border border-white/[0.07]">
+                {config.minScore ?? 75}% threshold
               </div>
             )}
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">LLM Evaluation Model</label>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[#a3a9b8] block">LLM evaluation model</label>
             {isEditing ? (
               <DarkSelect
                 options={LLM_MODEL_OPTIONS}
@@ -313,7 +320,7 @@ export default function HiristConfigurator() {
                 isSearchable
               />
             ) : (
-              <div className="text-xs font-semibold text-indigo-400 font-mono bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
+              <div className="text-xs font-medium text-[#a3a9b8] font-mono bg-[#0d1018] px-3 py-2 rounded-lg border border-white/[0.07] truncate">
                 {config.llmModel || "openai/gpt-oss-120b"}
               </div>
             )}
@@ -321,21 +328,21 @@ export default function HiristConfigurator() {
         </div>
 
         {/* Custom AI Filtering Instructions */}
-        <div className="space-y-1">
-          <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-            <Sparkles size={13} className="text-amber-400" />
-            AI Fit & Screening Instructions
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-[#a3a9b8] flex items-center gap-1.5">
+            <Sparkles size={13} strokeWidth={1.5} className="text-[#7a8296]" />
+            AI fit &amp; screening instructions
           </label>
           {isEditing ? (
             <textarea
               rows={3}
               value={editConfig.customInstructions || ""}
               onChange={(e) => updateConfig("customInstructions", e.target.value)}
-              placeholder="e.g. Prioritize Next.js, MERN, React Native, and AI integrations (LLM, RAG). Ignore Angular/.NET."
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+              placeholder="e.g. Prioritize Next.js, MERN, React Native, and RAG. Ignore Angular/.NET"
+              className="w-full bg-[#0d1018] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-[#eef0f5] placeholder-[#7a8296] focus:outline-none focus:border-blue-500/60"
             />
           ) : (
-            <div className="text-xs text-slate-300 bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80 whitespace-pre-wrap">
+            <div className="text-xs text-[#a3a9b8] bg-[#0d1018] px-3 py-2 rounded-lg border border-white/[0.07] whitespace-pre-wrap">
               {config.customInstructions || "No custom instructions defined."}
             </div>
           )}

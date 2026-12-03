@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useMemo, useState } from "react";
 import { 
   Mail, 
   Sparkles, 
@@ -11,23 +11,12 @@ import {
   Info
 } from "lucide-react";
 import { toast } from "react-hot-toast";
-import { useGetEmailConfigQuery, useUpdateEmailConfigMutation } from "@/lib/store/api/emailConfigApi";
+import { type EmailConfigData, useGetEmailConfigQuery, useUpdateEmailConfigMutation } from "@/lib/store/api/emailConfigApi";
 import { useRefineTemplateMutation } from "@/lib/store/api/configsApi";
+import { getApiErrorMessage } from "@/lib/apiError";
 
-export default function TemplateConfigurator() {
-  const { data: configData, isLoading: loading, refetch: loadConfig } = useGetEmailConfigQuery();
-  const [updateEmailConfig, { isLoading: saving }] = useUpdateEmailConfigMutation();
-  const [refineTemplate, { isLoading: refining }] = useRefineTemplateMutation();
-
-  const [subject, setSubject] = useState("");
-  const [body, setBody] = useState("");
-  const [editable, setEditable] = useState(false);
-  const [prompt, setPrompt] = useState("");
-
-  useEffect(() => {
-    if (configData) {
-      setSubject(configData.template?.subject || "Application & Outreach for {title} - Akash Kumar Mallick");
-      setBody(configData.template?.body || `Hi {firstName},
+const DEFAULT_TEMPLATE_SUBJECT = "Application & Outreach for {title} - Akash Kumar Mallick";
+const DEFAULT_TEMPLATE_BODY = `Hi {firstName},
 
 I hope this message finds you well.
 
@@ -42,187 +31,212 @@ Looking forward to speaking with you!
 Best regards,
 Akash Kumar Mallick
 Full Stack Developer & AI Engineer
-Email: user@example.com`);
-    }
-  }, [configData]);
+Email: user@example.com`;
+
+export default function TemplateConfigurator() {
+  const { data: configData, isLoading: loading, refetch: loadConfig } = useGetEmailConfigQuery();
+  const [updateEmailConfig, { isLoading: saving }] = useUpdateEmailConfigMutation();
+  const [refineTemplate, { isLoading: refining }] = useRefineTemplateMutation();
+
+  const [savedTemplate, setSavedTemplate] = useState<{ subject: string; body: string } | null>(null);
+  const [draft, setDraft] = useState<{ subject: string; body: string } | null>(null);
+  const [editable, setEditable] = useState(false);
+  const [prompt, setPrompt] = useState("");
+
+  const saved = useMemo(
+    () => ({
+      subject: savedTemplate?.subject ?? configData?.template?.subject ?? DEFAULT_TEMPLATE_SUBJECT,
+      body: savedTemplate?.body ?? configData?.template?.body ?? DEFAULT_TEMPLATE_BODY,
+    }),
+    [configData, savedTemplate]
+  );
+
+  const subject = draft?.subject ?? saved.subject;
+  const body = draft?.body ?? saved.body;
 
   const handleSave = async () => {
     try {
-      const updatedConfig = {
+      const updatedConfig: EmailConfigData = {
+        provider: configData?.provider || "",
+        host: configData?.host || "",
+        port: configData?.port || "",
+        email: configData?.email || "",
         ...(configData || {}),
-        template: {
-          subject,
-          body
-        }
+        template: { subject, body },
       };
 
-      await updateEmailConfig(updatedConfig as any).unwrap();
-      toast.success("Email template saved successfully!");
+      await updateEmailConfig(updatedConfig).unwrap();
+      setSavedTemplate({ subject, body });
+      setDraft(null);
+      toast.success("Email template saved");
       setEditable(false);
-    } catch (err: any) {
-      toast.error("Save validation failed: " + (err?.data?.error || err?.message || "Unknown error"));
+    } catch (err: unknown) {
+      toast.error(`Save validation failed: ${getApiErrorMessage(err, "Unknown error")}`);
     }
   };
 
   const handleRefine = async () => {
     if (!prompt.trim()) {
-      toast.error("Please enter a prompt instruction for the AI.");
+      toast.error("Enter a prompt instruction first");
       return;
     }
     try {
       const data = await refineTemplate({ subject, body, prompt }).unwrap();
       if (data.success && data.template) {
-        setSubject(data.template.subject);
-        setBody(data.template.body);
+        setDraft({ subject: data.template.subject, body: data.template.body });
         setPrompt("");
-        toast.success("Template refined successfully by AI!");
+        toast.success("Template refined by AI");
       }
-    } catch (err: any) {
-      toast.error("Refinement failed: " + (err?.data?.error || err?.message || "Unknown error"));
+    } catch (err: unknown) {
+      toast.error(`Refinement failed: ${getApiErrorMessage(err, "Unknown error")}`);
     }
   };
 
   return (
-    <div className="bg-slate-900/60 border border-slate-800 rounded-3xl p-6 shadow-xl backdrop-blur-md space-y-6">
+    <div className="bg-[#121622] border border-white/[0.08] rounded-2xl p-5 sm:p-6 space-y-5">
       
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] pb-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-slate-850 border border-slate-800 text-indigo-400 flex items-center justify-center">
-            <Mail className="w-5 h-5" />
+          <div className="w-9 h-9 rounded-lg bg-[#1a1f2e] border border-white/[0.08] text-blue-400 flex items-center justify-center shrink-0">
+            <Mail size={17} strokeWidth={1.5} />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-white tracking-wide">Outreach Email Template</h2>
-            <p className="text-slate-400 text-xs">Customize the outreach text sent to HR managers</p>
+            <h2 className="text-[15px] font-semibold text-[#eef0f5]">Outreach email template</h2>
+            <p className="text-[#7a8296] text-xs mt-0.5">Customize fallback outreach copy sent to HR managers</p>
           </div>
         </div>
 
         {/* Edit mode toggle button */}
         <button
           onClick={() => setEditable(!editable)}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all active:scale-95 cursor-pointer ${
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
             editable
-              ? "bg-amber-600/20 text-amber-400 border-amber-500/30"
-              : "bg-slate-800/80 text-slate-300 border-slate-700/60 hover:text-white"
+              ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+              : "bg-[#1a1f2e] text-[#a3a9b8] border-white/[0.08] hover:text-[#eef0f5]"
           }`}
         >
-          {editable ? <Unlock size={12} /> : <Lock size={12} />}
-          {editable ? "Editing Enabled" : "Unlock to Edit"}
+          {editable ? <Unlock size={13} strokeWidth={1.5} /> : <Lock size={13} strokeWidth={1.5} />}
+          {editable ? "Editing enabled" : "Unlock to edit"}
         </button>
       </div>
 
       {loading ? (
-        <div className="flex flex-col items-center justify-center py-10 space-y-3">
-          <RefreshCw className="animate-spin text-indigo-500" size={24} />
-          <p className="text-xs text-slate-500 font-mono">Loading template configuration...</p>
+        <div className="flex items-center gap-2 py-6 text-xs font-mono text-[#7a8296]">
+          <RefreshCw className="animate-spin text-blue-400" size={15} strokeWidth={1.5} />
+          <span>Loading template configuration</span>
         </div>
       ) : (
         <div className="space-y-4">
           
           {/* Guide section */}
-          <div className="bg-indigo-950/20 border border-indigo-900/30 rounded-2xl p-4 space-y-2">
-            <h4 className="text-xs font-bold text-indigo-400 uppercase tracking-wider flex items-center gap-1">
-              <Info size={12} />
-              Available Dynamic variables
+          <div className="bg-[#0d1018] border border-white/[0.07] rounded-xl p-4 space-y-2.5">
+            <h4 className="text-xs font-medium text-[#eef0f5] flex items-center gap-1.5">
+              <Info size={13} strokeWidth={1.5} className="text-blue-400" />
+              Available dynamic variables
             </h4>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              Use these exact bracket tags in your subject or body. They will be dynamically replaced when sending outreach:
+            <p className="text-xs text-[#7a8296] leading-relaxed">
+              Use these bracket tokens in your subject or body; they expand automatically on dispatch:
             </p>
-            <div className="grid grid-cols-2 gap-2 text-[10px] font-mono mt-1">
-              <div className="bg-slate-950/40 p-1.5 rounded border border-slate-800/60 text-slate-300">
-                <span className="text-indigo-400 font-bold">{`{firstName}`}</span> Recruiter first name
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono">
+              <div className="bg-[#121622] px-2.5 py-1.5 rounded-lg border border-white/[0.06] text-[#a3a9b8]">
+                <span className="text-blue-400 font-medium">{`{firstName}`}</span> Recruiter first name
               </div>
-              <div className="bg-slate-950/40 p-1.5 rounded border border-slate-800/60 text-slate-300">
-                <span className="text-indigo-400 font-bold">{`{company}`}</span> Normalized company name
+              <div className="bg-[#121622] px-2.5 py-1.5 rounded-lg border border-white/[0.06] text-[#a3a9b8]">
+                <span className="text-blue-400 font-medium">{`{company}`}</span> Normalized company name
               </div>
-              <div className="bg-slate-950/40 p-1.5 rounded border border-slate-800/60 text-slate-300">
-                <span className="text-indigo-400 font-bold">{`{title}`}</span> Target job listing title
+              <div className="bg-[#121622] px-2.5 py-1.5 rounded-lg border border-white/[0.06] text-[#a3a9b8]">
+                <span className="text-blue-400 font-medium">{`{title}`}</span> Target job listing title
               </div>
-              <div className="bg-slate-950/40 p-1.5 rounded border border-slate-800/60 text-slate-300">
-                <span className="text-indigo-400 font-bold">{`{jobRoleSentence}`}</span> Conditional job-role context
+              <div className="bg-[#121622] px-2.5 py-1.5 rounded-lg border border-white/[0.06] text-[#a3a9b8]">
+                <span className="text-blue-400 font-medium">{`{jobRoleSentence}`}</span> Conditional job-role context
               </div>
             </div>
           </div>
 
           {/* Subject block */}
-          <div className="space-y-1">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Email Subject Line</label>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[#a3a9b8] block">Email subject line</label>
             <input 
               type="text"
               value={subject}
-              onChange={(e) => setSubject(e.target.value)}
+              onChange={(e) => setDraft({ subject: e.target.value, body })}
               disabled={!editable}
-              placeholder="Outreach subject line..."
-              className={`w-full bg-slate-950/80 border rounded-xl px-4 py-2.5 text-xs text-slate-200 font-sans focus:outline-none focus:border-indigo-500 transition-all ${
-                editable ? "border-slate-800" : "border-slate-800/40 opacity-70 cursor-not-allowed"
+              placeholder="Outreach subject line"
+              className={`w-full bg-[#0d1018] border rounded-lg px-3.5 py-2 text-xs text-[#eef0f5] font-sans focus:outline-none focus:border-blue-500/60 transition-colors ${
+                editable ? "border-white/[0.1]" : "border-white/[0.05] opacity-70 cursor-not-allowed"
               }`}
             />
           </div>
 
           {/* Body block */}
-          <div className="space-y-1">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Email Body Message</label>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[#a3a9b8] block">Email body message</label>
             <textarea 
               rows={10}
               value={body}
-              onChange={(e) => setBody(e.target.value)}
+              onChange={(e) => setDraft({ subject, body: e.target.value })}
               disabled={!editable}
-              placeholder="Outreach email message body..."
-              className={`w-full bg-slate-950/80 border rounded-xl p-4 text-xs text-slate-200 font-sans leading-relaxed focus:outline-none focus:border-indigo-500 transition-all resize-none ${
-                editable ? "border-slate-800" : "border-slate-800/40 opacity-70 cursor-not-allowed"
+              placeholder="Outreach email message body"
+              className={`w-full bg-[#0d1018] border rounded-xl p-3.5 text-xs text-[#eef0f5] font-sans leading-relaxed focus:outline-none focus:border-blue-500/60 transition-colors resize-y ${
+                editable ? "border-white/[0.1]" : "border-white/[0.05] opacity-70 cursor-not-allowed"
               }`}
             />
           </div>
 
           {/* AI Refine prompt box */}
-          <div className="pt-2 border-t border-slate-800/60 space-y-3">
-            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <Sparkles className="text-indigo-400 w-3.5 h-3.5" />
-              AI Refinement (Ollama Llama3.2)
+          <div className="pt-3 border-t border-white/[0.06] space-y-2.5">
+            <label className="text-xs font-medium text-[#a3a9b8] flex items-center gap-1.5">
+              <Sparkles className="text-blue-400 w-3.5 h-3.5" strokeWidth={1.5} />
+              AI refinement
             </label>
             
             <div className="flex gap-2">
               <input 
                 type="text"
-                placeholder="e.g. Make the text sound more conversational and emphasize my Next.js skills..."
+                placeholder="Instruct AI how to revise tone or focus while preserving tokens"
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 disabled={refining || saving}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 transition-all placeholder:text-slate-700"
+                className="w-full bg-[#0d1018] border border-white/[0.08] rounded-lg px-3.5 py-2 text-xs text-[#eef0f5] focus:outline-none focus:border-blue-500/60 transition-colors placeholder:text-[#7a8296]"
               />
               
               <button
                 onClick={handleRefine}
                 disabled={refining || saving || !prompt.trim()}
-                className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-2 active:scale-95 transition-all disabled:opacity-40 shrink-0 cursor-pointer shadow-lg shadow-indigo-600/10"
+                className="px-4 py-2 rounded-lg bg-[#1a1f2e] hover:bg-white/[0.08] border border-white/[0.08] text-[#eef0f5] text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-40 shrink-0 cursor-pointer"
               >
-                {refining ? <RefreshCw className="animate-spin w-4 h-4" /> : <Sparkles size={14} />}
-                {refining ? "Refining..." : "Refine"}
+                {refining ? <RefreshCw className="animate-spin w-3.5 h-3.5" strokeWidth={1.5} /> : <Sparkles size={13} strokeWidth={1.5} />}
+                {refining ? "Refining" : "Refine"}
               </button>
             </div>
             
-            <p className="text-[10px] text-slate-500">
-              * Note: The AI will modify the copywriting style but is constrained to keep all variable brackets intact.
+            <p className="text-xs text-[#7a8296]">
+              AI adjusts style while keeping dynamic variable brackets intact.
             </p>
           </div>
 
           {/* Actions */}
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-800/60">
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-white/[0.06]">
             <button
-              onClick={loadConfig}
+              onClick={() => {
+                setDraft(null);
+                setEditable(false);
+                loadConfig();
+              }}
               disabled={saving || refining}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white bg-slate-850 hover:bg-slate-800 transition-colors disabled:opacity-50 cursor-pointer"
+              className="px-3.5 py-2 rounded-lg text-xs font-medium text-[#a3a9b8] hover:text-[#eef0f5] bg-[#1a1f2e] hover:bg-white/[0.08] border border-white/[0.08] transition-colors disabled:opacity-50 cursor-pointer"
             >
-              Reset Changes
+              Reset changes
             </button>
 
             <button
               onClick={handleSave}
               disabled={saving || refining}
-              className="flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white px-5 py-2.5 rounded-xl text-xs font-semibold shadow-lg shadow-emerald-600/20 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+              className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 cursor-pointer"
             >
-              {saving ? <RefreshCw className="animate-spin w-4 h-4" /> : <Save size={14} />}
-              {saving ? "Saving Template..." : "Save Template"}
+              {saving ? <RefreshCw className="animate-spin w-3.5 h-3.5" strokeWidth={1.5} /> : <Save size={13} strokeWidth={1.5} />}
+              {saving ? "Saving template" : "Save template"}
             </button>
           </div>
 

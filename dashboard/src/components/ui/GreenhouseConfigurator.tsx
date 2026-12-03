@@ -10,6 +10,7 @@ import {
   Sparkles,
   Link2,
   Wand2,
+  Loader2,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
@@ -174,8 +175,9 @@ export default function GreenhouseConfigurator() {
 
   if (isLoading) {
     return (
-      <div className="p-6 bg-slate-900/80 rounded-3xl border border-slate-800 text-slate-400 text-xs font-mono animate-pulse">
-        Loading MyGreenhouse Configuration...
+      <div className="p-6 bg-[#121622] rounded-2xl border border-white/[0.08] text-[#7a8296] text-xs font-mono flex items-center gap-2">
+        <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
+        <span>Loading MyGreenhouse configuration</span>
       </div>
     );
   }
@@ -192,23 +194,23 @@ export default function GreenhouseConfigurator() {
     : [];
 
   return (
-    <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-6">
+    <div className="bg-[#121622] border border-white/[0.08] rounded-2xl p-5 sm:p-6 space-y-5">
       <ConfigCardHeader
-        icon={<Leaf size={20} />}
-        iconClassName="bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
-        title="MyGreenhouse Search Config"
+        icon={<Leaf size={18} strokeWidth={1.5} />}
+        iconClassName="bg-[#1a1f2e] border-white/[0.08] text-emerald-400"
+        title="MyGreenhouse search config"
         badge={
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 whitespace-nowrap">
-            ATS AGGREGATOR &middot; AUTH BROWSER
+          <span className="px-2 py-0.5 rounded-md text-[11px] font-mono bg-[#0d1018] text-[#a3a9b8] border border-white/[0.08] whitespace-nowrap">
+            ATS aggregator · Auth browser
           </span>
         }
-        description="Search jobs across Greenhouse customer boards via my.greenhouse.io using a custom search URL or filter controls."
+        description="Search jobs across Greenhouse boards via my.greenhouse.io using a search URL or filter controls."
       >
         <div
-          className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-full border border-slate-800"
+          className="flex items-center gap-2 bg-[#0d1018] px-3 py-1.5 rounded-lg border border-white/[0.08]"
           title="Enable or disable MyGreenhouse scraper across the application"
         >
-          <span className="text-xs font-semibold text-slate-300">
+          <span className="text-xs font-medium text-[#a3a9b8]">
             {config.isEnabled !== false ? "Enabled" : "Disabled"}
           </span>
           <button
@@ -227,8 +229,8 @@ export default function GreenhouseConfigurator() {
                 toast.error("Failed to update status");
               }
             }}
-            className={`w-9 h-5 rounded-full transition-colors relative flex items-center ${
-              config.isEnabled !== false ? "bg-emerald-600" : "bg-slate-700"
+            className={`w-9 h-5 rounded-full transition-colors relative flex items-center cursor-pointer ${
+              config.isEnabled !== false ? "bg-blue-600" : "bg-slate-700"
             }`}
           >
             <div
@@ -245,52 +247,52 @@ export default function GreenhouseConfigurator() {
               type="button"
               onClick={handleCancel}
               disabled={isSaving}
-              className="px-3 py-1.5 rounded-xl border border-slate-700 hover:bg-slate-800 text-slate-300 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+              className="px-3 py-1.5 rounded-lg border border-white/[0.08] bg-[#1a1f2e] hover:bg-white/[0.08] text-[#a3a9b8] hover:text-[#eef0f5] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <X size={14} />
+              <X size={13} strokeWidth={1.5} />
               Cancel
             </button>
             <button
               type="button"
               onClick={handleSave}
               disabled={isSaving}
-              className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-emerald-600/20 transition-all cursor-pointer"
+              className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Save size={14} />
-              {isSaving ? "Saving..." : "Save Config"}
+              <Save size={13} strokeWidth={1.5} />
+              {isSaving ? "Saving" : "Save config"}
             </button>
           </div>
         ) : (
           <button
             type="button"
             onClick={startEditing}
-            className="px-3 py-1.5 min-h-9 sm:min-h-0 rounded-xl border border-slate-700 hover:bg-slate-800 text-slate-300 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+            className="px-3 py-1.5 min-h-9 sm:min-h-0 rounded-lg border border-white/[0.08] bg-[#1a1f2e] hover:bg-white/[0.08] text-[#eef0f5] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <Settings2 size={14} />
-            Edit Config
+            <Settings2 size={13} strokeWidth={1.5} />
+            Edit config
           </button>
         )}
       </ConfigCardHeader>
 
       <div className="space-y-4">
         {/* Custom Search URL Override */}
-        <div className="space-y-1.5 bg-slate-950/60 p-4 rounded-2xl border border-slate-800/80">
+        <div className="space-y-1.5 bg-[#0d1018] p-4 rounded-xl border border-white/[0.07]">
           <div className="flex flex-wrap gap-2 items-center justify-between">
-            <label className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
-              <Link2 size={13} />
-              MyGreenhouse Search URL (Optional Exact Override)
+            <label className="text-xs font-medium text-[#eef0f5] flex items-center gap-1.5">
+              <Link2 size={13} strokeWidth={1.5} className="text-blue-400" />
+              MyGreenhouse search URL (optional override)
             </label>
             {isEditing ? (
               <button
                 type="button"
                 onClick={handleParseCustomUrl}
-                className="text-[11px] font-mono text-emerald-300 hover:text-emerald-200 flex items-center gap-1 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20 cursor-pointer"
+                className="text-[11px] font-mono text-blue-400 hover:text-blue-300 flex items-center gap-1 bg-blue-500/10 px-2 py-0.5 rounded-md border border-blue-500/20 cursor-pointer"
               >
-                <Wand2 size={11} />
-                Parse URL into Filters
+                <Wand2 size={11} strokeWidth={1.5} />
+                Parse URL into filters
               </button>
             ) : (
-              <span className="text-[10px] text-slate-500 font-mono">
+              <span className="text-[11px] text-[#7a8296] font-mono">
                 Requires Chrome login to my.greenhouse.io
               </span>
             )}
@@ -300,13 +302,13 @@ export default function GreenhouseConfigurator() {
               type="text"
               value={editConfig.customUrl || ""}
               onChange={(e) => updateConfig("customUrl", e.target.value)}
-              placeholder="https://my.greenhouse.io/jobs/search?query=frontend&date_posted=past_ten_days&salary=more_than_80k&work_type[]=remote&work_type[]=hybrid&employment_type[]=full_time"
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 font-mono"
+              placeholder="https://my.greenhouse.io/jobs/search?query=frontend&date_posted=past_ten_days"
+              className="w-full bg-[#121622] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-[#eef0f5] placeholder-[#7a8296] focus:outline-none focus:border-blue-500/60 font-mono"
             />
           ) : (
-            <div className="text-xs font-mono text-slate-300 truncate bg-slate-900/80 px-3 py-2 rounded-xl border border-slate-800">
+            <div className="text-xs font-mono text-[#a3a9b8] truncate bg-[#121622] px-3 py-2 rounded-lg border border-white/[0.06]">
               {config.customUrl || (
-                <span className="text-slate-500 italic">
+                <span className="text-[#7a8296] font-sans">
                   None specified (building search URL from filters below)
                 </span>
               )}
@@ -316,9 +318,9 @@ export default function GreenhouseConfigurator() {
 
         {/* Row 1: Role, Location, Date Posted, Salary */}
         <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4">
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-              Search Query (Role)
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[#a3a9b8] block">
+              Search query (role)
             </label>
             {isEditing ? (
               <input
@@ -326,12 +328,12 @@ export default function GreenhouseConfigurator() {
                 value={editConfig.role || ""}
                 onChange={(e) => updateConfig("role", e.target.value)}
                 placeholder="frontend, react, full stack"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                className="w-full bg-[#0d1018] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-[#eef0f5] placeholder-[#7a8296] focus:outline-none focus:border-blue-500/60"
               />
             ) : (
-              <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
+              <div className="text-xs font-medium text-[#eef0f5] bg-[#0d1018] px-3 py-2 rounded-lg border border-white/[0.07]">
                 {config.role || (
-                  <span className="text-slate-500 italic font-normal">
+                  <span className="text-[#7a8296] font-normal">
                     Not set
                   </span>
                 )}
@@ -339,9 +341,9 @@ export default function GreenhouseConfigurator() {
             )}
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-              Location (Optional)
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[#a3a9b8] block">
+              Location (optional)
             </label>
             {isEditing ? (
               <input
@@ -349,20 +351,20 @@ export default function GreenhouseConfigurator() {
                 value={editConfig.location || ""}
                 onChange={(e) => updateConfig("location", e.target.value)}
                 placeholder="United States, India, Remote"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                className="w-full bg-[#0d1018] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-[#eef0f5] placeholder-[#7a8296] focus:outline-none focus:border-blue-500/60"
               />
             ) : (
-              <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
+              <div className="text-xs font-medium text-[#eef0f5] bg-[#0d1018] px-3 py-2 rounded-lg border border-white/[0.07]">
                 {config.location || (
-                  <span className="text-slate-500 italic font-normal">Any</span>
+                  <span className="text-[#7a8296] font-normal">Any</span>
                 )}
               </div>
             )}
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-              Date Posted
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[#a3a9b8] block">
+              Date posted
             </label>
             {isEditing ? (
               <DarkSelect
@@ -372,7 +374,7 @@ export default function GreenhouseConfigurator() {
                 accentColor="cyan"
               />
             ) : (
-              <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
+              <div className="text-xs font-medium text-[#eef0f5] bg-[#0d1018] px-3 py-2 rounded-lg border border-white/[0.07]">
                 {DATE_POSTED_OPTIONS.find(
                   (o) => o.value === (config.datePosted || "")
                 )?.label ||
@@ -382,9 +384,9 @@ export default function GreenhouseConfigurator() {
             )}
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-              Salary Filter
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[#a3a9b8] block">
+              Salary filter
             </label>
             {isEditing ? (
               <DarkSelect
@@ -394,7 +396,7 @@ export default function GreenhouseConfigurator() {
                 accentColor="cyan"
               />
             ) : (
-              <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
+              <div className="text-xs font-medium text-[#eef0f5] bg-[#0d1018] px-3 py-2 rounded-lg border border-white/[0.07]">
                 {SALARY_BUCKET_OPTIONS.find(
                   (o) => o.value === (config.salaryBucket || "")
                 )?.label ||
@@ -408,8 +410,8 @@ export default function GreenhouseConfigurator() {
         {/* Multi-select chips: Work Type & Employment Type */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
-            <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-              Work Type (`work_type[]`)
+            <label className="text-xs font-medium text-[#a3a9b8] block">
+              Work type (<code className="font-mono text-[11px]">work_type[]</code>)
             </label>
             <div className="flex flex-wrap gap-1.5">
               {WORK_TYPE_CHOICES.map((choice) => {
@@ -424,9 +426,9 @@ export default function GreenhouseConfigurator() {
                     }
                     className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
                       selected
-                        ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
-                        : "bg-slate-950 text-slate-400 border-slate-800"
-                    } ${isEditing ? "cursor-pointer hover:border-slate-600" : "opacity-90"}`}
+                        ? "bg-blue-500/15 text-blue-300 border-blue-500/40"
+                        : "bg-[#0d1018] text-[#a3a9b8] border-white/[0.08]"
+                    } ${isEditing ? "cursor-pointer hover:border-white/[0.16]" : "opacity-90"}`}
                   >
                     {choice.label}
                   </button>
@@ -436,8 +438,8 @@ export default function GreenhouseConfigurator() {
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-              Employment Type (`employment_type[]`)
+            <label className="text-xs font-medium text-[#a3a9b8] block">
+              Employment type (<code className="font-mono text-[11px]">employment_type[]</code>)
             </label>
             <div className="flex flex-wrap gap-1.5">
               {EMPLOYMENT_TYPE_CHOICES.map((choice) => {
@@ -453,9 +455,9 @@ export default function GreenhouseConfigurator() {
                     }
                     className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
                       selected
-                        ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
-                        : "bg-slate-950 text-slate-400 border-slate-800"
-                    } ${isEditing ? "cursor-pointer hover:border-slate-600" : "opacity-90"}`}
+                        ? "bg-blue-500/15 text-blue-300 border-blue-500/40"
+                        : "bg-[#0d1018] text-[#a3a9b8] border-white/[0.08]"
+                    } ${isEditing ? "cursor-pointer hover:border-white/[0.16]" : "opacity-90"}`}
                   >
                     {choice.label}
                   </button>
@@ -467,9 +469,9 @@ export default function GreenhouseConfigurator() {
 
         {/* Row 2: Max Jobs, Min Score, LLM Model */}
         <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4">
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-              Max Jobs per Run
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[#a3a9b8] block">
+              Max jobs per run
             </label>
             {isEditing ? (
               <input
@@ -480,18 +482,18 @@ export default function GreenhouseConfigurator() {
                 onChange={(e) =>
                   updateConfig("maxJobs", Number(e.target.value))
                 }
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                className="w-full bg-[#0d1018] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-[#eef0f5] focus:outline-none focus:border-blue-500/60 tabular-nums"
               />
             ) : (
-              <div className="text-xs font-semibold text-white bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80 font-mono">
+              <div className="text-xs font-medium text-[#eef0f5] bg-[#0d1018] px-3 py-2 rounded-lg border border-white/[0.07] font-mono tabular-nums">
                 {config.maxJobs ?? 30} jobs
               </div>
             )}
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-              Min Match Score
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[#a3a9b8] block">
+              Min match score
             </label>
             {isEditing ? (
               <input
@@ -502,18 +504,18 @@ export default function GreenhouseConfigurator() {
                 onChange={(e) =>
                   updateConfig("minScore", Number(e.target.value))
                 }
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                className="w-full bg-[#0d1018] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-[#eef0f5] focus:outline-none focus:border-blue-500/60 tabular-nums"
               />
             ) : (
-              <div className="text-xs font-semibold text-emerald-400 font-mono bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
-                {config.minScore ?? 75}% Threshold
+              <div className="text-xs font-semibold text-emerald-400 font-mono tabular-nums bg-[#0d1018] px-3 py-2 rounded-lg border border-white/[0.07]">
+                {config.minScore ?? 75}% threshold
               </div>
             )}
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-              LLM Evaluation Model
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[#a3a9b8] block">
+              LLM evaluation model
             </label>
             {isEditing ? (
               <DarkSelect
@@ -524,7 +526,7 @@ export default function GreenhouseConfigurator() {
                 isSearchable
               />
             ) : (
-              <div className="text-xs font-semibold text-indigo-400 font-mono bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80">
+              <div className="text-xs font-medium text-[#a3a9b8] font-mono bg-[#0d1018] px-3 py-2 rounded-lg border border-white/[0.07] truncate">
                 {config.llmModel || "openai/gpt-oss-120b"}
               </div>
             )}
@@ -532,10 +534,10 @@ export default function GreenhouseConfigurator() {
         </div>
 
         {/* Custom AI Filtering Instructions */}
-        <div className="space-y-1">
-          <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-            <Sparkles size={13} className="text-amber-400" />
-            AI Fit & Screening Instructions
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-[#a3a9b8] flex items-center gap-1.5">
+            <Sparkles size={13} strokeWidth={1.5} className="text-[#7a8296]" />
+            AI fit &amp; screening instructions
           </label>
           {isEditing ? (
             <textarea
@@ -544,11 +546,11 @@ export default function GreenhouseConfigurator() {
               onChange={(e) =>
                 updateConfig("customInstructions", e.target.value)
               }
-              placeholder="e.g. Prioritize React, TypeScript, Next.js product engineering roles. Skip US clearance roles."
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              placeholder="e.g. Prioritize React, TypeScript, Next.js product engineering roles"
+              className="w-full bg-[#0d1018] border border-white/[0.08] rounded-lg px-3 py-2 text-xs text-[#eef0f5] placeholder-[#7a8296] focus:outline-none focus:border-blue-500/60"
             />
           ) : (
-            <div className="text-xs text-slate-300 bg-slate-950 px-3 py-2 rounded-xl border border-slate-800/80 whitespace-pre-wrap">
+            <div className="text-xs text-[#a3a9b8] bg-[#0d1018] px-3 py-2 rounded-lg border border-white/[0.07] whitespace-pre-wrap">
               {config.customInstructions || "No custom instructions defined."}
             </div>
           )}

@@ -63,21 +63,21 @@ export default function PipelineVisualizerConfigurator() {
 
   if (isLoading && !reduxVisualizer) {
     return (
-      <div className="p-6 bg-slate-900/80 rounded-3xl border border-slate-800 text-slate-400 text-xs font-mono flex items-center gap-2">
-        <Loader2 className="w-4 h-4 animate-spin text-sky-400" />
-        <span>Loading Pipeline Visualizer Config...</span>
+      <div className="p-6 bg-[#121622] rounded-2xl border border-white/[0.08] text-[#7a8296] text-xs font-mono flex items-center gap-2">
+        <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
+        <span>Loading pipeline visualizer config</span>
       </div>
     );
   }
 
   return (
-    <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-5">
+    <div className="bg-[#121622] border border-white/[0.08] rounded-2xl p-5 sm:p-6 space-y-5">
       <ConfigCardHeader
-        icon={<Monitor size={20} />}
-        iconClassName="bg-sky-500/10 border-sky-500/20 text-sky-400"
-        title="Pipeline Execution Visualizer"
+        icon={<Monitor size={18} strokeWidth={1.5} />}
+        iconClassName="bg-[#1a1f2e] border-white/[0.08] text-blue-400"
+        title="Pipeline execution visualizer"
         badge={
-          <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-white/[0.04] text-slate-300 border border-white/[0.08]">
+          <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-[#0d1018] text-[#a3a9b8] border border-white/[0.08]">
             {VIEW_MODES.find((m) => m.id === localCfg.viewMode)?.label || "Terminal Logs"}
           </span>
         }
@@ -101,17 +101,17 @@ export default function PipelineVisualizerConfigurator() {
               key={mode.id}
               type="button"
               onClick={() => applyChange({ viewMode: mode.id }, `Switched default view to ${mode.label}`)}
-              className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+              className={`text-left p-3 rounded-xl border transition-colors cursor-pointer ${
                 active
-                  ? "bg-sky-500/15 border-sky-400/50 text-white shadow-sm"
-                  : "bg-black/25 border-white/[0.07] text-slate-400 hover:text-slate-200 hover:border-white/[0.15]"
+                  ? "bg-blue-500/10 border-blue-500/40 text-[#eef0f5]"
+                  : "bg-[#0d1018] border-white/[0.07] text-[#a3a9b8] hover:text-[#eef0f5] hover:border-white/[0.14]"
               }`}
             >
               <div className="flex items-center gap-2">
-                <Icon className={`w-4 h-4 ${active ? "text-sky-400" : "text-slate-400"}`} />
-                <span className="text-xs font-semibold">{mode.label}</span>
+                <Icon className={`w-4 h-4 ${active ? "text-blue-400" : "text-[#7a8296]"}`} />
+                <span className="text-xs font-medium">{mode.label}</span>
               </div>
-              <p className="text-[11px] text-slate-400 mt-1 leading-snug">{mode.description}</p>
+              <p className="text-[11px] text-[#7a8296] mt-1 leading-snug">{mode.description}</p>
             </button>
           );
         })}
@@ -181,24 +181,24 @@ export default function PipelineVisualizerConfigurator() {
       </div>
 
       {/* Animation Speed */}
-      <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-black/25 border border-white/[0.07]">
+      <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#0d1018] border border-white/[0.07]">
         <div className="flex items-center gap-2.5">
-          <Gauge className="w-4 h-4 text-violet-400 shrink-0" />
+          <Gauge className="w-4 h-4 text-[#7a8296] shrink-0" />
           <div>
-            <p className="text-xs font-medium text-slate-200">Worker movement speed</p>
-            <p className="text-[11px] text-slate-500">Controls walking & badge animation pace</p>
+            <p className="text-xs font-medium text-[#eef0f5]">Worker movement speed</p>
+            <p className="text-[11px] text-[#7a8296]">Controls walking and badge pace</p>
           </div>
         </div>
-        <div className="flex items-center gap-1 bg-slate-950/80 p-1 rounded-lg border border-white/[0.06]">
+        <div className="flex items-center gap-1 bg-[#121622] p-1 rounded-lg border border-white/[0.06]">
           {SPEEDS.map((spd) => (
             <button
               key={spd}
               type="button"
               onClick={() => applyChange({ animationSpeed: spd }, `Animation speed set to ${spd}x`)}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-mono transition-colors cursor-pointer ${
+              className={`px-2.5 py-1 rounded-md text-[11px] font-mono tabular-nums transition-colors cursor-pointer ${
                 localCfg.animationSpeed === spd
-                  ? "bg-violet-500/20 text-violet-300 border border-violet-400/40 font-semibold"
-                  : "text-slate-400 hover:text-slate-200 border border-transparent"
+                  ? "bg-[#1a1f2e] text-[#eef0f5] border border-white/[0.1] font-medium"
+                  : "text-[#7a8296] hover:text-[#eef0f5] border border-transparent"
               }`}
             >
               {spd}x
