@@ -44,7 +44,7 @@ _run_mutex = threading.Lock()
 
 
 class NullNotifier:
-    def run_summary(self, user_id, status, summary, items=None):
+    def run_summary(self, user_id, status, summary, items=None, report_url=None):
         pass
 
     def auth_required(self, user_id, providers, message):
@@ -199,7 +199,7 @@ def run_scraper(user_id, sources, max_jobs, cancel=None):
     cancel: callable polled every CANCEL_POLL_SECONDS; when it returns True the scraper and its children are killed."""
     cmd = [python_cmd(), "-u", os.path.join(ROOT_DIR, "scraper_pipeline.py"), "--workers", "3",
            "--sources", *sources, "--user-id", str(user_id), "--max-jobs-per-source", str(max_jobs)]
-    env = dict(os.environ, PYTHONIOENCODING="utf-8", JOBHUNT_UNATTENDED="1")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", JOBHUNT_UNATTENDED="1", SKIP_PIPELINE_REPORT="1")
     log.info("Starting scrape for %s: %s", user_id, " ".join(sources))
     try:
         os.makedirs(os.path.dirname(SCRAPE_LIVE_LOG), exist_ok=True)
@@ -612,7 +612,45 @@ def run_for_user(user_id, trigger="schedule", db=None, dry_run=None, notifier=No
         result = _safe_finish(finish, status, done) or dict(summary, status=status, runId=str(run_id))
         if status != "cancelled" and (status == "error" or summary["autoSent"] or summary["queued"]
                                       or summary["qualified"]):
-            notifier.run_summary(user_id, status, summary, items=items)
+            try:
+                from reporting.notify import finalize_and_notify_run
+
+                elapsed_sec = (datetime.utcnow() - started).total_seconds()
+                push_line = (
+                    f"Scraped {summary.get('scraped', 0)}, qualified {summary.get('qualified', 0)}, "
+                    f"auto-sent {summary.get('autoSent', 0)}, waiting {summary.get('queued', 0)}"
+                )
+                rep = finalize_and_notify_run(
+                    db=db,
+                    user_id=user_id,
+                    process_type="automation",
+                    status=status,
+                    headline=f"Automation Run {status.upper()}",
+                    subtitle=f"Sources: {', '.join(settings.get('sources') or [])}",
+                    push_body=push_line,
+                    kpis=[
+                        {"label": "Scraped", "value": summary.get("scraped", 0)},
+                        {"label": "Qualified", "value": summary.get("qualified", 0), "tone": "accent"},
+                        {"label": "Auto-Sent", "value": summary.get("autoSent", 0), "tone": "ok"},
+                        {"label": "Waiting", "value": summary.get("queued", 0), "tone": "warn"},
+                        {"label": "Errors", "value": len(summary.get("errors") or []), "tone": "err" if summary.get("errors") else ""},
+                    ],
+                    items=items,
+                    errors=summary.get("errors") or [],
+                    trigger=trigger,
+                    duration_seconds=elapsed_sec,
+                    run_id=str(run_id),
+                    section_title="Automation Actions",
+                    dry_run=bool(dry_run),
+                    start_tunnel=not dry_run,
+                    telegram_notifier=notifier,
+                    automation_summary=summary,
+                )
+                if not rep.get("telegram_sent"):
+                    notifier.run_summary(user_id, status, summary, items=items, report_url=rep["urls"]["best_url"])
+            except Exception as rep_err:
+                log.warning("Run report/notification failed: %s", rep_err)
+                notifier.run_summary(user_id, status, summary, items=items)
         return result
     finally:
         if not finished["done"]:  # no way out of the run may leave its document queued/running

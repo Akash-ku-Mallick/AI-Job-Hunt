@@ -1,142 +1,90 @@
-# AI Job Hunt Agent - Architecture & JD Automation Detail Specification
+# Project Details & Architecture Specification
 
-This document details the system architecture, database schema, data persistence models, UI component hierarchy, and outreach history tracking for the **AI Job Hunt Agent**.
-
----
-
-## 1. System Overview & Architecture
-
-The application is built with a dual architecture:
-- **Frontend Dashboard**: Next.js 16 (App Router with Turbopack), React 19, Redux Toolkit Query (RTK Query), Tailwind CSS, Lucide icons, and React Hot Toast. Standardized API slice structure, optimistic cache updates (`onQueryStarted`), and Server-Sent Events (SSE) log streaming specifications are documented in [`docs/RTK_QUERY_API_STANDARDS.md`](file:///e:/Personal%20Projects/AI-Job-Hunt-Agent/docs/RTK_QUERY_API_STANDARDS.md).
-- **Backend Automation Core**: Python 3.10+ scripts (`jd_parser.py`, `authenticated_scraper.py`, `mongo_client.py`) powered by Ollama (Llama 3.2 local AI), Groq API, and `browser-act` CLI for headless/headed browser stealth scraping.
-- **Persistence Layer**: Dual storage system using MongoDB Atlas / local MongoDB (`jobs`, `hr_contacts`, `activity_logs`) with fallback to local JSON (`frontend_jobs.json`, `email_config.json`).
+This document tracks the implemented system capabilities, MongoDB collections, API surfaces, and UI workflows across the AI Job Hunt platform.
 
 ---
 
-## 2. Data Persistence & Tracking Schema
+## 1. Multi-User Authentication, RBAC & `admin.*` Subdomain
 
-### A. Jobs Collection (`jobs` in MongoDB & `frontend_jobs.json`)
-Every analyzed job description stores both **raw inputs**, **enriched AI evaluation metrics**, and **outreach history**:
+### Subdomain & Request Routing
+- Handled at the Next.js proxy boundary in [`dashboard/src/proxy.ts`](dashboard/src/proxy.ts).
+- Requests matching `ADMIN_SUBDOMAIN_PREFIX` (default `admin`, e.g. `admin.localhost:3000` or `admin.yourdomain.com`) rewrite paths internally to `/admin/*` (except shared `/api/*` and Next internals).
+- Direct `/admin/*` access on the main app host returns `404` unless `ADMIN_ALLOW_PATH_FALLBACK=true` is explicitly enabled for local environments without wildcard/subdomain DNS.
 
-```typescript
-interface JobDocument {
-  // Raw Input & Metadata
-  Title: string;
-  Company: string;
-  normalized_company: string;
-  Location: string;
-  ContactEmail?: string;
-  ContactPhone?: string;
-  ReferenceURL: string;
-  Description: string;
-
-  // Enriched AI Analysis
-  Score: number;                 // CV Match percentage (0-100)
-  cvEvaluated: boolean;          // Evaluated against master CV
-  reasoning?: string;            // Detailed AI match explanation
-  acceptanceChance?: number;     // Estimated acceptance probability %
-  prepTopics?: string[];         // Interview prep topics
-  companyDetail?: string;        // Synthesized company product/tech stack notes
-  companyResearch?: {            // Detailed verification research
-    sourceType?: string;
-    researchSummary?: string;
-    snippetsUsed?: string[];
-    sourceLinks?: { title: string; url: string }[];
-  };
-  emailDraft?: { subject: string; body: string };
-  whatsappDraft?: string;
-
-  // Status & Outreach Tracking
-  Status: string;                // "Pending" | "Outreach Sent" | "Outreach Sent (WhatsApp)" | "Completed" | "Failed"
-  sent_emails: string[];         // Array of recipient email addresses
-  sent_phone_outreaches?: {
-    phone: string;
-    channel: string;
-    messageText?: string;
-    sent_at: Date;
-  }[];
-  outreach_history: OutreachHistoryEntry[]; // Complete audit log of sent messages
-  updated_at: Date;
-}
-```
-
-### B. Sent Outreach History Entry Schema (`OutreachHistoryEntry`)
-Every dispatched email or WhatsApp message logs a full snapshot:
-
-```typescript
-interface OutreachHistoryEntry {
-  jobTitle: string;
-  company: string;
-  subject?: string;
-  body: string;                 // EXACT text of sent email or WhatsApp pitch
-  to: string;                    // Recipient email or phone number
-  cc?: string;
-  bcc?: string;
-  messageId?: string;           // SMTP message ID
-  sentAt: string;                // ISO timestamp
-  date: string;                  // YYYY-MM-DD
-  channel: "email" | "whatsapp" | "sms" | "call";
-  attachmentCount?: number;
-}
-```
-
-### C. HR Contacts Collection (`hr_contacts`)
-Stores recruiter profiles, auto-extracted JD emails/phones, and recipient email history (`sentEmailsHistory`).
+### Roles, Tokens & Seeding
+- Implemented in [`dashboard/src/app/lib/auth.ts`](dashboard/src/app/lib/auth.ts) and [`dashboard/src/app/lib/models.ts`](dashboard/src/app/lib/models.ts):
+  - Roles: `user`, `admin`, `superadmin` (stored on the `users` collection along with `status`: `active` | `suspended` | `deleted`, `onboardingCompleted`, `lastLoginAt`, `lastActiveAt`).
+  - Access + refresh JWT lifecycle (`JWT_SECRET`, `JWT_REFRESH_SECRET`) persisted in `refresh_tokens`.
+  - Server-side `requireAdmin()` enforces active admin/superadmin session verification on all `/api/admin/*` endpoints.
+  - Admin mutations are recorded to `admin_audit_logs` via [`dashboard/src/app/lib/adminAudit.ts`](dashboard/src/app/lib/adminAudit.ts).
+- **Admin CLI Seeder**: [`dashboard/scripts/seed-admin.js`](dashboard/scripts/seed-admin.js) (`npm run seed:admin`) creates or promotes an `admin` or `superadmin` user from CLI flags (`--email`, `--password`, `--name`, `--role`) or `ADMIN_SEED_*` environment variables.
 
 ---
 
-## 3. Modular Component Structure (`/jd-automation`)
+## 2. JD Automation, Resume Tailoring & Outreach (`jobs` & `hr_contacts`)
 
-The `jd-automation` feature is modularized cleanly into dedicated subcomponents under `src/app/(dashboard)/jd-automation`:
+### Core Data Models
+- **`jobs` collection**: Stores scraped or JD-analyzed postings per `userId`, match analysis (`matchScore`, `acceptanceChance`, `prepTopics`, `companyResearch`), tailored document URLs (`tailoredCvUrl`, `coverLetterUrl`), recruiter metadata, and `outreachHistory`.
+- **`hr_contacts` collection**: Stores discovered HR/recruiter contacts, verification status (`valid`, `catch_all`, `invalid`), company linkage, and contact history.
 
-```
-src/app/(dashboard)/jd-automation/
-├── types.ts                        # Shared TypeScript interfaces
-├── page.tsx                        # Master container & top tab switcher (< 200 lines)
-└── components/
-    ├── JdAnalyzeForm.tsx           # Form input (URL / Raw Text) & progress stepper
-    ├── JdParsedResult.tsx          # CV match score, AI reasoning, research verification
-    ├── OutreachSuite.tsx           # Recruiter contact pipeline & Email/WhatsApp editors
-    └── JdHistoryTab.tsx            # Searchable history cards, record drawer & follow-up loader
-```
-
-### Component Responsibilities:
-1. **`JdAnalyzeForm.tsx`**: Manages URL scraping vs. text pasting forms and visual step progress (`Scraping`, `Extracting`, `Researching`, `Matching`, `Drafting`).
-2. **`JdParsedResult.tsx`**: Renders radial score chart, AI match reasoning, interview prep topics, and expandable source excerpts.
-3. **`OutreachSuite.tsx`**: Provides email recipient controls (`To`, `CC`, `BCC`), AI email refiner (Ollama streaming), copy/send actions, and WhatsApp launch buttons.
-4. **`JdHistoryTab.tsx`**: Displays saved JDs filtered by status or search. Clicking a record opens a modal showing the raw JD, enriched research, and **full sent `emailBody` text** with a **"Load for Follow-Up"** action.
-5. **`JobClient.tsx` (Main Dashboard)**: Main dashboard overview component. Routes email sends through `POST /api/email`, updating job status to `OUTREACH SENT` and logging to `outreach_history`.
+### JD Automation Endpoints & UI
+- `POST /api/jd-automation`: Scrapes a job URL or parses pasted JD text, evaluates CV match, researches the company, discovers recruiter emails, generates tailored PDF/DOCX artifacts, and generates email + WhatsApp drafts.
+- `GET / POST /api/email`: Sends SMTP outreach or processes email actions (`email_tracker.py` + `emailConfig`) and logs thread metadata.
+- `POST /api/outreach/phone`: Logs WhatsApp/call outreach events.
+- UI routes under `dashboard/src/app/(dashboard)/jd-automation/`:
+  - Single & batch JD processing workspace
+  - History list (`JdHistoryTab.tsx`) and detailed view (`/jd-automation/history/[id]`) with live email thread badges and action CTAs.
 
 ---
 
-## 4. API Endpoints Map
+## 3. Privacy-Scoped Email Watcher & Thread Tracking
 
-| Endpoint | Method | Purpose |
-| :--- | :---: | :--- |
-| `/api/jd-automation` | `POST` | Calls `jd_parser.py` to scrape, parse, score CV, research company, and persist enriched job record. |
-| `/api/jd-automation/history` | `GET` | Returns list of all stored JDs with enriched fields and complete `outreach_history`. |
-| `/api/jd-automation/prompt` | `POST` | Streams AI email refinement suggestions via Ollama. |
-| `/api/email` | `POST` | Dispatches SMTP outreach emails (with CV attachment), logs `emailBody` into `hr_contacts` & `jobs.outreach_history`, updates status to `"Outreach Sent"`. |
-| `/api/outreach/phone` | `POST` | Formats WhatsApp `wa.me` links, logs `messageText` to `sent_phone_outreaches` and `outreach_history`. |
+Implemented in [`email_tracker.py`](email_tracker.py), [`email_watcher.py`](email_watcher.py), [`automation/outreach.py`](automation/outreach.py), [`campaigns/engine.py`](campaigns/engine.py), [`campaigns/inbox.py`](campaigns/inbox.py), and [`dashboard/src/app/lib/emailThreads.ts`](dashboard/src/app/lib/emailThreads.ts).
+
+### Privacy Scope & Header Matching
+- `email_watcher.py` inspects the candidate's IMAP inbox **strictly** for messages matching tracked outbound `Message-ID`s via `In-Reply-To` and `References` headers (plus RFC 3464 DSN bounce reports referencing tracked recipients/IDs), bounded by `EMAIL_WATCHER_LOOKBACK_DAYS` (default `30`).
+- Non-matching personal emails are ignored and never written to MongoDB.
+
+### `email_threads` Schema & Lifecycle
+- Tracks each outbound outreach thread with:
+  - `userId`, `jobId`, `source` (`jd_automation`, `campaign`, `automation`)
+  - `recipientEmail`, `recipientName`, `company`, `role`
+  - `rootMessageId`, `latestMessageId`, `inReplyTo`, `references`
+  - `status` & `outcome` (`sent`, `replied`, `bounced`, `silent_failure`, `follow_up_sent`)
+  - `aiScore` (`0-100` engagement/sentiment score) & AI summary/bounce reason
+  - `silentAfterAt` computed from `EMAIL_SILENT_FAILURE_DAYS` (default `3` days; configurable via `.env`)
+- Verified via `tests/test_email_tracker.py`.
+
+### Thread APIs & UI Surfaces
+- `GET / POST /api/email/threads`: Queries per-user thread states, fetches silent/bounced/replied counts, and dispatches **Reply**, **Follow-up**, or **Retry** actions.
+- `POST /api/email/test-inbound`: Validates IMAP connectivity and scoped thread matching.
+- **Dashboard Surfaces**:
+  - `EmailThreadBadge.tsx` and `EmailThreadActionModal.tsx` embedded in `/jd-automation/history`, `/jd-automation/history/[id]`, and `/activity`.
+  - `/analytics/recruiters` (`RecruiterIntelligence.tsx` + `dashboard/src/lib/analytics/aggregations.ts`) computes real response rates, bounce rates, and silent-failure rates per recruiter/company alongside job funnel metrics.
 
 ---
 
-## 5. Audit Review & Recent Improvements
+## 4. Telemetry, Admin Console & Market Sentiment Engine
 
-- **Full Message Body Retention**: Both `/api/email` and `/api/outreach/phone` now retain the complete `body` text (`emailBody` or `messageText`) in `outreach_history`.
-- **Immediate UI Feedback**: Dispatching an email from either `JobClient.tsx` or `OutreachSuite.tsx` instantly updates local UI badges to **`OUTREACH SENT`**.
-- **Follow-Up Workflow**: In `JdHistoryTab.tsx`, clicking **"Load for Follow-Up"** populates the stored job and contact info directly into the outreach editor with a pre-configured follow-up pitch draft.
+### First-Party Product Telemetry
+- `BehaviorTracker.tsx` records anonymized-or-user-scoped interaction events to `POST /api/telemetry/event`, persisted in `user_behavior_events`.
+
+### Admin APIs & Console (`/admin/*`)
+Served under `admin.*` via `AdminShell.tsx`:
+- `/admin` (`GET /api/admin/overview`): Platform-wide user counts, active usage, job/outreach throughput, and audit feed.
+- `/admin/users` & `/admin/users/[id]` (`GET / PATCH /api/admin/users`, `/api/admin/users/[id]`): Search, inspect activity, suspend/activate accounts, or adjust quotas/roles (backed by `admin_audit_logs`).
+- `/admin/behavior` (`GET /api/admin/behavior`): Funnel drop-off, feature adoption, and interaction trends from `user_behavior_events` and [`dashboard/src/lib/admin/aggregations.ts`](dashboard/src/lib/admin/aggregations.ts).
+- `/admin/market-sentiment` (`GET / POST /api/admin/market-sentiment`): Computes & displays macro hiring sentiment via [`market_sentiment.py`](market_sentiment.py) stored in `market_sentiment_snapshots`.
+- `/admin/system` (`GET /api/admin/system`): System diagnostics, worker status, and runtime telemetry.
+
+### Privacy Guardrails in Market Sentiment
+- `market_sentiment.py` enforces $k$-anonymity via `MARKET_SENTIMENT_MIN_COHORT_USERS` (default `5`): segments (role family, geography, portal, experience band) with fewer than $k$ distinct active users suppress granular breakdown metrics to prevent individual user re-identification.
+- Verified via `tests/test_market_sentiment.py`.
 
 ---
 
-## 6. Guidelines for Future Feature Extensions
+## 5. Additional Subsystems
 
-1. **Adding New Outreach Channels (e.g., LinkedIn DM / Cold Call Notes)**:
-   - Extend `OutreachHistoryEntry` interface in `types.ts`.
-   - Include new `channel` identifier (`"linkedin"` | `"call_note"`) when appending to `outreach_history`.
-
-2. **Automated Follow-Up Reminders**:
-   - Use `lastOutreachDate` field on the `jobs` document to flag items where `Status === "Outreach Sent"` and `date > 7 days ago`.
-
-3. **Component Sizing Rule**:
-   - Keep all new sub-components under 250-300 lines of code by placing modular UI blocks in `jd-automation/components/`.
+- **Autonomous Worker & Telegram Control**: `automation_worker.py`, `automation/` — detailed in [docs/automation.md](docs/automation.md).
+- **Cold Campaigns**: `campaigns/` — detailed in [docs/campaigns.md](docs/campaigns.md).
+- **System Health Check**: `GET /api/system/health` checks MongoDB, Python venv, Cloudinary, AI inference, Email config, `browser-act`, Resume, and JWT auth secrets with 60s caching.

@@ -390,6 +390,9 @@ import {
   useGetPortalsQuery,
   useUpdatePortalMutation,
   useBulkUpdatePortalsMutation,
+  useLazyGetAutoSignupStatusQuery,
+  useTriggerAutoSignupMutation,
+  usePortalBrowserActMutation,
 } from "@/lib/store/api/portalsApi";
 
 export default function IntegrationsPage() {
@@ -407,6 +410,9 @@ export default function IntegrationsPage() {
 
   const [updatePortal] = useUpdatePortalMutation();
   const [bulkUpdatePortals] = useBulkUpdatePortalsMutation();
+  const [getAutoSignupStatus] = useLazyGetAutoSignupStatusQuery();
+  const [triggerAutoSignup] = useTriggerAutoSignupMutation();
+  const [portalBrowserAct] = usePortalBrowserActMutation();
 
   const portals = (portalsResponse?.portals || []) as unknown as Portal[];
   const stats = portalsResponse?.stats ? {
@@ -446,7 +452,7 @@ export default function IntegrationsPage() {
   const [oauthModalPortal, setOauthModalPortal] = useState<Portal | null>(null);
   const [selectedOAuthProvider, setSelectedOAuthProvider] = useState<string>("Google");
   const [customOAuthProvider, setCustomOAuthProvider] = useState<string>("");
-  const [oauthEmail, setOauthEmail] = useState<string>("akashkumarmallick@outlook.com");
+  const [oauthEmail, setOauthEmail] = useState<string>("");
   const [oauthNotes, setOauthNotes] = useState<string>("");
   const [oauthLaunching, setOauthLaunching] = useState<boolean>(false);
   const [oauthSessionActive, setOauthSessionActive] = useState<boolean>(false);
@@ -465,8 +471,7 @@ export default function IntegrationsPage() {
 
     const interval = setInterval(async () => {
       try {
-        const res = await fetch(`/api/portals/auto-signup?portal_id=${activeBotLog.portal_id}`);
-        const data = await res.json();
+        const data = await getAutoSignupStatus(activeBotLog.portal_id, true).unwrap();
         if (data.success && data.log) {
           setActiveBotLog(data.log);
           if (data.log.status !== "RUNNING") {
@@ -478,7 +483,7 @@ export default function IntegrationsPage() {
     }, 1500);
 
     return () => clearInterval(interval);
-  }, [activeBotLog, fetchPortals]);
+  }, [activeBotLog, fetchPortals, getAutoSignupStatus]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -497,13 +502,10 @@ export default function IntegrationsPage() {
     });
 
     try {
-      const res = await fetch("/api/portals/auto-signup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ portal_id: portal.portal_id, engine: botEngine }),
-      });
-
-      const data = await res.json();
+      const data = await triggerAutoSignup({
+        portal_id: portal.portal_id,
+        engine: botEngine,
+      }).unwrap();
       if (data.success) {
         toast.success(`Automated Playwright Bot (${botEngine.toUpperCase()}) running for ${portal.name}`);
       } else {
@@ -511,10 +513,10 @@ export default function IntegrationsPage() {
         setRunningBotPortalIds((prev) => prev.filter((id) => id !== portal.portal_id));
       }
     } catch (err: any) {
-      toast.error("Failed to launch bot process");
+      toast.error(err?.data?.error || "Failed to launch bot process");
       setRunningBotPortalIds((prev) => prev.filter((id) => id !== portal.portal_id));
     }
-  }, [botEngine]);
+  }, [botEngine, triggerAutoSignup]);
 
   // Paginated Slicing
   const totalItems = portals.length;
@@ -528,7 +530,7 @@ export default function IntegrationsPage() {
   const openEditModal = useCallback((portal: Portal) => {
     setEditingPortal(portal);
     setEditStatus(portal.user_status === "NOT_SIGNED_UP" ? "SIGNED_UP" : portal.user_status);
-    setEditEmail(portal.email_used || "akashkumarmallick@outlook.com");
+    setEditEmail(portal.email_used || "");
     setEditUsername(portal.username || "");
     setEditPassword(portal.password || "");
     setEditNotes(portal.notes || "");
@@ -573,15 +575,10 @@ export default function IntegrationsPage() {
     if (!portalToScan) return;
     setScanningJoinPage(true);
     try {
-      const res = await fetch("/api/portals/browser-act", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "detect",
-          portal_id: portalToScan.portal_id
-        })
-      });
-      const data = await res.json();
+      const data = await portalBrowserAct({
+        action: "detect",
+        portal_id: portalToScan.portal_id
+      }).unwrap();
       if (data.success) {
         const detected: string[] = data.oauth_options || [];
         if (detected.length > 0) {
@@ -604,7 +601,7 @@ export default function IntegrationsPage() {
         toast.error(data.error || "Failed to scan join page");
       }
     } catch (err: any) {
-      toast.error("Network error while scanning join page");
+      toast.error(err?.data?.error || "Network error while scanning join page");
     } finally {
       setScanningJoinPage(false);
     }
@@ -616,7 +613,7 @@ export default function IntegrationsPage() {
     const initialProvider = portal.oauth_provider || (portal.oauth_options && portal.oauth_options.length > 0 ? portal.oauth_options[0] : "Google");
     setSelectedOAuthProvider(initialProvider);
     setCustomOAuthProvider("");
-    setOauthEmail(portal.email_used || "akashkumarmallick@outlook.com");
+    setOauthEmail(portal.email_used || "");
     setOauthNotes(portal.notes || "");
     setOauthSessionActive(false);
 
@@ -632,17 +629,12 @@ export default function IntegrationsPage() {
     setOauthLaunching(true);
     const chosenProvider = customOAuthProvider.trim() || selectedOAuthProvider;
     try {
-      const res = await fetch("/api/portals/browser-act", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "open",
-          portal_id: oauthModalPortal.portal_id,
-          provider: chosenProvider,
-          url: oauthModalPortal.last_ats_url || oauthModalPortal.url
-        })
-      });
-      const data = await res.json();
+      const data = await portalBrowserAct({
+        action: "open",
+        portal_id: oauthModalPortal.portal_id,
+        provider: chosenProvider,
+        url: oauthModalPortal.last_ats_url || oauthModalPortal.url
+      }).unwrap();
       if (data.success) {
         setOauthSessionActive(true);
         toast.success(`🌐 Browser-Act opened Chrome! Complete sign-in in the window.`);
@@ -650,7 +642,7 @@ export default function IntegrationsPage() {
         toast.error(data.error || "Failed to launch Browser-Act Chrome session");
       }
     } catch (err: any) {
-      toast.error("Failed to connect to Browser-Act service");
+      toast.error(err?.data?.error || "Failed to connect to Browser-Act service");
     } finally {
       setOauthLaunching(false);
     }
@@ -662,18 +654,13 @@ export default function IntegrationsPage() {
     setOauthSaving(true);
     const chosenProvider = customOAuthProvider.trim() || selectedOAuthProvider;
     try {
-      const res = await fetch("/api/portals/browser-act", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "record_oauth",
-          portal_id: oauthModalPortal.portal_id,
-          provider: chosenProvider,
-          email: oauthEmail,
-          notes: oauthNotes || `Signed up via OAuth (${chosenProvider}) using Browser-Act.`
-        })
-      });
-      const data = await res.json();
+      const data = await portalBrowserAct({
+        action: "record_oauth",
+        portal_id: oauthModalPortal.portal_id,
+        provider: chosenProvider,
+        email: oauthEmail,
+        notes: oauthNotes || `Signed up via OAuth (${chosenProvider}) using Browser-Act.`
+      }).unwrap();
       if (data.success) {
         toast.success(`🎉 Recorded ${chosenProvider} OAuth sign-up in MongoDB!`);
         setOauthModalPortal(null);

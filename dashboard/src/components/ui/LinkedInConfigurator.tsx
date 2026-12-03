@@ -1,8 +1,8 @@
 "use client";
 
 import ConfigCardHeader from "./ConfigCardHeader";
-import React, { useState, useEffect } from "react";
-import { Settings2, Save, X, Plus, Trash2, MapPin, Bot, Sliders, Layers } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { Settings2, Save, X, Plus, Trash2, MapPin, Bot, Sliders, Layers, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
 import DarkSelect, { LLM_MODEL_OPTIONS } from "./DarkSelect";
 import {
@@ -11,6 +11,7 @@ import {
   LinkedInSearchTarget,
   LinkedinConfigData,
 } from "@/lib/store/api/configsApi";
+import { getApiErrorMessage } from "@/lib/apiError";
 
 const CURRENCY_OPTIONS = [
   { value: "INR", label: "INR (₹)" },
@@ -51,14 +52,53 @@ export default function LinkedInConfigurator() {
   const { data: fetchedConfig, isLoading } = useGetLinkedinConfigQuery();
   const [updateLinkedinConfig, { isLoading: isSaving }] = useUpdateLinkedinConfigMutation();
 
-  const [commonConfig, setCommonConfig] = useState<{ minScore: number; llmModel: string }>({
-    minScore: 80,
-    llmModel: "openai/gpt-oss-120b",
-  });
+  const [savedOverride, setSavedOverride] = useState<{
+    minScore: number;
+    llmModel: string;
+    searches: LinkedInSearchTarget[];
+    isEnabled?: boolean;
+  } | null>(null);
 
-  const [targets, setTargets] = useState<LinkedInSearchTarget[]>([
-    createDefaultTarget(),
-  ]);
+  const resolved = useMemo(() => {
+    const source = savedOverride ?? fetchedConfig;
+    const minScore = typeof source?.minScore === "number" ? source.minScore : 80;
+    const llmModel = source?.llmModel || "openai/gpt-oss-120b";
+
+    let resolvedTargets: LinkedInSearchTarget[] = [createDefaultTarget()];
+    if (source) {
+      if (Array.isArray(source.searches) && source.searches.length > 0) {
+        resolvedTargets = source.searches.map((s) => ({
+          location: s.location || "",
+          role: s.role || "",
+          salaryMin: s.salaryMin || "",
+          salaryCurrency: s.salaryCurrency || "INR",
+          salaryPeriod: s.salaryPeriod || "Monthly",
+          workMode: Array.isArray(s.workMode) && s.workMode.length > 0 ? s.workMode : ["2"],
+          llmModel: s.llmModel || llmModel,
+          customInstructions: s.customInstructions || "",
+        }));
+      } else {
+        const legacy = fetchedConfig;
+        resolvedTargets = [
+          {
+            location: legacy?.location || "",
+            role: legacy?.role || "",
+            salaryMin: legacy?.salaryMin || "",
+            salaryCurrency: legacy?.salaryCurrency || "INR",
+            salaryPeriod: legacy?.salaryPeriod || "Monthly",
+            workMode: typeof legacy?.workMode === "string" ? [legacy.workMode] : ["2"],
+            llmModel: legacy?.llmModel || llmModel,
+            customInstructions: legacy?.customInstructions || "",
+          },
+        ];
+      }
+    }
+
+    const isEnabled = savedOverride?.isEnabled ?? fetchedConfig?.isEnabled;
+    return { commonConfig: { minScore, llmModel }, targets: resolvedTargets, isEnabled };
+  }, [fetchedConfig, savedOverride]);
+
+  const { commonConfig, targets, isEnabled } = resolved;
 
   const [isEditing, setIsEditing] = useState(false);
   const [expandedTargets, setExpandedTargets] = useState<Set<number>>(new Set());
@@ -72,45 +112,11 @@ export default function LinkedInConfigurator() {
   const [editCommon, setEditCommon] = useState(commonConfig);
   const [editTargets, setEditTargets] = useState<LinkedInSearchTarget[]>(targets);
 
-  useEffect(() => {
-    if (fetchedConfig) {
-      const minScore = typeof fetchedConfig.minScore === "number" ? fetchedConfig.minScore : 80;
-      const llmModel = fetchedConfig.llmModel || "openai/gpt-oss-120b";
-
-      let initialTargets: LinkedInSearchTarget[] = [];
-      if (Array.isArray(fetchedConfig.searches) && fetchedConfig.searches.length > 0) {
-        initialTargets = fetchedConfig.searches.map((s) => ({
-          location: s.location || "",
-          role: s.role || "",
-          salaryMin: s.salaryMin || "",
-          salaryCurrency: s.salaryCurrency || "INR",
-          salaryPeriod: s.salaryPeriod || "Monthly",
-          workMode: Array.isArray(s.workMode) && s.workMode.length > 0 ? s.workMode : ["2"],
-          llmModel: s.llmModel || llmModel,
-          customInstructions: s.customInstructions || "",
-        }));
-      } else {
-        // Fallback from legacy root fields
-        initialTargets = [
-          {
-            location: fetchedConfig.location || "",
-            role: fetchedConfig.role || "",
-            salaryMin: fetchedConfig.salaryMin || "",
-            salaryCurrency: fetchedConfig.salaryCurrency || "INR",
-            salaryPeriod: fetchedConfig.salaryPeriod || "Monthly",
-            workMode: typeof fetchedConfig.workMode === "string" ? [fetchedConfig.workMode] : ["2"],
-            llmModel: fetchedConfig.llmModel || llmModel,
-            customInstructions: fetchedConfig.customInstructions || "",
-          },
-        ];
-      }
-
-      setCommonConfig({ minScore, llmModel });
-      setTargets(initialTargets);
-      setEditCommon({ minScore, llmModel });
-      setEditTargets(initialTargets);
-    }
-  }, [fetchedConfig]);
+  const startEditing = () => {
+    setEditCommon({ ...commonConfig });
+    setEditTargets(targets.map((t) => ({ ...t })));
+    setIsEditing(true);
+  };
 
   const handleSave = async () => {
     if (editTargets.length === 0) {
@@ -119,19 +125,24 @@ export default function LinkedInConfigurator() {
     }
 
     const payload: Partial<LinkedinConfigData> = {
+      ...(fetchedConfig || {}),
       minScore: editCommon.minScore,
       llmModel: editCommon.llmModel,
       searches: editTargets,
     };
 
     try {
-      await updateLinkedinConfig(payload as any).unwrap();
-      setCommonConfig(editCommon);
-      setTargets(editTargets);
+      await updateLinkedinConfig(payload as LinkedinConfigData).unwrap();
+      setSavedOverride({
+        minScore: editCommon.minScore,
+        llmModel: editCommon.llmModel,
+        searches: editTargets,
+        isEnabled,
+      });
       setIsEditing(false);
-      toast.success("LinkedIn configuration & multi-location rules saved!");
-    } catch (error: any) {
-      toast.error(error?.data?.error || "Failed to save configuration.");
+      toast.success("LinkedIn rules saved");
+    } catch (error: unknown) {
+      toast.error(getApiErrorMessage(error, "Failed to save configuration"));
     }
   };
 
@@ -156,7 +167,11 @@ export default function LinkedInConfigurator() {
     setEditTargets((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const updateTargetField = (index: number, field: keyof LinkedInSearchTarget, value: any) => {
+  const updateTargetField = <K extends keyof LinkedInSearchTarget>(
+    index: number,
+    field: K,
+    value: LinkedInSearchTarget[K]
+  ) => {
     setEditTargets((prev) => {
       const updated = [...prev];
       updated[index] = { ...updated[index], [field]: value };
@@ -174,32 +189,33 @@ export default function LinkedInConfigurator() {
 
   if (isLoading) {
     return (
-      <div className="p-6 bg-slate-900/80 rounded-3xl border border-slate-800 text-slate-400 text-xs font-mono">
-        Loading LinkedIn Multi-Location Config...
+      <div className="p-6 bg-[#121622] rounded-2xl border border-white/[0.08] text-[#7a8296] text-xs font-mono flex items-center gap-2">
+        <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
+        <span>Loading LinkedIn multi-location config</span>
       </div>
     );
   }
 
   return (
-    <div className="bg-slate-900/80 border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-6">
+    <div className="bg-[#121622] border border-white/[0.08] rounded-2xl p-5 sm:p-6 space-y-5">
       {/* Top Header */}
       <ConfigCardHeader
-        icon={<Settings2 size={22} />}
-        iconClassName="bg-indigo-500/10 border-indigo-500/20 text-indigo-400"
-        title="LinkedIn Multi-Search & AI Rules"
-        badge={<span className="px-2.5 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-[10px] font-semibold uppercase tracking-wider whitespace-nowrap">
-            {targets.length} {targets.length === 1 ? "Location" : "Locations"}
+        icon={<Settings2 size={18} strokeWidth={1.5} />}
+        iconClassName="bg-[#1a1f2e] border-white/[0.08] text-blue-400"
+        title="LinkedIn multi-search & AI rules"
+        badge={<span className="px-2 py-0.5 rounded-md bg-[#0d1018] border border-white/[0.08] text-[#a3a9b8] text-[11px] font-mono tabular-nums whitespace-nowrap">
+            {targets.length} {targets.length === 1 ? "location" : "locations"}
           </span>}
-        description="Configure search targets across 2–3+ locations. The scraper visits all pages per location before moving to the next."
+        description="Search targets across multiple locations; pages exhaust per location before advancing."
       >
           {/* Enabled Switch */}
-          <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-full border border-slate-800" title="Enable or disable LinkedIn scraper in source selection">
-            <span className="text-xs font-semibold text-slate-300">
-              {fetchedConfig?.isEnabled !== false ? "Enabled" : "Disabled"}
+          <div className="flex items-center gap-2 bg-[#0d1018] px-3 py-1.5 rounded-lg border border-white/[0.08]" title="Enable or disable LinkedIn scraper in source selection">
+            <span className="text-xs font-medium text-[#a3a9b8]">
+              {isEnabled !== false ? "Enabled" : "Disabled"}
             </span>
             <button
               onClick={async () => {
-                const nextVal = fetchedConfig?.isEnabled === false ? true : false;
+                const nextVal = isEnabled === false ? true : false;
                 try {
                   await updateLinkedinConfig({
                     ...(fetchedConfig || {}),
@@ -207,73 +223,79 @@ export default function LinkedInConfigurator() {
                     llmModel: commonConfig.llmModel,
                     searches: targets,
                     isEnabled: nextVal,
-                  } as any).unwrap();
+                  } as LinkedinConfigData).unwrap();
+                  setSavedOverride({
+                    minScore: commonConfig.minScore,
+                    llmModel: commonConfig.llmModel,
+                    searches: targets,
+                    isEnabled: nextVal,
+                  });
                   toast.success(`LinkedIn scraper ${nextVal ? "enabled" : "disabled"}`);
                 } catch {
                   toast.error("Failed to update LinkedIn status");
                 }
               }}
-              className={`w-9 h-5 rounded-full transition-colors relative flex items-center ${fetchedConfig?.isEnabled !== false ? 'bg-sky-600' : 'bg-slate-700'}`}
+              className={`w-9 h-5 rounded-full transition-colors relative flex items-center cursor-pointer ${isEnabled !== false ? 'bg-blue-600' : 'bg-slate-700'}`}
             >
-              <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-sm absolute transition-transform ${fetchedConfig?.isEnabled !== false ? 'translate-x-4' : 'translate-x-0.5'}`} />
+              <div className={`w-3.5 h-3.5 bg-white rounded-full shadow-sm absolute transition-transform ${isEnabled !== false ? 'translate-x-4' : 'translate-x-0.5'}`} />
             </button>
           </div>
 
           {!isEditing ? (
             <button
-              onClick={() => setIsEditing(true)}
+              onClick={startEditing}
               title="Edit rules and locations"
               aria-label="Edit rules and locations"
-              className="px-4 py-2 min-h-9 sm:min-h-0 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-full font-semibold text-xs transition-all active:scale-95"
+              className="px-3.5 py-1.5 min-h-9 sm:min-h-0 bg-[#1a1f2e] hover:bg-white/[0.08] text-[#eef0f5] border border-white/[0.08] rounded-lg font-medium text-xs transition-colors cursor-pointer"
             >
-              Edit Rules
+              Edit rules
             </button>
           ) : (
             <div className="flex items-center gap-2">
               <button
                 onClick={handleCancel}
                 disabled={isSaving}
-                className="px-4 py-2 border border-slate-700 hover:bg-slate-800 text-slate-300 rounded-full font-semibold text-xs flex items-center gap-1.5 transition-all"
+                className="px-3.5 py-1.5 border border-white/[0.08] bg-[#1a1f2e] hover:bg-white/[0.08] text-[#a3a9b8] hover:text-[#eef0f5] rounded-lg font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <X size={14} /> Cancel
+                <X size={13} strokeWidth={1.5} /> Cancel
               </button>
               <button
                 onClick={handleSave}
                 disabled={isSaving}
-                className="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-full font-semibold text-xs flex items-center gap-1.5 uppercase tracking-wider shadow-lg shadow-indigo-600/30 active:scale-95 transition-all"
+                className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Save size={14} /> {isSaving ? "Saving..." : "Save Rules"}
+                <Save size={13} strokeWidth={1.5} /> {isSaving ? "Saving" : "Save rules"}
               </button>
             </div>
           )}
       </ConfigCardHeader>
 
       {/* Common AI Evaluation Settings */}
-      <div className="bg-slate-950/50 border border-slate-800/80 rounded-2xl p-4">
+      <div className="bg-[#0d1018] border border-white/[0.07] rounded-xl p-4">
         <div className="flex items-center gap-2 mb-3">
-          <Sliders size={16} className="text-indigo-400" />
-          <h3 className="text-xs font-bold text-slate-200 uppercase tracking-wider">Common AI Evaluation Settings</h3>
+          <Sliders size={15} strokeWidth={1.5} className="text-blue-400" />
+          <h3 className="text-xs font-medium text-[#eef0f5]">Common AI evaluation settings</h3>
         </div>
 
         {!isEditing ? (
-          <div className="flex flex-wrap gap-2">
-            <div className="flex-1 min-w-[9rem] border border-slate-800/60 px-3 py-2 rounded-xl bg-slate-900/60">
-              <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Min Score</p>
-              <p className="font-bold text-emerald-400 text-sm">{commonConfig.minScore} / 100</p>
+          <div className="flex flex-wrap gap-2.5">
+            <div className="flex-1 min-w-[9rem] border border-white/[0.06] px-3 py-2 rounded-lg bg-[#121622]">
+              <p className="text-[11px] text-[#7a8296]">Min score</p>
+              <p className="font-semibold text-emerald-400 text-sm font-mono tabular-nums">{commonConfig.minScore} / 100</p>
             </div>
-            <div className="flex-1 min-w-[9rem] border border-slate-800/60 px-3 py-2 rounded-xl bg-slate-900/60 flex items-center justify-between gap-2">
+            <div className="flex-1 min-w-[9rem] border border-white/[0.06] px-3 py-2 rounded-lg bg-[#121622] flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">Common AI Model</p>
-                <p className="font-bold text-cyan-300 text-sm truncate" title={commonConfig.llmModel}>{commonConfig.llmModel}</p>
+                <p className="text-[11px] text-[#7a8296]">Common AI model</p>
+                <p className="font-medium text-[#eef0f5] font-mono text-xs truncate mt-0.5" title={commonConfig.llmModel}>{commonConfig.llmModel}</p>
               </div>
-              <Bot size={16} className="text-cyan-400/60 shrink-0" />
+              <Bot size={15} strokeWidth={1.5} className="text-[#7a8296] shrink-0" />
             </div>
           </div>
         ) : (
           <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4">
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
-                Min Score Threshold (0–100)
+              <label className="block text-xs font-medium text-[#a3a9b8] mb-1.5">
+                Min score threshold (0–100)
               </label>
               <input
                 type="number"
@@ -281,13 +303,13 @@ export default function LinkedInConfigurator() {
                 max="100"
                 value={editCommon.minScore}
                 onChange={(e) => setEditCommon((prev) => ({ ...prev, minScore: parseInt(e.target.value) || 0 }))}
-                className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                className="w-full px-3.5 py-2 bg-[#121622] border border-white/[0.08] rounded-lg text-[#eef0f5] text-xs focus:border-blue-500/60 focus:outline-none tabular-nums"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
-                Common AI Model
+              <label className="block text-xs font-medium text-[#a3a9b8] mb-1.5">
+                Common AI model
               </label>
               <DarkSelect
                 options={LLM_MODEL_OPTIONS}
@@ -302,12 +324,12 @@ export default function LinkedInConfigurator() {
       </div>
 
       {/* Search Targets List */}
-      <div className="space-y-4">
+      <div className="space-y-3">
         <div className="flex flex-wrap gap-2 justify-between items-center">
           <div className="flex items-center gap-2">
-            <Layers size={16} className="text-indigo-400" />
-            <h3 className="text-xs font-bold text-slate-200 uppercase tracking-wider">
-              Search Targets ({isEditing ? editTargets.length : targets.length})
+            <Layers size={15} strokeWidth={1.5} className="text-blue-400" />
+            <h3 className="text-xs font-medium text-[#eef0f5] tabular-nums">
+              Search targets ({isEditing ? editTargets.length : targets.length})
             </h3>
           </div>
 
@@ -315,9 +337,9 @@ export default function LinkedInConfigurator() {
             <button
               type="button"
               onClick={addTarget}
-              className="px-3 py-1.5 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 rounded-full font-semibold text-xs flex items-center gap-1.5 transition-all active:scale-95"
+              className="px-3 py-1.5 bg-[#1a1f2e] hover:bg-white/[0.08] text-[#eef0f5] border border-white/[0.08] rounded-lg font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Plus size={14} /> Add Location Target
+              <Plus size={13} strokeWidth={1.5} /> Add location target
             </button>
           )}
         </div>
@@ -336,34 +358,34 @@ export default function LinkedInConfigurator() {
               return (
                 <div
                   key={idx}
-                  className="border border-slate-800/80 rounded-2xl bg-slate-950/60 px-3.5 py-3 space-y-2 hover:border-slate-700/80 transition-colors min-w-0"
+                  className="border border-white/[0.07] rounded-xl bg-[#0d1018] px-3.5 py-3 space-y-2 hover:border-white/[0.12] transition-colors min-w-0"
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-6 h-6 shrink-0 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-xs font-bold flex items-center justify-center">
+                    <span className="w-6 h-6 shrink-0 rounded-md bg-[#1a1f2e] text-[#a3a9b8] border border-white/[0.08] text-xs font-mono tabular-nums flex items-center justify-center">
                       {idx + 1}
                     </span>
-                    <h4 className="font-bold text-white text-sm truncate min-w-0 flex-1" title={target.role}>
-                      {target.role || <span className="text-slate-500 italic font-normal">Role not set</span>}
+                    <h4 className="font-medium text-[#eef0f5] text-sm truncate min-w-0 flex-1" title={target.role}>
+                      {target.role || <span className="text-[#7a8296] font-normal">Role not set</span>}
                     </h4>
-                    <span className="flex items-center gap-1 text-xs font-semibold text-slate-200 min-w-0 max-w-[45%]" title={target.location}>
-                      <MapPin size={13} className="text-slate-400 shrink-0" />
-                      <span className="truncate">{target.location || <span className="text-slate-500 italic font-normal">Not set</span>}</span>
+                    <span className="flex items-center gap-1 text-xs font-medium text-[#a3a9b8] min-w-0 max-w-[45%]" title={target.location}>
+                      <MapPin size={13} strokeWidth={1.5} className="text-[#7a8296] shrink-0" />
+                      <span className="truncate">{target.location || <span className="text-[#7a8296] font-normal">Not set</span>}</span>
                     </span>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                     {badges.map((b, bi) => (
-                      <span key={bi} className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${b.badgeColor}`}>
+                      <span key={bi} className={`px-2 py-0.5 rounded-md text-[11px] font-medium border ${b.badgeColor}`}>
                         {b.label}
                       </span>
                     ))}
                     {salary && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-emerald-500/10 text-emerald-400 border-emerald-500/20 max-w-full truncate" title={`Min salary ${salary}`}>
+                      <span className="px-2 py-0.5 rounded-md text-[11px] font-mono tabular-nums border bg-emerald-500/10 text-emerald-400 border-emerald-500/20 max-w-full truncate" title={`Min salary ${salary}`}>
                         {salary}
                       </span>
                     )}
                     {modelDiffers && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-cyan-500/10 text-cyan-300 border-cyan-500/20 max-w-full truncate" title={`AI model ${target.llmModel}`}>
+                      <span className="px-2 py-0.5 rounded-md text-[11px] font-mono border bg-[#1a1f2e] text-[#a3a9b8] border-white/[0.08] max-w-full truncate" title={`AI model ${target.llmModel}`}>
                         {target.llmModel}
                       </span>
                     )}
@@ -408,15 +430,15 @@ export default function LinkedInConfigurator() {
               return (
                 <div
                   key={idx}
-                  className="border border-slate-800 rounded-3xl bg-slate-950/90 p-5 space-y-4 shadow-inner relative"
+                  className="border border-white/[0.08] rounded-xl bg-[#0d1018] p-5 space-y-4 relative"
                 >
-                  <div className="flex flex-wrap gap-2 items-center justify-between border-b border-slate-800 pb-3">
+                  <div className="flex flex-wrap gap-2 items-center justify-between border-b border-white/[0.06] pb-3">
                     <div className="flex items-center gap-2">
-                      <span className="w-6 h-6 rounded-full bg-indigo-600/30 text-indigo-300 border border-indigo-500/40 text-xs font-bold flex items-center justify-center">
+                      <span className="w-6 h-6 rounded-md bg-[#1a1f2e] text-[#a3a9b8] border border-white/[0.08] text-xs font-mono tabular-nums flex items-center justify-center">
                         {idx + 1}
                       </span>
-                      <h4 className="font-bold text-white text-sm">
-                        Search Target #{idx + 1} {target.location ? `(${target.location})` : ""}
+                      <h4 className="font-medium text-[#eef0f5] text-sm">
+                        Search target {idx + 1} {target.location ? `(${target.location})` : ""}
                       </h4>
                     </div>
 
@@ -424,9 +446,9 @@ export default function LinkedInConfigurator() {
                       <button
                         type="button"
                         onClick={() => removeTarget(idx)}
-                        className="px-2.5 py-1 text-red-400 hover:text-red-300 hover:bg-red-500/10 rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors"
+                        className="px-2.5 py-1 text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 rounded-lg text-xs font-medium flex items-center gap-1 transition-colors cursor-pointer"
                       >
-                        <Trash2 size={13} /> Remove
+                        <Trash2 size={13} strokeWidth={1.5} /> Remove
                       </button>
                     )}
                   </div>
@@ -434,21 +456,21 @@ export default function LinkedInConfigurator() {
                   <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4">
                     {/* Target Role */}
                     <div>
-                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
-                        Target Role
+                      <label className="block text-xs font-medium text-[#a3a9b8] mb-1.5">
+                        Target role
                       </label>
                       <input
                         type="text"
                         value={target.role}
                         onChange={(e) => updateTargetField(idx, "role", e.target.value)}
                         placeholder="e.g. Full Stack Developer"
-                        className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                        className="w-full px-3.5 py-2 bg-[#121622] border border-white/[0.08] rounded-lg text-[#eef0f5] text-xs focus:border-blue-500/60 focus:outline-none"
                       />
                     </div>
 
                     {/* Location */}
                     <div>
-                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+                      <label className="block text-xs font-medium text-[#a3a9b8] mb-1.5">
                         Location
                       </label>
                       <input
@@ -456,14 +478,14 @@ export default function LinkedInConfigurator() {
                         value={target.location}
                         onChange={(e) => updateTargetField(idx, "location", e.target.value)}
                         placeholder="e.g. Gurugram, Bengaluru, or Remote"
-                        className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                        className="w-full px-3.5 py-2 bg-[#121622] border border-white/[0.08] rounded-lg text-[#eef0f5] text-xs focus:border-blue-500/60 focus:outline-none"
                       />
                     </div>
 
                     {/* Work Mode Multi-Select via React-Select */}
                     <div className="col-span-1 md:col-span-2">
-                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
-                        Work Mode (LinkedIn f_WT Filter)
+                      <label className="block text-xs font-medium text-[#a3a9b8] mb-1.5">
+                        Work mode (LinkedIn f_WT filter)
                       </label>
                       <DarkSelect
                         isMulti
@@ -471,18 +493,18 @@ export default function LinkedInConfigurator() {
                         options={WORK_MODE_OPTIONS}
                         value={selectValue}
                         onChange={(selectedValues: string[]) => updateTargetField(idx, "workMode", selectedValues)}
-                        placeholder="Select Work Modes (On-site, Remote, Hybrid)..."
+                        placeholder="Select work modes (On-site, Remote, Hybrid)"
                         closeMenuOnSelect={false}
                       />
-                      <p className="text-[11px] text-slate-500 mt-1">
+                      <p className="text-[11px] text-[#7a8296] mt-1">
                         Multi-select sets LinkedIn filter: 1 = On-site, 2 = Remote, 3 = Hybrid (encoded as %2C).
                       </p>
                     </div>
 
                     {/* Minimum Salary */}
                     <div>
-                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
-                        Minimum Salary
+                      <label className="block text-xs font-medium text-[#a3a9b8] mb-1.5">
+                        Minimum salary
                       </label>
                       <div className="flex gap-2">
                         <div className="w-1/3">
@@ -499,7 +521,7 @@ export default function LinkedInConfigurator() {
                           value={target.salaryMin || ""}
                           onChange={(e) => updateTargetField(idx, "salaryMin", e.target.value)}
                           placeholder="e.g. 100000"
-                          className="w-2/3 px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                          className="w-2/3 px-3.5 py-2 bg-[#121622] border border-white/[0.08] rounded-lg text-[#eef0f5] text-xs focus:border-blue-500/60 focus:outline-none tabular-nums"
                         />
                       </div>
                     </div>
@@ -507,7 +529,7 @@ export default function LinkedInConfigurator() {
                     {/* Salary Period & Model */}
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
+                        <label className="block text-xs font-medium text-[#a3a9b8] mb-1.5">
                           Period
                         </label>
                         <DarkSelect
@@ -519,8 +541,8 @@ export default function LinkedInConfigurator() {
                       </div>
 
                       <div>
-                        <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
-                          AI LLM Model
+                        <label className="block text-xs font-medium text-[#a3a9b8] mb-1.5">
+                          AI LLM model
                         </label>
                         <DarkSelect
                           options={LLM_MODEL_OPTIONS}
@@ -534,14 +556,14 @@ export default function LinkedInConfigurator() {
 
                     {/* Custom Instructions */}
                     <div className="col-span-1 md:col-span-2">
-                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">
-                        Custom Evaluation Instructions
+                      <label className="block text-xs font-medium text-[#a3a9b8] mb-1.5">
+                        Custom evaluation instructions
                       </label>
                       <textarea
                         value={target.customInstructions || ""}
                         onChange={(e) => updateTargetField(idx, "customInstructions", e.target.value)}
-                        className="w-full px-4 py-2.5 bg-slate-950 border border-slate-800 rounded-2xl text-slate-100 text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none min-h-[85px]"
-                        placeholder="e.g. Ignore 4+ years required experience, focus on Next.js, React, Node.js..."
+                        className="w-full px-3.5 py-2 bg-[#121622] border border-white/[0.08] rounded-lg text-[#eef0f5] text-xs focus:border-blue-500/60 focus:outline-none min-h-[85px]"
+                        placeholder="e.g. Ignore 4+ years required experience, focus on Next.js, React, Node.js"
                       />
                     </div>
                   </div>
@@ -553,9 +575,9 @@ export default function LinkedInConfigurator() {
               <button
                 type="button"
                 onClick={addTarget}
-                className="w-full py-3 border-2 border-dashed border-slate-800 hover:border-indigo-500/50 hover:bg-indigo-500/5 text-slate-400 hover:text-indigo-300 rounded-2xl text-xs font-semibold flex items-center justify-center gap-2 transition-all"
+                className="w-full py-2.5 border border-dashed border-white/[0.12] hover:border-blue-500/50 hover:bg-blue-500/5 text-[#a3a9b8] hover:text-[#eef0f5] rounded-xl text-xs font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
-                <Plus size={16} /> Add Another Location / Target
+                <Plus size={15} strokeWidth={1.5} /> Add another location target
               </button>
             </div>
           </div>

@@ -145,6 +145,18 @@ export async function GET(request: Request) {
           { source: { $regex: 'naukri', $options: 'i' } },
           { ReferenceURL: { $regex: 'naukri', $options: 'i' } }
         ];
+      } else if (source === 'WELLFOUND') {
+        query.$or = [
+          { Source: { $regex: 'wellfound', $options: 'i' } },
+          { source: { $regex: 'wellfound', $options: 'i' } },
+          { ReferenceURL: { $regex: 'wellfound', $options: 'i' } }
+        ];
+      } else if (source === 'GREENHOUSE') {
+        query.$or = [
+          { Source: { $regex: 'greenhouse', $options: 'i' } },
+          { source: { $regex: 'greenhouse', $options: 'i' } },
+          { ReferenceURL: { $regex: 'greenhouse\\.io', $options: 'i' } }
+        ];
       }
     }
 

@@ -1,95 +1,75 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import {
   CheckCircle2,
   XCircle,
   AlertTriangle,
   RefreshCw,
   X,
-  Database,
-  Terminal,
-  Cloud,
-  Cpu,
-  Mail,
-  Globe,
-  FileText,
-  ShieldCheck,
   ChevronDown,
   ChevronUp,
-  ExternalLink
 } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/lib/store/hooks';
 import { dismissHealthCheck } from '@/lib/store/slices/uiSlice';
+import {
+  useGetSystemHealthQuery,
+  useLazyGetSystemHealthQuery,
+  type SystemHealthCheckItem,
+  type SystemHealthResponse,
+} from '@/lib/store/api/systemApi';
 
-export interface HealthCheckItem {
-  id: string;
-  name: string;
-  category: 'DATABASE' | 'PYTHON' | 'STORAGE' | 'AI' | 'EMAIL' | 'BROWSER' | 'RESUME' | 'AUTH';
-  status: 'PASS' | 'WARN' | 'FAIL';
-  required: boolean;
-  message: string;
-  details?: string;
-  fixGuide?: string;
-}
+export type HealthCheckItem = SystemHealthCheckItem;
+type HealthResponse = SystemHealthResponse;
 
-interface HealthResponse {
-  timestamp: string;
-  overallStatus: 'PASS' | 'WARN' | 'FAIL';
-  passedCount: number;
-  totalCount: number;
-  checks: HealthCheckItem[];
-}
+const emptySubscribe = () => () => {};
 
 export default function ConfigDiagnosticsModal() {
   const dispatch = useAppDispatch();
   const healthCheckDismissed = useAppSelector((state) => state.ui.healthCheckDismissed);
-  const [mounted, setMounted] = useState(false);
-  const [isOpen, setIsOpen] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-  const [data, setData] = useState<HealthResponse | null>(null);
+  const mounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+  const [manualOpen, setManualOpen] = useState<boolean | null>(null);
+  const [manualData, setManualData] = useState<HealthResponse | null>(null);
   const [expandedCheck, setExpandedCheck] = useState<string | null>(null);
-  const [hasAutoOpened, setHasAutoOpened] = useState(false);
-
-  const fetchHealth = async (manual = false) => {
-    setIsLoading(true);
+  const [dismissedLocally, setDismissedLocally] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
     try {
-      const res = await fetch(manual ? '/api/system/health?refresh=1' : '/api/system/health');
-      if (res.ok) {
-        const json: HealthResponse = await res.json();
-        setData(json);
-
-        // Auto-open only when a REQUIRED check has failed, and only once per
-        // browser session (sessionStorage remembers a prior dismissal).
-        if (!manual && !hasAutoOpened) {
-          const hasRequiredFailures = json.checks.some(
-            (c) => c.status === 'FAIL' && c.required
-          );
-          let dismissedThisSession = false;
-          try {
-            dismissedThisSession = window.sessionStorage.getItem('configDiagnosticsDismissed') === '1';
-          } catch {
-            // sessionStorage unavailable (private mode, etc.) - fall back to not dismissed
-          }
-          if (hasRequiredFailures && !dismissedThisSession && !healthCheckDismissed) {
-            setIsOpen(true);
-            setHasAutoOpened(true);
-          }
-        }
-      }
-    } catch (err) {
-      console.error('Failed to run configuration diagnostics:', err);
-    } finally {
-      setIsLoading(false);
+      return window.sessionStorage.getItem('configDiagnosticsDismissed') === '1';
+    } catch {
+      return false;
     }
-  };
+  });
+
+  const { data: initialData, isFetching: initialFetching } = useGetSystemHealthQuery();
+  const [triggerHealth, { isFetching: manualFetching }] = useLazyGetSystemHealthQuery();
+
+  const data = manualData ?? initialData ?? null;
+  const isLoading = initialFetching || manualFetching;
+  const hasRequiredFailures = Boolean(data?.checks?.some((c) => c.status === 'FAIL' && c.required));
+  const isOpen =
+    manualOpen !== null
+      ? manualOpen
+      : hasRequiredFailures && !dismissedLocally && !healthCheckDismissed;
+
+  const fetchHealth = useCallback(
+    async (manual = false) => {
+      try {
+        const json = await triggerHealth({ refresh: manual }).unwrap();
+        setManualData(json);
+      } catch (err) {
+        console.error('Failed to run configuration diagnostics:', err);
+      }
+    },
+    [triggerHealth]
+  );
 
   useEffect(() => {
-    setMounted(true);
-    fetchHealth(false);
-
     const handleOpenEvent = () => {
-      setIsOpen(true);
+      setManualOpen(true);
       fetchHealth(true);
     };
 
@@ -97,12 +77,13 @@ export default function ConfigDiagnosticsModal() {
     return () => {
       window.removeEventListener('open-config-diagnostics', handleOpenEvent);
     };
-  }, []);
+  }, [fetchHealth]);
 
   if (!mounted) return null;
 
   const handleClose = () => {
-    setIsOpen(false);
+    setManualOpen(false);
+    setDismissedLocally(true);
     dispatch(dismissHealthCheck());
     try {
       window.sessionStorage.setItem('configDiagnosticsDismissed', '1');
@@ -111,59 +92,52 @@ export default function ConfigDiagnosticsModal() {
     }
   };
 
-  const getCategoryIcon = (category: string) => {
-    switch (category) {
-      case 'DATABASE':
-        return <Database size={16} className="text-emerald-400" />;
-      case 'PYTHON':
-        return <Terminal size={16} className="text-indigo-400" />;
-      case 'STORAGE':
-        return <Cloud size={16} className="text-cyan-400" />;
-      case 'AI':
-        return <Cpu size={16} className="text-purple-400" />;
-      case 'EMAIL':
-        return <Mail size={16} className="text-blue-400" />;
-      case 'BROWSER':
-        return <Globe size={16} className="text-amber-400" />;
-      case 'RESUME':
-        return <FileText size={16} className="text-teal-400" />;
-      case 'AUTH':
-        return <ShieldCheck size={16} className="text-rose-400" />;
-      default:
-        return <CheckCircle2 size={16} className="text-slate-400" />;
-    }
-  };
-
   return (
     <>
-      {/* Persistent Floating Health Trigger Badge */}
+      {/* Persistent Floating Health Trigger (collapsed circle at rest, spring-expands on hover/focus) */}
       <div className="fixed bottom-4 right-4 z-40">
         <button
+          type="button"
           onClick={() => {
-            setIsOpen(true);
+            setManualOpen(true);
             fetchHealth(true);
           }}
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-semibold shadow-2xl backdrop-blur-md border transition-all active:scale-95 ${
-            data?.overallStatus === 'FAIL'
-              ? 'bg-rose-950/90 border-rose-700 text-rose-300 hover:bg-rose-900/90 shadow-rose-950/50 animate-pulse'
-              : data?.overallStatus === 'WARN'
-              ? 'bg-amber-950/90 border-amber-700 text-amber-300 hover:bg-amber-900/90 shadow-amber-950/50'
-              : 'bg-slate-900/90 border-slate-700 text-emerald-400 hover:bg-slate-800 shadow-slate-950/50'
-          }`}
+          aria-label={
+            data
+              ? `Config Health ${data.passedCount} of ${data.totalCount}. Click to inspect diagnostics`
+              : 'Checking configuration diagnostics'
+          }
           title="Click to view Local System Configuration Diagnostics"
+          className={`group/health relative flex items-center h-10 pl-[11px] pr-[11px] rounded-full text-xs font-semibold shadow-2xl backdrop-blur-md border cursor-pointer select-none transition-[transform,background-color,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] hover:-translate-y-0.5 hover:scale-[1.03] active:scale-90 active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/60 ${
+            data?.overallStatus === 'FAIL'
+              ? 'bg-rose-950/90 border-rose-700/80 text-rose-300 hover:bg-rose-900/95 shadow-rose-950/50'
+              : data?.overallStatus === 'WARN'
+                ? 'bg-amber-950/90 border-amber-700/80 text-amber-300 hover:bg-amber-900/95 shadow-amber-950/50'
+                : 'bg-slate-900/90 border-slate-700/90 text-emerald-400 hover:bg-slate-800/95 shadow-slate-950/50'
+          }`}
         >
-          {data?.overallStatus === 'FAIL' ? (
-            <XCircle size={14} className="text-rose-400" />
-          ) : data?.overallStatus === 'WARN' ? (
-            <AlertTriangle size={14} className="text-amber-400" />
-          ) : (
-            <CheckCircle2 size={14} className="text-emerald-400" />
-          )}
-          <span>
-            Config Health:{' '}
-            <strong className="font-mono">
-              {data ? `${data.passedCount}/${data.totalCount}` : 'Checking...'}
-            </strong>
+          <span className="relative shrink-0 w-4 h-4 flex items-center justify-center transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover/health:scale-110 group-active/health:scale-95">
+            {isLoading && !data ? (
+              <RefreshCw size={16} className="animate-spin text-blue-400" />
+            ) : data?.overallStatus === 'FAIL' ? (
+              <XCircle size={16} className="text-rose-400" />
+            ) : data?.overallStatus === 'WARN' ? (
+              <AlertTriangle size={16} className="text-amber-400" />
+            ) : (
+              <CheckCircle2 size={16} className="text-emerald-400" />
+            )}
+            {data?.overallStatus === 'FAIL' && (
+              <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-rose-400 animate-ping" />
+            )}
+          </span>
+
+          <span className="grid grid-cols-[0fr] group-hover/health:grid-cols-[1fr] group-focus-visible/health:grid-cols-[1fr] opacity-0 group-hover/health:opacity-100 group-focus-visible/health:opacity-100 ml-0 group-hover/health:ml-2 group-focus-visible/health:ml-2 transition-[grid-template-columns,opacity,margin] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]">
+            <span className="overflow-hidden whitespace-nowrap">
+              Config Health:{' '}
+              <strong className="font-mono tabular-nums">
+                {data ? `${data.passedCount}/${data.totalCount}` : 'Checking...'}
+              </strong>
+            </span>
           </span>
         </button>
       </div>

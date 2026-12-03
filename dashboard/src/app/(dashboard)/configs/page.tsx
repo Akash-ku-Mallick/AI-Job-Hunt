@@ -1,44 +1,34 @@
-import LinkedInConfigurator from '@/components/ui/LinkedInConfigurator';
-import IndeedConfigurator from '@/components/ui/IndeedConfigurator';
-import HiristConfigurator from '@/components/ui/HiristConfigurator';
-import NaukriConfigurator from '@/components/ui/NaukriConfigurator';
-import WellfoundConfigurator from '@/components/ui/WellfoundConfigurator';
-import TemplateConfigurator from '@/components/ui/TemplateConfigurator';
-import AIPromptConfigurator from '@/components/ui/AIPromptConfigurator';
-import OffersTracker from '@/components/ui/OffersTracker';
-import WritingSamplesConfigurator from '@/components/ui/WritingSamplesConfigurator';
-import { Settings2 } from 'lucide-react';
-import PageHeader from '@/components/ui/PageHeader';
+// Copyright (c) 2026 Akash Kumar Mallick. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-AIJobHunt-Personal-NonCommercial
+// See LICENSE and NOTICE in the repository root for attribution and usage terms.
+
+import { Suspense } from "react";
+import { Loader2, Settings2 } from "lucide-react";
+import PageHeader from "@/components/ui/PageHeader";
+import ConfigsWorkspace from "@/components/configs/ConfigsWorkspace";
+
+function WorkspaceSkeleton() {
+  return (
+    <div className="px-4 py-6 sm:px-6 lg:px-8">
+      <div className="max-w-7xl mx-auto bg-[#121622] border border-white/[0.08] rounded-2xl p-6 flex items-center gap-3 text-xs font-mono text-[#7a8296]">
+        <Loader2 size={14} strokeWidth={1.5} className="animate-spin text-blue-400" />
+        <span>Loading configuration workspace</span>
+      </div>
+    </div>
+  );
+}
 
 export default function ConfigsPage() {
   return (
-    <main className="min-h-screen bg-[var(--background)] text-slate-100 font-sans antialiased">
+    <main className="min-h-screen flex flex-col bg-[var(--background)] text-[#eef0f5] font-sans antialiased">
       <PageHeader
-        title="System configs"
+        title="System configuration"
         icon={Settings2}
-        description="Evaluation thresholds, provider search targets, prompt definitions, and templates."
+        description="Job board targets, AI evaluation prompts, tunnel push alerts, and outreach templates"
       />
-      <div className="p-4 sm:p-6 lg:p-8">
-      <div className="max-w-7xl mx-auto space-y-6">
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-          <LinkedInConfigurator />
-          <IndeedConfigurator />
-          <HiristConfigurator />
-          <NaukriConfigurator />
-          <WellfoundConfigurator />
-          <AIPromptConfigurator />
-        </div>
-
-        <WritingSamplesConfigurator />
-
-        <TemplateConfigurator />
-
-        <OffersTracker />
-
-
-      </div>
-      </div>
+      <Suspense fallback={<WorkspaceSkeleton />}>
+        <ConfigsWorkspace />
+      </Suspense>
     </main>
   );
 }

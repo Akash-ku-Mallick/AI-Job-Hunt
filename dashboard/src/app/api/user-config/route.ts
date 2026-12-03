@@ -2,7 +2,33 @@ import { requireAuth } from '@/app/lib/auth';
 import { NextResponse } from 'next/server';
 import { getDb } from '@/app/lib/db';
 import { requireUserConfigQuery } from '@/app/lib/userSearchConfig';
-import { DEFAULT_SEARCH_CONFIG, UserSearchConfig } from '@/types/configs';
+import {
+  DEFAULT_SEARCH_CONFIG,
+  DEFAULT_PIPELINE_VISUALIZER,
+  PipelineVisualizerConfig,
+  PipelineViewMode,
+} from '@/types/configs';
+
+const VALID_VIEW_MODES: PipelineViewMode[] = ['terminal', 'office_2d', 'split'];
+const VALID_SPEEDS = new Set([0.5, 1, 2]);
+
+function sanitizeVisualizerConfig(
+  incoming: unknown,
+  base: PipelineVisualizerConfig = DEFAULT_PIPELINE_VISUALIZER
+): PipelineVisualizerConfig {
+  const raw = (incoming && typeof incoming === 'object') ? (incoming as Record<string, unknown>) : {};
+  const viewMode = VALID_VIEW_MODES.includes(raw.viewMode as PipelineViewMode)
+    ? (raw.viewMode as PipelineViewMode)
+    : base.viewMode;
+  const showSpeechBubbles =
+    typeof raw.showSpeechBubbles === 'boolean' ? raw.showSpeechBubbles : base.showSpeechBubbles;
+  const showLogTicker =
+    typeof raw.showLogTicker === 'boolean' ? raw.showLogTicker : base.showLogTicker;
+  const animationSpeed = VALID_SPEEDS.has(Number(raw.animationSpeed))
+    ? (Number(raw.animationSpeed) as 0.5 | 1 | 2)
+    : base.animationSpeed;
+  return { viewMode, showSpeechBubbles, showLogTicker, animationSpeed };
+}
 
 export async function GET(request: Request) {
   const authCheck = await requireAuth(request);
@@ -34,7 +60,10 @@ export async function GET(request: Request) {
       doc = newConfig;
     }
 
-    return NextResponse.json(doc);
+    return NextResponse.json({
+      ...doc,
+      pipelineVisualizer: sanitizeVisualizerConfig(doc?.pipelineVisualizer, DEFAULT_PIPELINE_VISUALIZER),
+    });
   } catch (error: any) {
     console.error('Error fetching user search config:', error);
     return NextResponse.json({ error: 'Failed to retrieve configuration', details: error?.message }, { status: 500 });
@@ -68,6 +97,11 @@ export async function POST(request: Request) {
     if (typeof body.autoApply === 'boolean') {
       updateFields.autoApply = body.autoApply;
     }
+    if (body.pipelineVisualizer && typeof body.pipelineVisualizer === 'object') {
+      const existingDoc = await coll.findOne(query, { projection: { pipelineVisualizer: 1 } });
+      const currentVis = sanitizeVisualizerConfig(existingDoc?.pipelineVisualizer, DEFAULT_PIPELINE_VISUALIZER);
+      updateFields.pipelineVisualizer = sanitizeVisualizerConfig(body.pipelineVisualizer, currentVis);
+    }
     if (body.providers) {
       // Deep merge or update providers
       for (const [key, val] of Object.entries(body.providers)) {
@@ -84,6 +118,7 @@ export async function POST(request: Request) {
           createdAt: new Date(),
           ...(!body.selectedSources ? { selectedSources: DEFAULT_SEARCH_CONFIG.selectedSources } : {}),
           ...(typeof body.autoApply !== 'boolean' ? { autoApply: DEFAULT_SEARCH_CONFIG.autoApply } : {}),
+          ...(!body.pipelineVisualizer ? { pipelineVisualizer: DEFAULT_PIPELINE_VISUALIZER } : {}),
         }
       },
       { upsert: true, returnDocument: 'after' }

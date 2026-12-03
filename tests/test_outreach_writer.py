@@ -212,7 +212,17 @@ def test_kinds_respect_length_limits():
 
 
 def test_no_hardcoded_identity_in_writer_or_prompt():
-    forbidden = ["Akash", "5Bix", "0000000000", "Mallick", "DICOM", "KYC", "akash-mallick"]
+    import json
+    forbidden = ["5Bix", "DICOM", "KYC"]
+    profile_path = os.path.join(ROOT, "profile_config.json")
+    if os.path.exists(profile_path):
+        with open(profile_path, encoding="utf-8") as f:
+            pc = json.load(f)
+        for key in ("name", "email", "phone"):
+            val = (pc.get(key) or "").strip()
+            for part in val.replace("+", " ").split():
+                if len(part) >= 5:
+                    forbidden.append(part)
     with open(os.path.join(ROOT, "outreach_writer.py"), encoding="utf-8") as f:
         src = f.read()
     for token in forbidden:

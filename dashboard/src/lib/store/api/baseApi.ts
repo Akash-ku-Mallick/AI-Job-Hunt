@@ -104,7 +104,15 @@ export const baseApi = createApi({
     'OutreachInbox',
     'OutreachAnalytics',
     'OutreachMailbox',
-    'JdOutreachConfig'
+    'OutreachWorker',
+    'JdOutreachConfig',
+    'Agencies',
+    'EmailThreads',
+    'Analytics',
+    'Admin',
+    'SystemHealth',
+    'EmailOAuth',
+    'Notifications'
   ],
   endpoints: () => ({}),
 });

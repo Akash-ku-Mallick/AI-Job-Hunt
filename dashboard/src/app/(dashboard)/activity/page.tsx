@@ -27,6 +27,7 @@ import {
   useLazyGetActivitySuggestionsQuery,
   useLazySearchActivitiesQuery,
 } from "@/lib/store/api/activitiesApi";
+import { useRunEmailThreadActionMutation } from "@/lib/store/api/emailThreadsApi";
 import EmailThreadBadge from "@/components/ui/EmailThreadBadge";
 import EmailThreadActionModal from "@/components/ui/EmailThreadActionModal";
 import { SerializedEmailThread } from "@/app/lib/emailThreads";
@@ -97,8 +98,8 @@ export default function ActivityCalendarPage() {
   const [hasSearched, setHasSearched] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
   const [activeSearchTerm, setActiveSearchTerm] = useState("");
-  const [syncingThreads, setSyncingThreads] = useState(false);
   const [modalThread, setModalThread] = useState<{ thread: SerializedEmailThread; mode: "reply" | "retry" } | null>(null);
+  const [runEmailThreadAction, { isLoading: syncingThreads }] = useRunEmailThreadActionMutation();
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth(); // 0-indexed
@@ -158,24 +159,17 @@ export default function ActivityCalendarPage() {
   };
 
   const handleSyncEmailThreads = async () => {
-    setSyncingThreads(true);
     try {
-      const res = await fetch("/api/email/threads", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "sync" }),
-      });
-      const json = await res.json();
-      if (res.ok && json.success) {
+      const json = await runEmailThreadAction({ action: "sync" }).unwrap();
+      if (json.success) {
         toast.success(`Synced! ${json.processed ?? 0} reply(s), ${json.silentFailedMarked ?? 0} silent fail(s).`);
         refetch();
       } else {
         toast.error(json.error || "Sync failed");
       }
-    } catch {
-      toast.error("Failed to sync email threads");
-    } finally {
-      setSyncingThreads(false);
+    } catch (err: unknown) {
+      const msg = (err as { data?: { error?: string } })?.data?.error || "Failed to sync email threads";
+      toast.error(msg);
     }
   };
 

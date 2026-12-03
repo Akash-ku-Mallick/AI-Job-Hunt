@@ -2,14 +2,20 @@
 
 import React, { use, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, KeyRound } from "lucide-react";
+import { ArrowLeft, KeyRound, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
+import {
+  useGetAdminUserByIdQuery,
+  useUpdateAdminUserMutation,
+} from "@/lib/store/api/adminApi";
 
 export default function AdminUserDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
   const [isSubdomain, setIsSubdomain] = useState(true);
+
+  const { data: res, isFetching: loading, refetch: load } = useGetAdminUserByIdQuery(id);
+  const [updateAdminUser, { isLoading: revoking }] = useUpdateAdminUserMutation();
+  const data = res?.success ? res.data : null;
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -17,30 +23,15 @@ export default function AdminUserDetailPage({ params }: { params: Promise<{ id: 
     }
   }, []);
 
-  const load = () => {
-    setLoading(true);
-    fetch(`/api/admin/users/${id}`)
-      .then((r) => r.json())
-      .then((j) => {
-        if (j.success) setData(j.data);
-      })
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(() => {
-    load();
-  }, [id]);
-
   const revokeSessions = async () => {
-    const res = await fetch(`/api/admin/users/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ revokeSessions: true }),
-    });
-    if (res.ok) {
+    try {
+      await updateAdminUser({
+        id,
+        patch: { revokeSessions: true },
+      }).unwrap();
       toast.success("All active sessions revoked");
       load();
-    } else {
+    } catch {
       toast.error("Failed to revoke sessions");
     }
   };
@@ -63,9 +54,11 @@ export default function AdminUserDetailPage({ params }: { params: Promise<{ id: 
         <button
           type="button"
           onClick={revokeSessions}
-          className="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+          disabled={revoking}
+          className="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
         >
-          <KeyRound size={12} /> Revoke All Sessions
+          {revoking ? <Loader2 size={12} className="animate-spin" /> : <KeyRound size={12} />}
+          {revoking ? "Revoking..." : "Revoke All Sessions"}
         </button>
       </div>
 

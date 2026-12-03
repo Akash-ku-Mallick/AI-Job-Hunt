@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React from "react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -12,7 +12,7 @@ import {
   CartesianGrid,
 } from "recharts";
 import { Calendar, Activity, Zap, CheckCircle2, XCircle, Send } from "lucide-react";
-import { UserActivityAnalyticsResponse } from "@/lib/analytics/aggregations";
+import { useGetUserActivityAnalyticsQuery } from "@/lib/store/api/analyticsApi";
 
 interface UserActivityHeatmapProps {
   range: string;
@@ -25,23 +25,12 @@ export default function UserActivityHeatmap({
   startDate,
   endDate,
 }: UserActivityHeatmapProps) {
-  const [data, setData] = useState<UserActivityAnalyticsResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-
-  useEffect(() => {
-    let url = `/api/analytics/activity?range=${range}`;
-    if (range === "custom" && startDate && endDate) {
-      url += `&startDate=${startDate}&endDate=${endDate}`;
-    }
-    setLoading(true);
-    fetch(url)
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success && json.data) setData(json.data);
-      })
-      .catch((err) => console.error("Error loading activity analytics:", err))
-      .finally(() => setLoading(false));
-  }, [range, startDate, endDate]);
+  const { data: res, isFetching: loading } = useGetUserActivityAnalyticsQuery({
+    range,
+    startDate,
+    endDate,
+  });
+  const data = res?.success ? res.data ?? null : null;
 
   if (loading && !data) {
     return (

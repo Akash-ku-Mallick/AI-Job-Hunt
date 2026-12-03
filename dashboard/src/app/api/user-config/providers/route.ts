@@ -30,6 +30,11 @@ const PROVIDER_METADATA: Record<string, { name: string; description: string; bad
     description: 'Startup-focused job search via Wellfound (AngelList) GraphQL API',
     badgeColor: 'rose',
   },
+  greenhouse: {
+    name: 'MyGreenhouse',
+    description: 'Cross-company Greenhouse ATS job search via my.greenhouse.io',
+    badgeColor: 'emerald',
+  },
 };
 
 export async function GET(request: Request) {

@@ -5,6 +5,9 @@ import { X, Send, Sparkles, RefreshCw, AlertTriangle, CheckCircle2, Mail, Loader
 import toast from "react-hot-toast";
 import { SerializedEmailThread } from "@/app/lib/emailThreads";
 import EmailThreadBadge from "./EmailThreadBadge";
+import { useWriteOutreachMessageMutation } from "@/lib/store/api/jdAutomationApi";
+import { useRunEmailThreadActionMutation } from "@/lib/store/api/emailThreadsApi";
+import { useSendOutreachEmailMutation } from "@/lib/store/api/emailConfigApi";
 
 export interface AlternateContact {
   _id: string;
@@ -44,10 +47,10 @@ export default function EmailThreadActionModal({
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [resumeMode, setResumeMode] = useState<"current" | "none">("none");
-  const [sending, setSending] = useState(false);
-  const [generating, setGenerating] = useState(false);
-  const [analyzing, setAnalyzing] = useState(false);
   const [liveThread, setLiveThread] = useState<SerializedEmailThread | null>(thread);
+  const [writeOutreachMessage, { isLoading: generating }] = useWriteOutreachMessageMutation();
+  const [runEmailThreadAction, { isLoading: analyzing }] = useRunEmailThreadActionMutation();
+  const [sendOutreachEmail, { isLoading: sending }] = useSendOutreachEmailMutation();
 
   useEffect(() => {
     setLiveThread(thread);
@@ -85,52 +88,42 @@ export default function EmailThreadActionModal({
   const lastOut = [...msgs].reverse().find((m) => m.direction === "out");
 
   const handleGenerateAiDraft = async () => {
-    setGenerating(true);
     try {
-      const res = await fetch("/api/jd-automation/write-message", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          kind: "followup",
-          title: liveThread.jobTitle || "Role",
-          company: liveThread.company || "Company",
-          description: jobDescription,
-          previous: lastIn
-            ? {
-                subject: lastIn.subject,
-                body: `Their reply: ${lastIn.bodyText || lastIn.snippet || ""}\n\nOur previous message: ${lastOut?.bodyText || ""}`,
-              }
-            : lastOut
-            ? { subject: lastOut.subject, body: lastOut.bodyText, sentAt: String(lastOut.at || "") }
-            : null,
-          currentDraft: body,
-        }),
-      });
-      const json = await res.json();
-      if (res.ok && json.body) {
+      const json = await writeOutreachMessage({
+        kind: "followup",
+        title: liveThread.jobTitle || "Role",
+        company: liveThread.company || "Company",
+        description: jobDescription,
+        previous: lastIn
+          ? {
+              subject: lastIn.subject,
+              body: `Their reply: ${lastIn.bodyText || lastIn.snippet || ""}\n\nOur previous message: ${lastOut?.bodyText || ""}`,
+            }
+          : lastOut
+          ? { subject: lastOut.subject, body: lastOut.bodyText, sentAt: String(lastOut.at || "") }
+          : null,
+        currentDraft: body,
+      }).unwrap();
+      if (json.body) {
         setBody(json.body);
         if (mode === "retry" && json.subject) setSubject(json.subject);
         toast.success("AI draft updated");
       } else {
-        toast.error(json.error || "Could not generate AI draft");
+        toast.error("Could not generate AI draft");
       }
-    } catch {
-      toast.error("Failed to generate AI draft");
-    } finally {
-      setGenerating(false);
+    } catch (err: unknown) {
+      const msg = (err as { data?: { error?: string } })?.data?.error || "Failed to generate AI draft";
+      toast.error(msg);
     }
   };
 
   const handleReanalyze = async () => {
-    setAnalyzing(true);
     try {
-      const res = await fetch("/api/email/threads", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "analyze", threadId: liveThread._id }),
-      });
-      const json = await res.json();
-      if (res.ok && json.success) {
+      const json = await runEmailThreadAction({
+        action: "analyze",
+        threadId: liveThread._id,
+      }).unwrap();
+      if (json.success) {
         setLiveThread((prev) =>
           prev
             ? {
@@ -148,10 +141,9 @@ export default function EmailThreadActionModal({
       } else {
         toast.error(json.error || "Re-analysis failed");
       }
-    } catch {
-      toast.error("Network error re-analyzing thread");
-    } finally {
-      setAnalyzing(false);
+    } catch (err: unknown) {
+      const msg = (err as { data?: { error?: string } })?.data?.error || "Network error re-analyzing thread";
+      toast.error(msg);
     }
   };
 
@@ -162,7 +154,6 @@ export default function EmailThreadActionModal({
       return;
     }
 
-    setSending(true);
     try {
       const replyTargetId =
         mode === "reply"
@@ -170,32 +161,29 @@ export default function EmailThreadActionModal({
           : undefined;
       const refs =
         mode === "reply"
-          ? Array.from(new Set([...(liveThread.messageIds || []), replyTargetId].filter(Boolean)))
+          ? Array.from(
+              new Set([...(liveThread.messageIds || []), replyTargetId].filter((x): x is string => Boolean(x)))
+            )
           : undefined;
 
-      const res = await fetch("/api/email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          jobTitle: liveThread.jobTitle || "Role",
-          company: liveThread.company || "Company",
-          contactEmail: toEmail.trim(),
-          subject: subject.trim(),
-          emailBody: body.trim(),
-          referenceUrl: liveThread.jobRef || "",
-          resumeMode,
-          forceSend: true,
-          ...(mode === "reply"
-            ? {
-                inReplyTo: replyTargetId,
-                references: refs,
-                threadId: liveThread._id,
-              }
-            : {}),
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
+      const json = await sendOutreachEmail({
+        jobTitle: liveThread.jobTitle || "Role",
+        company: liveThread.company || "Company",
+        contactEmail: toEmail.trim(),
+        subject: subject.trim(),
+        emailBody: body.trim(),
+        referenceUrl: liveThread.jobRef || "",
+        resumeMode,
+        forceSend: true,
+        ...(mode === "reply"
+          ? {
+              inReplyTo: replyTargetId,
+              references: refs,
+              threadId: liveThread._id,
+            }
+          : {}),
+      }).unwrap();
+      if (!json.success) {
         toast.error(json.error || "Failed to send email");
         return;
       }
@@ -206,10 +194,9 @@ export default function EmailThreadActionModal({
       );
       onSent?.();
       onClose();
-    } catch {
-      toast.error("Network error sending email");
-    } finally {
-      setSending(false);
+    } catch (err: unknown) {
+      const msg = (err as { data?: { error?: string } })?.data?.error || "Network error sending email";
+      toast.error(msg);
     }
   };
 

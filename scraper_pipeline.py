@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Akash Kumar Mallick. All Rights Reserved.
+# SPDX-License-Identifier: LicenseRef-AIJobHunt-Personal-NonCommercial
+# See LICENSE and NOTICE in the repository root for attribution and usage terms.
+
 import io
 import os
 import json
@@ -13,6 +17,7 @@ from dotenv import load_dotenv
 from pypdf import PdfReader
 from scraper_engine import registry, tier1_heuristic_prefilter, tier2_parallel_llm_filter
 from scraper_engine.base import ScraperAuthError, ScraperError, mark_auth_required, clear_auth_required
+from scraper_engine.pipeline_events import emit_pipeline_event, reset_events
 from mongo_client import (upsert_scraped_job, update_job_status, record_sent_email, get_db,
                           get_user_search_config, get_primary_user_id, DEFAULT_SEARCH_CONFIG)
 from cloudinary_utils import cloudinary_signed_download_url
@@ -138,6 +143,13 @@ def run_auto_apply_for_job(job: dict, cv_text: str, email_config, sender_name: s
     ref_url = job.get("ReferenceURL", "")
     
     print(f"\n[Auto-Apply Engine] Processing newly scraped job: '{title}' at {company}...")
+    emit_pipeline_event(
+        "auto_apply",
+        "auto_apply_start",
+        worker_id="auto-apply",
+        title=title,
+        company=company,
+    )
     try:
         # Run jd_parser.py in fast / deep mode
         venv_py_win = os.path.join(root_dir, 'venv', 'Scripts', 'python.exe')
@@ -201,14 +213,38 @@ def run_auto_apply_for_job(job: dict, cv_text: str, email_config, sender_name: s
             update_job_status(ref_url, "Auto-Applied", extra_data={"ContactEmail": contact_email, "autoApplied": True}, user_id=user_id)
             record_sent_email(ref_url, contact_email, user_id=user_id)
             print(f"  -> [SUCCESS] Auto-Apply email sent to {contact_email}!")
+            emit_pipeline_event(
+                "auto_apply",
+                "auto_apply_sent",
+                worker_id="auto-apply",
+                title=title,
+                company=company,
+                message=contact_email,
+            )
         else:
             status_label = "Enriched (No Email)" if not contact_email else "Pending Outreach"
             update_job_status(ref_url, status_label, extra_data={"ContactEmail": contact_email}, user_id=user_id)
             print(f"  -> {status_label}. Saved to database.")
+            emit_pipeline_event(
+                "auto_apply",
+                "auto_apply_done",
+                worker_id="auto-apply",
+                title=title,
+                company=company,
+                message=status_label,
+            )
 
     except Exception as err:
         print(f"  -> Auto-Apply failed for '{title}': {err}")
         update_job_status(ref_url, "Failed", error=str(err), user_id=user_id)
+        emit_pipeline_event(
+            "auto_apply",
+            "auto_apply_failed",
+            worker_id="auto-apply",
+            title=title,
+            company=company,
+            message=str(err),
+        )
 
 
 def main():
@@ -225,10 +261,17 @@ def main():
     args = parser.parse_args()
 
     root_dir = os.path.dirname(os.path.abspath(__file__))
+    run_started = time.monotonic()
+    reset_events()
     print("=" * 70)
     print("   AI JOB HUNT: PLUGGABLE SCRAPER & 2-TIER FILTERING PIPELINE")
     print("=" * 70)
     print(f"Target Sources: {args.sources} | Auto-Apply: {args.auto_apply} | Workers: {args.workers}")
+    emit_pipeline_event(
+        "init",
+        "started",
+        meta={"sources": [s.lower() for s in args.sources], "autoApply": bool(args.auto_apply), "workers": int(args.workers)},
+    )
 
     # 1. Resolve which user this run belongs to
     user_oid = None
@@ -274,6 +317,7 @@ def main():
     hirist_cfg = provider_cfg("hirist")
     naukri_cfg = provider_cfg("naukri")
     wellfound_cfg = provider_cfg("wellfound")
+    greenhouse_cfg = provider_cfg("greenhouse")
     email_cfg = load_json_config(os.path.join(root_dir, "email_config.json"))
     sender_cfg, sender_name = resolve_sender(user_doc, email_cfg)
 
@@ -282,7 +326,8 @@ def main():
         "indeed": indeed_cfg,
         "hirist": hirist_cfg,
         "naukri": naukri_cfg,
-        "wellfound": wellfound_cfg
+        "wellfound": wellfound_cfg,
+        "greenhouse": greenhouse_cfg,
     }
 
     if args.role or args.location:
@@ -304,6 +349,14 @@ def main():
             print(f"\n[Skip] {provider.name}: no role configured for this user. Set it up on the Configs page.")
             continue
         print(f"\n>>> Running Scraper: {provider.name} (Role: '{cfg.get('role', 'Any')}', Loc: '{cfg.get('location', 'Any')}') <<<")
+        src_id = src.lower()
+        emit_pipeline_event(
+            "scraping",
+            "scrape_start",
+            worker_id=f"scraper-{src_id}",
+            provider=src_id,
+            message=cfg.get("role", "Any"),
+        )
         
         try:
             try:
@@ -312,6 +365,13 @@ def main():
                 max_jobs = args.max_jobs_per_source
             scraped = provider.scrape(cfg, max_jobs=max_jobs)
             print(f"Extracted {len(scraped)} raw jobs from {provider.name}.")
+            emit_pipeline_event(
+                "scraping",
+                "scrape_done",
+                worker_id=f"scraper-{src_id}",
+                provider=src_id,
+                count=len(scraped),
+            )
             all_raw_jobs.extend(scraped)
             jobs_by_source.append((cfg, scraped))
             clear_auth_required(src.lower())  # logged in again: drop any earlier login banner
@@ -319,15 +379,37 @@ def main():
             # Logged out: skip this provider, keep running the others, and tell the dashboard/worker
             print(f"[AUTH_REQUIRED] {auth_err.provider}: {auth_err.message}", flush=True)
             mark_auth_required(auth_err.provider, auth_err.message, user_id=user_oid)
+            emit_pipeline_event(
+                "scraping",
+                "auth_required",
+                worker_id=f"scraper-{src_id}",
+                provider=auth_err.provider,
+                message=auth_err.message,
+            )
         except ScraperError as scrape_err:
             # The source could not be scraped at all (no browser session, empty page, unknown layout)
             print(f"[SCRAPE_ERROR] {src.lower()}: {scrape_err.message}", flush=True)
+            emit_pipeline_event(
+                "scraping",
+                "scrape_error",
+                worker_id=f"scraper-{src_id}",
+                provider=src_id,
+                message=scrape_err.message,
+            )
         except Exception as sc_err:
             print(f"[SCRAPE_ERROR] {src.lower()}: {type(sc_err).__name__}: {sc_err}", flush=True)
             print(f"Error executing provider '{src}': {sc_err}", file=sys.stderr)
+            emit_pipeline_event(
+                "scraping",
+                "scrape_error",
+                worker_id=f"scraper-{src_id}",
+                provider=src_id,
+                message=f"{type(sc_err).__name__}: {sc_err}",
+            )
 
     if not all_raw_jobs:
         print("\nNo jobs were extracted from any provider. Exiting pipeline.")
+        emit_pipeline_event("complete", "finished", meta={"raw": 0, "qualified": 0, "inserted": 0})
         return
 
     print(f"\nTotal raw jobs extracted across all providers: {len(all_raw_jobs)}")
@@ -359,6 +441,13 @@ def main():
             existing_updated += 1
 
     print(f"\n[MongoDB Sync] {len(newly_added_jobs)} new jobs inserted (deduplicated), {existing_updated} existing jobs refreshed.")
+    emit_pipeline_event(
+        "sync",
+        "db_sync",
+        worker_id="sync-coord",
+        count=len(newly_added_jobs),
+        meta={"inserted": len(newly_added_jobs), "updated": existing_updated},
+    )
 
     # Sync to frontend_jobs.json for backward compatibility (a single shared file,
     # so only the primary user's jobs go there)
@@ -395,9 +484,60 @@ def main():
     print("                      PIPELINE EXECUTION COMPLETE")
     print("=" * 70)
     print(f"Raw Scraped: {len(all_raw_jobs)} | Qualified: {len(qualified_jobs)} | Newly Inserted: {len(newly_added_jobs)}")
+    emit_pipeline_event(
+        "complete",
+        "finished",
+        meta={"raw": len(all_raw_jobs), "qualified": len(qualified_jobs), "inserted": len(newly_added_jobs)},
+    )
     for j in qualified_jobs[:10]:
         print(f"  * {j.get('Title')} at {j.get('Company')} (Score: {j.get('Score')}%) - Status: {j.get('Status')}")
     print("=" * 70)
+
+    if os.getenv("SKIP_PIPELINE_REPORT", "").strip() != "1":
+        try:
+            from reporting.notify import finalize_and_notify_run
+
+            target_uid = user_oid or get_primary_user_id()
+            db_conn = get_db()
+            report_items = [
+                {
+                    "title": j.get("Title"),
+                    "company": j.get("Company"),
+                    "location": j.get("Location"),
+                    "score": j.get("Score"),
+                    "outcome": "inserted" if j in newly_added_jobs else "filtered",
+                    "jobRef": j.get("ReferenceURL") or j.get("url"),
+                }
+                for j in qualified_jobs
+            ]
+            sources_str = ", ".join(s.upper() for s in args.sources)
+            summary_line = (
+                f"Sources: {sources_str} | Scraped {len(all_raw_jobs)}, "
+                f"Qualified {len(qualified_jobs)}, Newly saved {len(newly_added_jobs)}"
+            )
+            res = finalize_and_notify_run(
+                db=db_conn,
+                user_id=target_uid,
+                process_type="scraper",
+                status="ok",
+                headline=f"Portal Scrape Complete ({len(qualified_jobs)} qualified)",
+                subtitle=f"Sources: {sources_str}",
+                push_body=summary_line,
+                kpis=[
+                    {"label": "Raw Scraped", "value": len(all_raw_jobs)},
+                    {"label": "AI Qualified", "value": len(qualified_jobs), "tone": "accent"},
+                    {"label": "Newly Inserted", "value": len(newly_added_jobs), "tone": "ok"},
+                    {"label": "Refreshed", "value": existing_updated},
+                ],
+                items=report_items,
+                trigger="dashboard",
+                duration_seconds=time.monotonic() - run_started,
+                section_title="Qualified Jobs",
+            )
+            print(f"[Report] Dashboard hosted at: {res['urls']['best_url']}")
+        except Exception as rep_err:
+            print(f"[Report] Warning: could not generate/notify report: {rep_err}")
+
 
 if __name__ == "__main__":
     main()

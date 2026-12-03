@@ -1,3 +1,5 @@
+> **Historical Note:** This document describes the original single-script CLI prototype (`main.py` + Ollama + Google Sheets). For the current full-stack platform (Next.js 16 Dashboard, `admin.*` Console, MongoDB, Email Thread Watcher, Campaigns, and Autonomous Worker), see [README.md](../README.md), [PROJECT_DETAILS.md](../PROJECT_DETAILS.md), and [EMAIL_TRACKING_AND_ADMIN.md](EMAIL_TRACKING_AND_ADMIN.md).
+
 # Frontend-Job-Hunt-Agent Architecture
 
 ## System Overview

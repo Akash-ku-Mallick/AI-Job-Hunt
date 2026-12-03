@@ -1,68 +1,41 @@
 import { requireAuth } from '@/app/lib/auth';
 import { NextRequest } from 'next/server';
-import fs from 'fs';
 import path from 'path';
-import { readAuthRequired } from '@/app/lib/automation';
+import { getPipelineTelemetrySnapshot } from '@/app/lib/pipelineTelemetry';
 
 export const dynamic = 'force-dynamic';
-
-function getPipelineData() {
-  const projectRoot = path.join(process.cwd(), '..');
-  const logFile = path.join(projectRoot, '.pipeline.log');
-  const statusFile = path.join(projectRoot, '.pipeline_status.json');
-
-  let status = 'Idle';
-  let logs = '';
-  let exitCode = null;
-
-  if (fs.existsSync(statusFile)) {
-    try {
-      const statusData = JSON.parse(fs.readFileSync(statusFile, 'utf8'));
-      status = statusData.status;
-      exitCode = statusData.exitCode;
-      if (status === 'Running') {
-        try {
-          process.kill(statusData.pid, 0);
-        } catch {
-          status = 'Failed';
-        }
-      }
-    } catch {
-      // Ignored
-    }
-  }
-
-  if (fs.existsSync(logFile)) {
-    logs = fs.readFileSync(logFile, 'utf8');
-  }
-
-  const { authRequired, authMessage } = readAuthRequired();
-  return { status, logs, exitCode, authRequired, authMessage };
-}
 
 export async function GET(req: NextRequest) {
   const authCheck = await requireAuth(req);
   if (authCheck.errorResponse) return authCheck.errorResponse;
 
+  const projectRoot = path.join(process.cwd(), '..');
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream({
     start(controller) {
-      const initialData = getPipelineData();
+      const initialData = getPipelineTelemetrySnapshot(projectRoot);
       controller.enqueue(encoder.encode(`data: ${JSON.stringify(initialData)}\n\n`));
 
       let lastLogs = initialData.logs;
       let lastStatus = initialData.status;
       let lastAuth = JSON.stringify(initialData.authRequired);
+      let lastEventsCount = initialData.events.length;
+      let lastSeq = initialData.events[initialData.events.length - 1]?.seq ?? 0;
 
       const interval = setInterval(() => {
         try {
-          const current = getPipelineData();
+          const current = getPipelineTelemetrySnapshot(projectRoot);
           const currentAuth = JSON.stringify(current.authRequired);
-          if (current.logs !== lastLogs || current.status !== lastStatus || currentAuth !== lastAuth) {
+          const currentSeq = current.events[current.events.length - 1]?.seq ?? 0;
+          const eventsChanged = current.events.length !== lastEventsCount || currentSeq !== lastSeq;
+
+          if (current.logs !== lastLogs || current.status !== lastStatus || currentAuth !== lastAuth || eventsChanged) {
             lastLogs = current.logs;
             lastStatus = current.status;
             lastAuth = currentAuth;
+            lastEventsCount = current.events.length;
+            lastSeq = currentSeq;
             controller.enqueue(encoder.encode(`data: ${JSON.stringify(current)}\n\n`));
           }
         } catch {

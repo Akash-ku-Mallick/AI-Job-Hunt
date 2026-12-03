@@ -9,6 +9,7 @@ import {
   HiristConfigData,
   NaukriConfigData,
   WellfoundConfigData,
+  GreenhouseConfigData,
 } from '@/types/configs';
 
 export type {
@@ -21,6 +22,7 @@ export type {
   HiristConfigData,
   NaukriConfigData,
   WellfoundConfigData,
+  GreenhouseConfigData,
 };
 
 export interface AiPromptConfigData {
@@ -98,6 +100,23 @@ export const configsApi = baseApi.injectEndpoints({
     >({
       query: (body) => ({
         url: '/wellfound-config',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['EmailConfig'],
+    }),
+
+    getGreenhouseConfig: builder.query<GreenhouseConfigData, void>({
+      query: () => '/greenhouse-config',
+      providesTags: ['EmailConfig'],
+    }),
+
+    updateGreenhouseConfig: builder.mutation<
+      { success: boolean; message: string },
+      GreenhouseConfigData
+    >({
+      query: (body) => ({
+        url: '/greenhouse-config',
         method: 'POST',
         body,
       }),
@@ -210,6 +229,8 @@ export const {
   useUpdateNaukriConfigMutation,
   useGetWellfoundConfigQuery,
   useUpdateWellfoundConfigMutation,
+  useGetGreenhouseConfigQuery,
+  useUpdateGreenhouseConfigMutation,
   useGetLinkedinConfigQuery,
   useUpdateLinkedinConfigMutation,
   useGetUserConfigQuery,

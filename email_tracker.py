@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Akash Kumar Mallick. All Rights Reserved.
+# SPDX-License-Identifier: LicenseRef-AIJobHunt-Personal-NonCommercial
+# See LICENSE and NOTICE in the repository root for attribution and usage terms.
+
 """Privacy-scoped email thread ledger, AI thread scorer, and silent-failure sweeper.
 
 Tracks only emails sent from the app (via RFC Message-ID and tracked recipient emails) so

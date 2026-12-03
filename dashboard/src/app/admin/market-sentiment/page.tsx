@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useState } from "react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -23,53 +23,41 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import {
+  useGetAdminMarketSentimentQuery,
+  useSaveAdminMarketSentimentMutation,
+} from "@/lib/store/api/adminApi";
 
 const COLORS = ["#10b981", "#3b82f6", "#06b6d4", "#8b5cf6", "#f59e0b", "#ef4444", "#64748b"];
 
 export default function AdminMarketSentimentPage() {
   const [days, setDays] = useState(30);
-  const [snap, setSnap] = useState<any>(null);
-  const [history, setHistory] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [generating, setGenerating] = useState(false);
+  const {
+    data: res,
+    isFetching: loading,
+    refetch,
+  } = useGetAdminMarketSentimentQuery(days);
+  const [saveSnapshot, { isLoading: generating }] = useSaveAdminMarketSentimentMutation();
 
-  const load = useCallback((d: number) => {
-    setLoading(true);
-    fetch(`/api/admin/market-sentiment?days=${d}`)
-      .then((r) => r.json())
-      .then((j) => {
-        if (j.success) {
-          setSnap(j.snapshot);
-          setHistory(j.history || []);
-        }
-      })
-      .finally(() => setLoading(false));
-  }, []);
+  const snap = res?.success ? res.snapshot : null;
+  const history = res?.success ? res.history || [] : [];
 
-  useEffect(() => {
-    load(days);
-  }, [days, load]);
+  const load = (_d?: number) => {
+    refetch();
+  };
 
   const handleSaveSnapshot = async () => {
-    setGenerating(true);
     try {
-      const res = await fetch("/api/admin/market-sentiment", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ days }),
-      });
-      const json = await res.json();
-      if (res.ok && json.success) {
-        setSnap(json.snapshot);
+      const json = await saveSnapshot({ days }).unwrap();
+      if (json.success) {
         toast.success("Market sentiment snapshot saved");
-        load(days);
+        refetch();
       } else {
         toast.error(json.error || "Snapshot failed");
       }
-    } catch {
-      toast.error("Failed to generate snapshot");
-    } finally {
-      setGenerating(false);
+    } catch (err: unknown) {
+      const msg = (err as { data?: { error?: string } })?.data?.error || "Failed to generate snapshot";
+      toast.error(msg);
     }
   };
 

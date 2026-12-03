@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React from "react";
 import {
   Cpu,
   Clock,
@@ -12,7 +12,7 @@ import {
   Server,
   Terminal,
 } from "lucide-react";
-import { EfficiencyAnalyticsResponse } from "@/lib/analytics/aggregations";
+import { useGetEfficiencyAnalyticsQuery } from "@/lib/store/api/analyticsApi";
 
 interface MachineEfficiencyTelemetryProps {
   range: string;
@@ -25,23 +25,12 @@ export default function MachineEfficiencyTelemetry({
   startDate,
   endDate,
 }: MachineEfficiencyTelemetryProps) {
-  const [data, setData] = useState<EfficiencyAnalyticsResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-
-  useEffect(() => {
-    let url = `/api/analytics/efficiency?range=${range}`;
-    if (range === "custom" && startDate && endDate) {
-      url += `&startDate=${startDate}&endDate=${endDate}`;
-    }
-    setLoading(true);
-    fetch(url)
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success && json.data) setData(json.data);
-      })
-      .catch((err) => console.error("Error loading efficiency analytics:", err))
-      .finally(() => setLoading(false));
-  }, [range, startDate, endDate]);
+  const { data: res, isFetching: loading } = useGetEfficiencyAnalyticsQuery({
+    range,
+    startDate,
+    endDate,
+  });
+  const data = res?.success ? res.data ?? null : null;
 
   if (loading && !data) {
     return (

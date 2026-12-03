@@ -25,7 +25,7 @@ MCP_MARKER_FILE = os.path.join(ROOT_DIR, ".mcp_scrape.json")
 AUTH_STATUS_FILE = os.path.join(ROOT_DIR, ".pipeline_auth.json")
 RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scrape_runner.py")
 
-PROVIDERS = ("linkedin", "indeed", "hirist", "naukri", "wellfound")
+PROVIDERS = ("linkedin", "indeed", "hirist", "naukri", "wellfound", "greenhouse")
 EXIT_RE = re.compile(r"\[MCP_SCRAPE_EXIT\] code=(-?\d+)")
 
 
@@ -462,10 +462,12 @@ PROVIDER_FIELDS = {
     "indeed": COMMON_FIELDS | {"fromage", "radius", "workMode"},
     "hirist": COMMON_FIELDS | {"minexp", "maxexp", "posting", "workMode"},
     "naukri": COMMON_FIELDS | {"experience", "jobAge", "workMode"},
+    "wellfound": COMMON_FIELDS | {"workMode"},
+    "greenhouse": COMMON_FIELDS | {"datePosted", "salaryBucket", "workTypes", "employmentTypes"},
 }
 LINKEDIN_TARGET_FIELDS = {"role", "location", "salaryMin", "salaryCurrency", "salaryPeriod", "workMode",
                           "customInstructions", "llmModel"}
-DATE_FIELD = {"indeed": "fromage", "hirist": "posting", "naukri": "jobAge"}
+DATE_FIELD = {"indeed": "fromage", "hirist": "posting", "naukri": "jobAge", "greenhouse": "datePosted"}
 ALIASES = {"enabled": "isEnabled", "locations": "location", "searchUrl": "customUrl", "url": "customUrl",
            "salary": "salaryMin", "currency": "salaryCurrency", "period": "salaryPeriod",
            "model": "llmModel", "instructions": "customInstructions", "min_score": "minScore",
@@ -475,7 +477,10 @@ FIELD_HELP = {
     "location": "city or comma list, e.g. 'Pune' or 'Pune, Remote' (alias: locations as a list)",
     "workMode": "linkedin: remote/hybrid/onsite/all (list ok); others: All/Remote/Hybrid/On-site",
     "experience": "naukri: years (int); hirist: 'min-max' e.g. '2-5' sets minexp/maxexp",
-    "datePosted": "max age in days -> indeed.fromage / hirist.posting / naukri.jobAge (linkedin: fixed 24h)",
+    "datePosted": "max age in days -> indeed.fromage / hirist.posting / naukri.jobAge, or past_day|past_five_days|past_ten_days|past_thirty_days for greenhouse",
+    "salaryBucket": "greenhouse salary filter e.g. 'more_than_80k', 'more_than_120k'",
+    "workTypes": "greenhouse: list/comma of remote, hybrid, in_person",
+    "employmentTypes": "greenhouse: list/comma of full_time, part_time, contract, temporary, internship",
     "salaryMin": "number (string stored like the dashboard)", "salaryCurrency": "INR or USD",
     "salaryPeriod": "Monthly or Yearly", "minScore": "0-100", "maxJobs": "1-200 raw jobs per run",
     "llmModel": "model id, e.g. 'openai/gpt-oss-120b'", "customInstructions": "free text for the LLM filter",
@@ -638,6 +643,48 @@ def _coerce(source, field, value):
         return WORK_MODE_OTHER[items[0]]
     if field in ("fromage", "posting", "jobAge"):
         return str(_int(value, field, 1, 30))
+    if field == "datePosted":
+        from scraper_engine.greenhouse_provider import DATE_POSTED_OPTIONS, normalize_date_posted
+        if str(value or "").strip().lower() in ("", "any", "all"):
+            return ""
+        norm = normalize_date_posted(value)
+        if not norm:
+            raise ValueError(f"datePosted for greenhouse must be one of {list(DATE_POSTED_OPTIONS)} (or days 1/5/10/30).")
+        return norm
+    if field == "salaryBucket":
+        from scraper_engine.greenhouse_provider import SALARY_OPTIONS
+        val = str(value or "").strip().lower()
+        if val and val not in SALARY_OPTIONS:
+            raise ValueError(f"salaryBucket must be one of {list(SALARY_OPTIONS)}.")
+        return val
+    if field == "workTypes":
+        from scraper_engine.greenhouse_provider import WORK_TYPE_ALIASES, WORK_TYPE_OPTIONS
+        items = value if isinstance(value, (list, tuple)) else re.split(r"\s*,\s*", str(value or "").strip())
+        out = []
+        for item in items:
+            low = str(item).strip().lower()
+            if not low:
+                continue
+            mapped = WORK_TYPE_ALIASES.get(low, low)
+            if mapped not in WORK_TYPE_OPTIONS:
+                raise ValueError(f"workTypes items must be in {list(WORK_TYPE_OPTIONS)} (got {item!r}).")
+            if mapped not in out:
+                out.append(mapped)
+        return out
+    if field == "employmentTypes":
+        from scraper_engine.greenhouse_provider import EMPLOYMENT_TYPE_ALIASES, EMPLOYMENT_TYPE_OPTIONS
+        items = value if isinstance(value, (list, tuple)) else re.split(r"\s*,\s*", str(value or "").strip())
+        out = []
+        for item in items:
+            low = str(item).strip().lower()
+            if not low:
+                continue
+            mapped = EMPLOYMENT_TYPE_ALIASES.get(low, low)
+            if mapped not in EMPLOYMENT_TYPE_OPTIONS:
+                raise ValueError(f"employmentTypes items must be in {list(EMPLOYMENT_TYPE_OPTIONS)} (got {item!r}).")
+            if mapped not in out:
+                out.append(mapped)
+        return out
     if field == "radius":
         return str(_int(value, "radius", 0, 500))
     if field in ("minexp", "maxexp", "experience"):

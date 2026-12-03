@@ -1,225 +1,153 @@
-# 🤖 AI-Powered Job Application Agent
+# AI Job Hunt Agent
 
-[![Watch the Demo Video](https://img.youtube.com/vi/mT89wYFOR-E/0.jpg)](https://youtu.be/mT89wYFOR-E)
-*(Click above to watch the demo video)*
-
-This repository contains an automated, AI-driven job application assistant. The agent extracts text from your master CV, analyzes multiple target job listings, evaluates match criteria, customizes your CV and cover letter factually for each role, generates print-ready PDF and Word (DOCX) files, and logs everything to a tracking Google Sheet.
+An end-to-end, multi-user AI job hunting, recruiter intelligence, outreach automation, and market sentiment platform. It combines a **Next.js 16 Dashboard & `admin.*` Operations Console**, a **Python AI/Scraping/Outreach Core**, an **Autonomous Background Worker**, an **MCP Server (`job-hunt-agent`)**, and a **MongoDB** persistence layer.
 
 ---
 
-## 📋 Table of Contents
-1. [Overview](#-overview)
-2. [Architecture & How It Works](#-architecture--how-it-works)
-3. [Project Directory Structure](#-project-directory-structure)
-4. [Prerequisites](#-prerequisites)
-5. [Step-by-Step Setup Guide](#-step-by-step-setup-guide)
-   - [Step 1: Install Dependencies](#step-1-install-dependencies)
-   - [Step 2: Configure Environment Variables](#step-2-configure-environment-variables)
-   - [Step 3: Setup Google Sheets Integration](#step-3-setup-google-sheets-integration)
-   - [Step 4: Prepare Input Files](#step-4-prepare-input-files)
-   - [Step 5: Run the Agent](#step-5-run-the-agent)
-6. [Document Styling & Design Standards](#-document-styling--design-standards)
-7. [Error Handling & Resiliency](#-error-handling--resiliency)
+## Core Capabilities
+
+1. **Multi-User Auth & Role-Based `admin.*` Console**
+   - Cookie-backed JWT + refresh token authentication (`users`, `refresh_tokens`) via [`dashboard/src/app/lib/auth.ts`](dashboard/src/app/lib/auth.ts).
+   - Host-based subdomain routing in [`dashboard/src/proxy.ts`](dashboard/src/proxy.ts): `admin.<domain>` (configurable via `ADMIN_SUBDOMAIN_PREFIX`) serves the dedicated Admin Console (`overview`, `users`, `behavior`, `market-sentiment`, `system`) with immutable `admin_audit_logs`.
+   - Seed `admin` or `superadmin` accounts cleanly via `npm run seed:admin`.
+2. **JD Analysis, CV Tailoring & Outreach (`dashboard/` + `jd_parser.py`, `jd_matcher.py`, `tailor_resume.py`, `doc_generator.py`)**
+   - Analyze job postings from URLs or raw JD text, compute match score & acceptance probability, extract HR contacts, generate tailored PDF/DOCX resumes and cover letters, and draft personalized email/WhatsApp outreach.
+3. **Privacy-Scoped Email Watcher & Thread Intelligence (`email_tracker.py`, `email_watcher.py`)**
+   - Tracks every outbound outreach thread (`email_threads` collection) strictly by verified `Message-ID`, `In-Reply-To`, and `References` headers—never ingesting unrelated personal emails.
+   - AI-scored recruiter engagement (`0-100`), SMTP/bounce diagnosis, and configurable silent-failure escalation (`EMAIL_SILENT_FAILURE_DAYS=3`, `EMAIL_WATCHER_LOOKBACK_DAYS=30`).
+   - Surfaces per-thread status badges and **Reply / Follow-up / Retry** actions in `/jd-automation/history` and `/activity`, plus response/bounce analytics in `/analytics/recruiters`.
+4. **Cold Outreach Campaigns & Autonomous Worker (`campaigns/`, `automation_worker.py`, `automation/`)**
+   - Multi-step cold email sequences (`outreach_*` collections), IMAP sync/reconciliation, standalone campaign scheduler worker, live 2D Smallville campus pipeline visualizer, and queue-driven autonomous daemon.
+5. **Multi-Portal Job Scrapers & Agencies Pipeline (`scraper_engine/`, `/agencies`, `/configs`)**
+   - Pluggable scrapers for LinkedIn, Indeed (multi-country), Hirist, Naukri, Wellfound (GraphQL), and MyGreenhouse, plus a dedicated Recruitment Agencies discovery and outreach workspace (`/agencies`).
+   - Lazy-loaded tabbed `/configs` workspace (`Sources`, `AI & Pipeline`, `Reports & Alerts`, `Outreach`) with `/` quick-jump navigation.
+6. **HTML Run Reports, Cloudflare Quick Tunnel & Push Notifications (`reporting/`, `templates/run_report.html`)**
+   - Generates self-contained static HTML dashboards in gitignored `reports/` after Automation, Scraper, or Campaign runs complete.
+   - Serves reports via a hardened `127.0.0.1` static host (`REPORT_SERVER_PORT=8787`) and on-demand `cloudflared` Quick Tunnel with token-gated index links, Telegram inline links, and Firebase Cloud Messaging (FCM HTTP v1) desktop/mobile Web Push notifications.
+7. **Recruiter Discovery & Verification (`hr_finder/`, `hr_pipeline.py`, `email_verifier.py`)**
+   - Discovers target HR/recruiter contacts and validates deliverability via DNS MX, SMTP handshake, and catch-all checks.
+8. **Product Telemetry & Macro Market Sentiment (`market_sentiment.py`, `/api/telemetry/event`)**
+   - Captures first-party funnel/behavior events (`user_behavior_events`) and computes anonymized hiring-pulse snapshots (`market_sentiment_snapshots`) with $k$-anonymity suppression (`MARKET_SENTIMENT_MIN_COHORT_USERS=5`).
+9. **MCP Server (`mcp_server/server.py`)**
+   - Exposes `job-hunt-agent` tools (`analyze_job`, `list_jobs`, `find_recruiter`, `verify_email`, `generate_application_docs`, `log_outreach`, `check_inbox_replies`, `scrape_jobs`, `automation_*`, etc.) to AI coding agents.
 
 ---
 
-## 🔍 Overview
+## Repository Structure
 
-The **AI-Powered Job Application Agent** is designed to streamline the repetitive parts of the job hunt while maintaining strict personalization and quality control. By leveraging the Groq Cloud API (powered by production models `openai/gpt-oss-120b` and `openai/gpt-oss-20b`), it performs:
-* **Match Evaluation:** Scores alignment, estimates acceptance probability, and suggests 3-5 custom interview preparation topics.
-* **Factual Tailoring:** Optimizes CV summaries, bullet points, and skills to highlight target job keywords **without fabricating or inventing** any qualifications.
-* **Cover Letter Drafting:** Synthesizes professional 3-4 paragraph cover letters linking the candidate's actual accomplishments to specific job responsibilities.
-* **Multi-Format Compiling:** Automatically outputs beautiful, print-ready PDF and Word (`.docx`) files.
-* **Auto-Logging:** Appends application records (Title, Company, Match Score, Prep Topics, Acceptance Chance, Application Status, and Date) dynamically to a central tracking Google Sheet, avoiding duplicate entries.
-
----
-
-## 📐 Architecture & How It Works
-
-```
-   +--------------+      +-------------------+
-   |  my-cv.pdf   |      | linkedin_jobs.json|
-   +------+-------+      +---------+---------+
-          |                        |
-          v                        v
-  [Extract CV Text]         [Parse Job Listings]
-          |                        |
-          +-----------+------------+
-                      |
-                      v
-      +---------------+---------------+
-      |         Evaluator             | (groq_client.py)
-      | - Match Scoring & Reasoning   |
-      | - Bullet-point Tailoring      |
-      | - Cover Letter Content Prep   |
-      +---------------+---------------+
-                      |
-                      v
-      +---------------+---------------+
-      |        Doc Compiler           | (doc_generator.py)
-      | - Generate tailored docx      | (python-docx)
-      | - Generate tailored pdf       | (reportlab)
-      +---------------+---------------+
-                      |
-                      +-----------------------------+
-                      |                             |
-                      v                             v
-           +----------+----------+       +----------+----------+
-           |   outputs/ Directory|       | Google Sheets Track |
-           |  (PDF & DOCX files) |       | (Status & Analytics)|
-           +---------------------+       +---------------------+
-```
-
----
-
-## 📁 Project Directory Structure
-
-Below is the layout of the project:
-
-```
-├── main.py                     # Main orchestrator (CV parser, sheets updater, CLI controller)
-├── groq_client.py              # Groq API wrappers for scoring, CV tailoring, and cover letters
-├── doc_generator.py            # Layout templates and compilers for Word (.docx) and PDF files
-├── my-cv.pdf                   # YOUR input CV (Master CV)
-├── linkedin_ai_jobs.json       # Target job listings parsed from scraping pipelines
-├── linkedin_ai_jobs.csv        # Alternative CSV-formatted job listings
-├── requirements.txt            # Python dependencies file
-├── .env                        # Private local configuration (API keys)
-├── client_secret_*.json        # OAuth Client Secret file for Google Sheets access
-├── authorized_user.json        # Cached OAuth token for user access
-└── outputs/                    # Output directory for customized application files
-    └── Company_Job_Title/      # Auto-sanitized folders for each job
-        ├── tailored_cv.pdf     # Print-ready tailored CV
-        ├── tailored_cv.docx    # Fully editable Word document tailored CV
-        ├── cover_letter.pdf    # Print-ready tailored Cover Letter
-        └── cover_letter.docx   # Fully editable Word cover letter
+```text
+AI-Job-Hunt/
+├── dashboard/                  # Next.js 16 (App Router) web app & admin.* console
+│   ├── public/                 # Static assets & firebase-messaging-sw.js service worker
+│   ├── scripts/seed-admin.js   # CLI script for seeding admin/superadmin users
+│   └── src/
+│       ├── proxy.ts            # Subdomain routing (admin.* -> /admin/*)
+│       ├── app/(dashboard)/    # User-facing dashboard routes (jobs, agencies, configs, analytics)
+│       ├── app/admin/          # Admin Console pages (overview, users, behavior, market-sentiment, system)
+│       ├── app/api/            # API routes (/auth, /jd-automation, /notifications, /agencies, /admin, etc.)
+│       ├── app/lib/            # MongoDB, JWT auth, emailThreads, adminAudit, python runner
+│       ├── components/         # Ink UI modules, RTK Query views, ConfigsWorkspace, AdminShell
+│       └── lib/                # RTK Query slices, FCM config helpers, analytics pipelines
+├── landing/                    # Standalone public landing page
+├── automation/                 # Autonomous worker modules, Telegram bot & outreach helpers
+├── campaigns/                  # Multi-step cold campaign engine & IMAP inbox sync
+├── hr_finder/                  # Recruiter lookup pipeline & benchmarks
+├── reporting/                  # HTML report generator, local static host, Quick Tunnel & FCM client
+├── templates/                  # Static HTML dashboard templates (run_report.html)
+├── reports/                    # Gitignored directory for generated HTML run reports
+├── scraper_engine/             # Multi-portal job scrapers (LinkedIn, Indeed, Hirist, Naukri, Wellfound, Greenhouse)
+├── mcp_server/                 # Model Context Protocol server (server.py)
+├── tests/                      # Python unit test suite (test_reporting.py, test_email_tracker.py, etc.)
+├── docs/                       # Architecture, usage, and subsystem documentation
+├── email_tracker.py            # Outbound/inbound thread state machine, bounce & silent-failure scoring
+├── email_watcher.py            # Privacy-scoped IMAP watcher (Message-ID header matching)
+├── market_sentiment.py         # Anonymized market sentiment & cohort aggregation engine
+├── automation_worker.py        # Background autonomous pipeline daemon
+├── jd_parser.py / jd_matcher.py / tailor_resume.py / doc_generator.py
+├── mongo_client.py             # Shared PyMongo database helpers
+├── .env.example                # Environment template
+├── init.ps1 / dev.ps1          # Windows initialization & local dev startup scripts
+└── requirements.txt            # Python dependencies
 ```
 
 ---
 
-## ⚙️ Prerequisites
+## Quick Start
 
-* **Python 3.10+**
-* A **Groq API Account & API Key** (Get one at [console.groq.com](https://console.groq.com/))
-* A **Google Cloud Project** with the Google Sheets API enabled (optional but required for sheets logging)
+### 1. Environment Configuration
+Copy `.env.example` to `.env` in the repository root and configure:
+- **Database & Auth**: `MONGODB_URI`, `JWT_SECRET`, `JWT_REFRESH_SECRET`
+- **LLMs & Research**: `GROQ_API_KEY` / `OPENAI_API_KEY` / `OLLAMA_HOST`, `TAVILY_API_KEY`
+- **Storage**: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
+- **Email Tracking**: `EMAIL_SILENT_FAILURE_DAYS=3`, `EMAIL_WATCHER_LOOKBACK_DAYS=30`
+- **Admin Subdomain & Sentiment**: `ADMIN_SUBDOMAIN_PREFIX=admin`, `ADMIN_ALLOW_PATH_FALLBACK=false`, `MARKET_SENTIMENT_MIN_COHORT_USERS=5`
+- **Run Reports, Quick Tunnel & FCM Push**: `REPORT_SERVER_PORT=8787`, `REPORTS_RETENTION_DAYS=14`, `FIREBASE_SERVICE_ACCOUNT_FILE`, `FIREBASE_PROJECT_ID`, `FIREBASE_WEB_*`, `FIREBASE_VAPID_KEY` (plus `cloudflared` installed for Mode 1 Quick Tunnels)
 
----
-
-## 🚀 Step-by-Step Setup Guide
-
-### Step 1: Install Dependencies
-
-1. Clone or copy this repository to your local workspace.
-2. Open your terminal and navigate to the project directory:
-   ```bash
-   cd /path/to/ai-jobs-agent
-   ```
-3. Create and activate a Python virtual environment using `uv`:
-   ```bash
-   # Create the virtual environment
-   uv venv
-
-   # Activate the virtual environment
-   # On macOS/Linux:
-   source .venv/bin/activate
-   # On Windows:
-   .venv\Scripts\activate
-   ```
-4. Install all required packages using `uv`:
-   ```bash
-   uv pip install -r requirements.txt
-   ```
-
-### Step 2: Configure Environment Variables
-
-Create a file named `.env` in the root of the project (if it doesn't already exist) and define your Groq API Key:
-
-```env
-GROQ_API_KEY=your_actual_groq_api_key_here
-```
-
-### Step 3: Setup Google Sheets Integration
-
-The agent dynamically logs applications to a tracking Google Sheet. 
-
-1. **Get Sheet ID:**
-   Open the Google Sheet where you want to track applications. Extract the long ID string from the URL:
-   `https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID_HERE/edit`
-   Open [main.py](file:///Users/hassan.mahmood/Desktop/ai-jobs-agent/main.py) and update the `SHEET_ID` constant on line 11:
-   ```python
-   SHEET_ID = "YOUR_SHEET_ID_HERE"
-   ```
-
-2. **Configure Authentication Credentials:**
-   You can authenticate with Google Sheets in one of two ways:
-   
-   * **Method A: Google OAuth Client ID (Recommended for personal use)**
-     1. Go to the [Google Cloud Console Credentials Page](https://console.cloud.google.com/apis/credentials).
-     2. Create an **OAuth 2.0 Client ID** (Desktop Application type).
-     3. Download the credentials JSON file.
-     4. Save the file in the project's root directory, naming it exactly as downloaded (e.g., `client_secret_xxxx.json`).
-     5. On the first run, the terminal will open a browser window asking you to authenticate. Once approved, it saves a cached token to `authorized_user.json` so you do not have to authenticate again.
-
-   * **Method B: Service Account (Recommended for automated/non-interactive workflows)**
-     1. Go to the [Google Cloud Console Service Accounts Page](https://console.cloud.google.com/iam/service-accounts).
-     2. Create a **Service Account** and generate a new key in JSON format.
-     3. Save the JSON file in the project's root directory as `service_account.json` or `credentials.json`.
-     4. Share the target tracking Google Sheet with the Service Account email address (giving it Editor access).
-
-### Step 4: Prepare Input Files
-
-1. **Your Master CV:**
-   Place your master resume in the root directory and name it **`my-cv.pdf`**. Ensure it contains factual details about your education, history, skills, and projects.
-2. **Job Listings:**
-   Place your job listings in **`linkedin_ai_jobs.json`**. The script expects a JSON array of objects with the following format:
-   ```json
-   [
-     {
-       "Title": "AI Engineer",
-       "Company": "The Premier League",
-       "Location": "London, UK",
-       "Description": "About the job..."
-     }
-   ]
-   ```
-
-### Step 5: Run the Agent
-
-Execute the agent from your terminal:
+### 2. Python Setup
 ```bash
-python main.py
+python -m venv venv
+# Windows: .\venv\Scripts\Activate.ps1
+# Linux/macOS: source venv/bin/activate
+pip install -r requirements.txt
 ```
 
-#### What happens during execution:
-1. **CV Extraction:** Parses your `my-cv.pdf` and loads it into memory.
-2. **Batch Processing:** Loops through each job listing in `linkedin_ai_jobs.json`.
-3. **LLM Evaluation:** Sends the job details and CV text to Groq for matching.
-4. **Folder Creation:** Sanitizes the company and job title names to create a directory under `outputs/` (e.g., `outputs/Melotech_AIML_Engineer_Intern`).
-5. **Resume & Cover Letter Generation:** 
-   - Generates the tailored content using Groq.
-   - Compiles Word (`tailored_cv.docx` and `cover_letter.docx`) and PDF (`tailored_cv.pdf` and `cover_letter.pdf`) documents.
-   *Note: If these files already exist in the folder, the script will skip LLM query calls to save API tokens.*
-6. **Sheet Update:** Logs application details to the designated Google Sheet.
-7. **Report:** Displays a comprehensive tabular summary of all matching jobs in your console, showing high-scoring matches (> 6/10) first.
+### 3. Dashboard Setup & Admin Seeding
+```bash
+cd dashboard
+npm.cmd install
+
+# Seed an initial admin or superadmin account
+npm.cmd run seed:admin -- --email admin@example.com --password "YourStrongPassword1!"
+# Optional: --role superadmin (or configure ADMIN_SEED_EMAIL / ADMIN_SEED_PASSWORD / ADMIN_SEED_ROLE in .env)
+
+npm.cmd run dev
+```
+
+*Local subdomain testing*: Open `http://admin.localhost:3000` for the Admin Console (or set `ADMIN_ALLOW_PATH_FALLBACK=true` in local dev only if your host blocks `.localhost` subdomains).
+
+### 4. Background Workers & Run Reporting (Optional)
+- **Email Inbox Watcher**: `python email_watcher.py`
+- **Autonomous Worker**: `python automation_worker.py`
+- **Market Sentiment Snapshot**: `python market_sentiment.py`
+- **HTML Report & Push Smoke Test**: `python -m reporting.cli_test` (generates a sample report, ensures Quick Tunnel if active, and dispatches Telegram / FCM alerts)
+
+### 5. Verification & Tests
+```bash
+# Python unit tests
+python -m unittest discover -s tests
+
+# Dashboard TypeScript check & production build
+cd dashboard
+npx tsc --noEmit
+npm.cmd run build
+```
 
 ---
 
-## 🎨 Document Styling & Design Standards
+## Documentation Index
 
-The generated files adhere to elite professional layout standards:
-* **Palette:** Built around corporate design metrics:
-  - **Primary:** Deep Navy (`#1A365D`) for headers and accent lines.
-  - **Secondary:** Slate/Charcoal (`#4A5568`) for titles and dates.
-  - **Body Text:** Off-black/Dark Grey (`#2D3748`) to enhance readability.
-* **Typography:** Calibri is used for Microsoft Word documents, while standard Helvetica is mapped for PDF generation.
-* **Layout Structure:**
-  - **CV Template:** Formats standard single-page guidelines using 0.5" (PDF) and 0.75" (Word) margins, customized professional sections, tables for clean align-right dates, and neat bullet lists.
-  - **Cover Letter Template:** Incorporates professional margins (1.0"), standardized sender headers, formal recipient blocks, and justified paragraphs.
+- [LICENSE](LICENSE) — Source-available personal non-commercial use license
+- [NOTICE](NOTICE) — Copyright and mandatory attribution notice
+- [docs/PRE_PUBLIC_CHECKLIST.md](docs/PRE_PUBLIC_CHECKLIST.md) — Personal data sanitization and pre-public repository checklist
+- [CHANGELOG.md](CHANGELOG.md) — Release notes and version history
+- [PROJECT_DETAILS.md](PROJECT_DETAILS.md) — Feature map, database collections, API routes, and UI specs
+- [AGENT.md](AGENT.md) — Agent & developer architecture quick reference
+- [docs/EMAIL_TRACKING_AND_ADMIN.md](docs/EMAIL_TRACKING_AND_ADMIN.md) — Privacy-scoped email watcher, thread scoring, `admin.*` RBAC, and market sentiment engine
+- [docs/automation.md](docs/automation.md) — Autonomous worker architecture, queues, heartbeats, and locks
+- [docs/campaigns.md](docs/campaigns.md) — Cold outreach campaigns and IMAP reconciliation
+- [docs/hr_finder.md](docs/hr_finder.md) — Recruiter discovery and email verification pipeline
+- [docs/PRODUCTION_DEPLOYMENT_ARCHITECTURE.md](docs/PRODUCTION_DEPLOYMENT_ARCHITECTURE.md) — VPS deployment strategy and remote browser architecture
+- [docs/ADMIN_PANEL_MFE_MULTI_TENANT_ARCHITECTURE.md](docs/ADMIN_PANEL_MFE_MULTI_TENANT_ARCHITECTURE.md) — Long-term MFE and multi-tenant isolation blueprint
 
 ---
 
-## 🛠️ Error Handling & Resiliency
+## License & Attribution
 
-* **File Caching:** Before querying Groq, the orchestrator checks if output documents already exist. If found, it skips token-expensive LLM generations, allowing you to resume interrupted runs instantly.
-* **Google Sheets Resilience:** If Sheets API logging fails (due to network limits or credential expiration), the script logs the error message to `sys.stderr` and continues processing the remaining jobs in the queue.
-* **Failsafe Content:** If an LLM call fails or times out, the code gracefully returns fallback JSON payloads matching the schema exactly, preventing execution crashes.
+**Copyright © 2026 Akash Kumar Mallick. All Rights Reserved.**
+
+This repository is published as **Source-Available (Personal Non-Commercial Use Only)**:
+- Individuals may view, clone, build, and run this software locally solely for personal job-search use.
+- **No commercial use, hosted SaaS deployment, resale, rebranding, or claiming authorship** is permitted without prior written permission from the Author.
+- Every copy, fork, demo, or reference must retain the root [LICENSE](LICENSE), [NOTICE](NOTICE), and existing source copyright headers intact.
+
+For commercial or white-label licensing inquiries, contact `akashkumarmallick@outlook.com`.

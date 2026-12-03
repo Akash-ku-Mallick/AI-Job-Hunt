@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useAppDispatch, useAppSelector } from "@/lib/store/hooks";
 import { logout } from "@/lib/store/slices/authSlice";
+import { useLogoutMutation } from "@/lib/store/api/authApi";
 import toast from "react-hot-toast";
 
 export default function AdminShell({ children }: { children: React.ReactNode }) {
@@ -23,6 +24,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   const router = useRouter();
   const dispatch = useAppDispatch();
   const { user } = useAppSelector((state) => state.auth);
+  const [logoutMutation] = useLogoutMutation();
   const [isSubdomain, setIsSubdomain] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -47,7 +49,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
   const handleLogout = async () => {
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      await logoutMutation().unwrap();
     } catch {}
     dispatch(logout());
     toast.success("Signed out of Admin Console");

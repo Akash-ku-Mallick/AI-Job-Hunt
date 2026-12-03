@@ -26,6 +26,7 @@ import {
 import toast from "react-hot-toast";
 import { useGetEmailConfigQuery } from "@/lib/store/api/emailConfigApi";
 import { useLazyGetTelegramChatsQuery, useTestInboundEmailMutation } from "@/lib/store/api/configsApi";
+import { useSaveEmailOAuthMutation } from "@/lib/store/api/systemApi";
 import DarkSelect from "./DarkSelect";
 
 const AUTH_MODE_OPTIONS = [
@@ -187,6 +188,8 @@ export default function InboundConfigurator() {
     }
   };
 
+  const [saveEmailOAuth] = useSaveEmailOAuthMutation();
+
   const onSubmit = async (values: InboundFormValues) => {
     setIsSaving(true);
     try {
@@ -198,21 +201,16 @@ export default function InboundConfigurator() {
         telegramChatId: values.telegramChatId,
       };
 
-      const res = await fetch("/api/email/oauth", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      if (res.ok) {
+      const res = await saveEmailOAuth(payload).unwrap();
+      if (res.success) {
         toast.success("Inbound credentials saved successfully!");
         refetchConfig();
       } else {
-        const errData = await res.json();
-        toast.error("Failed to save credentials: " + errData.error);
+        toast.error("Failed to save credentials: " + (res.error || "Unknown error"));
       }
-    } catch {
-      toast.error("Error saving credentials");
+    } catch (err: unknown) {
+      const msg = (err as { data?: { error?: string } })?.data?.error;
+      toast.error(msg ? "Failed to save credentials: " + msg : "Error saving credentials");
     } finally {
       setIsSaving(false);
     }

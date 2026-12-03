@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { Job } from "../types";
 import { useGetJdHistoryQuery } from "@/lib/store/api/jdAutomationApi";
+import { useRunEmailThreadActionMutation } from "@/lib/store/api/emailThreadsApi";
 import { Pagination } from "@/components/Pagination";
 import EmailThreadBadge from "@/components/ui/EmailThreadBadge";
 import EmailThreadActionModal from "@/components/ui/EmailThreadActionModal";
@@ -36,7 +37,7 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
-  const [syncingThreads, setSyncingThreads] = useState(false);
+  const [runEmailThreadAction, { isLoading: syncingThreads }] = useRunEmailThreadActionMutation();
   const [activeModalThread, setActiveModalThread] = useState<{
     thread: SerializedEmailThread;
     mode: "reply" | "retry";
@@ -73,24 +74,17 @@ export default function JdHistoryTab({ onLoadJobForFollowUp }: JdHistoryTabProps
   };
 
   const handleSyncThreads = async () => {
-    setSyncingThreads(true);
     try {
-      const res = await fetch("/api/email/threads", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "sync" }),
-      });
-      const json = await res.json();
-      if (res.ok && json.success) {
+      const json = await runEmailThreadAction({ action: "sync" }).unwrap();
+      if (json.success) {
         toast.success(`Synced! ${json.processed ?? 0} reply(s), ${json.silentFailedMarked ?? 0} silent fail(s).`);
         refetch();
       } else {
         toast.error(json.error || "Sync failed");
       }
-    } catch {
-      toast.error("Failed to sync inbox threads");
-    } finally {
-      setSyncingThreads(false);
+    } catch (err: unknown) {
+      const msg = (err as { data?: { error?: string } })?.data?.error || "Failed to sync inbox threads";
+      toast.error(msg);
     }
   };
 

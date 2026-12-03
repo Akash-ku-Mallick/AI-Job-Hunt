@@ -7,7 +7,7 @@ import { resolvePythonCmd } from '@/app/lib/python';
 // Shared helpers for the automation worker dashboard routes.
 // Field names follow docs/automation.md exactly - the Python worker reads the same documents.
 
-export const AUTOMATION_SOURCES = ['linkedin', 'indeed', 'hirist', 'naukri'] as const;
+export const AUTOMATION_SOURCES = ['linkedin', 'indeed', 'hirist', 'naukri', 'greenhouse'] as const;
 export type AutomationSource = (typeof AUTOMATION_SOURCES)[number];
 
 export const QUEUE_STATUSES = [
@@ -254,25 +254,49 @@ function readText(file: string): string {
   }
 }
 
-/** Heartbeat age: the worker counts as online when it was updated less than HEARTBEAT_STALE_MS ago. */
-export async function readWorkerState(
-  db: Db
+async function readHeartbeatState(
+  db: Db,
+  docId: string
 ): Promise<{ online: boolean; heartbeatAt: Date | null; pid: number | null }> {
   const hb = await db
-    .collection<{ _id: string; updatedAt?: Date; pid?: number }>('automation_heartbeat')
-    .findOne({ _id: 'worker' });
+    .collection<{ _id: string; updatedAt?: Date; pid?: number; stopped?: boolean }>('automation_heartbeat')
+    .findOne({ _id: docId });
   const heartbeatAt = hb?.updatedAt ? new Date(hb.updatedAt) : null;
+  const stopped = hb?.stopped === true;
   return {
-    online: !!heartbeatAt && Date.now() - heartbeatAt.getTime() < HEARTBEAT_STALE_MS,
+    online: !stopped && !!heartbeatAt && Date.now() - heartbeatAt.getTime() < HEARTBEAT_STALE_MS,
     heartbeatAt,
     pid: typeof hb?.pid === 'number' ? hb.pid : null,
   };
 }
 
+function readLockPidFile(filename: string): number | null {
+  const n = Number(readText(path.join(projectRoot, filename)).trim());
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/** Heartbeat age: the worker counts as online when it was updated less than HEARTBEAT_STALE_MS ago. */
+export async function readWorkerState(
+  db: Db
+): Promise<{ online: boolean; heartbeatAt: Date | null; pid: number | null }> {
+  return readHeartbeatState(db, 'worker');
+}
+
+/** Heartbeat age for the standalone campaigns-only scheduler (`python -m campaigns.cli loop`). */
+export async function readCampaignWorkerState(
+  db: Db
+): Promise<{ online: boolean; heartbeatAt: Date | null; pid: number | null }> {
+  return readHeartbeatState(db, 'campaign_worker');
+}
+
 /** Pid the worker wrote into .automation_worker.lock (its own python process), or null. */
 export function readWorkerLockPid(): number | null {
-  const n = Number(readText(path.join(projectRoot, '.automation_worker.lock')).trim());
-  return Number.isInteger(n) && n > 0 ? n : null;
+  return readLockPidFile('.automation_worker.lock');
+}
+
+/** Pid the campaign scheduler wrote into .campaign_worker.lock, or null. */
+export function readCampaignWorkerLockPid(): number | null {
+  return readLockPidFile('.campaign_worker.lock');
 }
 
 /** Force-kills exactly this process and its children (Windows: taskkill /T /F). Resolves true when it did not fail. */

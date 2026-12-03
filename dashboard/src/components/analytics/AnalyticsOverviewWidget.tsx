@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import {
   BarChart3,
@@ -10,43 +10,30 @@ import {
   ArrowRight,
   ShieldCheck,
   Send,
-  CheckCircle2,
   AlertTriangle,
   RefreshCw,
   Clock,
   Sparkles,
 } from "lucide-react";
-import { OverviewAnalyticsResponse } from "@/lib/analytics/aggregations";
+import { useGetOverviewAnalyticsQuery } from "@/lib/store/api/analyticsApi";
 
 export default function AnalyticsOverviewWidget() {
   const [range, setRange] = useState<string>("30d");
-  const [data, setData] = useState<OverviewAnalyticsResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    data: res,
+    isFetching: loading,
+    error: queryError,
+    refetch,
+  } = useGetOverviewAnalyticsQuery({ range });
 
-  const fetchOverview = async (r: string) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/analytics/overview?range=${r}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = await res.json();
-      if (json.success && json.data) {
-        setData(json.data);
-      } else {
-        throw new Error(json.error || "Failed to load telemetry");
-      }
-    } catch (err: any) {
-      console.error("Failed to load analytics overview:", err);
-      setError(err.message || "Failed to load telemetry");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchOverview(range);
-  }, [range]);
+  const data = res?.success ? res.data ?? null : null;
+  const error =
+    queryError
+      ? "Failed to load telemetry"
+      : res && !res.success
+        ? res.error || "Failed to load telemetry"
+        : null;
+  const fetchOverview = () => refetch();
 
   return (
     <section className="bg-[#141720] border border-white/[0.08] rounded-xl p-5 sm:p-6 shadow-xl relative transition-all duration-200">
@@ -80,11 +67,10 @@ export default function AnalyticsOverviewWidget() {
               <button
                 key={p}
                 onClick={() => setRange(p)}
-                className={`px-2.5 py-1 rounded-md transition-all ${
-                  range === p
-                    ? "bg-blue-600 text-white font-medium shadow-sm"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
+                className={`px-2.5 py-1 rounded-md transition-all ${range === p
+                  ? "bg-blue-600 text-white font-medium shadow-sm"
+                  : "text-slate-400 hover:text-slate-200"
+                  }`}
               >
                 {p === "all" ? "All Time" : p.toUpperCase()}
               </button>
@@ -93,7 +79,7 @@ export default function AnalyticsOverviewWidget() {
 
           {/* Refresh Button */}
           <button
-            onClick={() => fetchOverview(range)}
+            onClick={() => fetchOverview()}
             disabled={loading}
             title="Refresh analytics telemetry"
             className="p-1.5 rounded-lg bg-white/[0.04] border border-white/[0.08] text-slate-400 hover:text-slate-200 transition-all hover:bg-white/[0.08] disabled:opacity-50"
@@ -128,7 +114,7 @@ export default function AnalyticsOverviewWidget() {
             <span>{error}</span>
           </div>
           <button
-            onClick={() => fetchOverview(range)}
+            onClick={() => fetchOverview()}
             className="px-2 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-[11px] font-mono text-rose-200"
           >
             Retry
@@ -319,13 +305,12 @@ export default function AnalyticsOverviewWidget() {
                         </span>
                         {idx > 0 && (
                           <span
-                            className={`text-[10px] px-1.5 py-0.2 rounded ${
-                              stage.conversionFromPrevious >= 70
-                                ? "text-emerald-400 bg-emerald-500/10"
-                                : stage.conversionFromPrevious >= 40
+                            className={`text-[10px] px-1.5 py-0.2 rounded ${stage.conversionFromPrevious >= 70
+                              ? "text-emerald-400 bg-emerald-500/10"
+                              : stage.conversionFromPrevious >= 40
                                 ? "text-blue-400 bg-blue-500/10"
                                 : "text-amber-400 bg-amber-500/10"
-                            }`}
+                              }`}
                           >
                             {stage.conversionFromPrevious}% conv
                           </span>

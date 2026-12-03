@@ -1,4 +1,5 @@
 import { baseApi } from './baseApi';
+import type { PipelineWorkerEvent } from '@/lib/pipeline/types';
 
 export interface PipelineStatusResponse {
   isRunning: boolean;
@@ -6,6 +7,7 @@ export interface PipelineStatusResponse {
   progress?: number;
   message?: string;
   logs?: string[] | string;
+  events?: PipelineWorkerEvent[];
   activeStep?: string;
   sources?: string[];
   exitCode?: number | null;
@@ -38,6 +40,7 @@ export const pipelineApi = baseApi.injectEndpoints({
               updateCachedData((draft) => {
                 if (data.status) draft.status = data.status;
                 if (data.logs !== undefined) draft.logs = data.logs;
+                if (Array.isArray(data.events)) draft.events = data.events;
                 if (data.sources) draft.sources = data.sources;
                 if (Array.isArray(data.authRequired)) {
                   draft.authRequired = data.authRequired;

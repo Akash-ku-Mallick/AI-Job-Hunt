@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 
 import { useGetJdHistoryByIdQuery } from "@/lib/store/api/jdAutomationApi";
+import { useRunEmailThreadActionMutation } from "@/lib/store/api/emailThreadsApi";
 import { useAppDispatch } from "@/lib/store/hooks";
 import { setFollowUpJob } from "@/lib/store/slices/jdAutomationSlice";
 import { useGetProfileQuery } from "@/lib/store/api/profileApi";
@@ -53,28 +54,21 @@ export default function JdHistoryDetailPage({
 
   const [copiedSection, setCopiedSection] = useState<string | null>(null);
   const [showFullJd, setShowFullJd] = useState(false);
-  const [syncingThread, setSyncingThread] = useState(false);
+  const [runEmailThreadAction, { isLoading: syncingThread }] = useRunEmailThreadActionMutation();
   const [activeModal, setActiveModal] = useState<{ thread: SerializedEmailThread; mode: "reply" | "retry" } | null>(null);
 
   const handleSyncThreads = async () => {
-    setSyncingThread(true);
     try {
-      const res = await fetch("/api/email/threads", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "sync" }),
-      });
-      const json = await res.json();
-      if (res.ok && json.success) {
+      const json = await runEmailThreadAction({ action: "sync" }).unwrap();
+      if (json.success) {
         toast.success(`Synced! ${json.processed ?? 0} reply(s), ${json.silentFailedMarked ?? 0} silent fail(s).`);
         refetch();
       } else {
         toast.error(json.error || "Sync failed");
       }
-    } catch {
-      toast.error("Failed to sync email threads");
-    } finally {
-      setSyncingThread(false);
+    } catch (err: unknown) {
+      const msg = (err as { data?: { error?: string } })?.data?.error || "Failed to sync email threads";
+      toast.error(msg);
     }
   };
 

@@ -11,12 +11,14 @@ import {
   RefreshCw,
   ArrowUpRight,
 } from "lucide-react";
+import { useGetAdminOverviewQuery } from "@/lib/store/api/adminApi";
 
 export default function AdminOverviewPage() {
   const [days, setDays] = useState(30);
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
   const [isSubdomain, setIsSubdomain] = useState(true);
+
+  const { data: res, isFetching: loading, refetch } = useGetAdminOverviewQuery(days);
+  const data = res?.success ? res.data : null;
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -24,19 +26,9 @@ export default function AdminOverviewPage() {
     }
   }, []);
 
-  const load = (d: number) => {
-    setLoading(true);
-    fetch(`/api/admin/overview?days=${d}`)
-      .then((r) => r.json())
-      .then((j) => {
-        if (j.success) setData(j.data);
-      })
-      .finally(() => setLoading(false));
+  const load = (_d?: number) => {
+    refetch();
   };
-
-  useEffect(() => {
-    load(days);
-  }, [days]);
 
   const base = isSubdomain ? "" : "/admin";
 

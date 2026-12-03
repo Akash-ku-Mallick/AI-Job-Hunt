@@ -457,8 +457,8 @@ export default function HRPipelinePage() {
 
     const jobRoleSentence = job?.Title ? `, specifically regarding the ${job.Title} role` : "";
 
-    // Load template from config or fallback to original default template
-    const tplSubject = emailTemplate?.subject || "Application & Outreach for {title} - Akash Kumar Mallick";
+    // Load template from config or fallback to neutral default template
+    const tplSubject = emailTemplate?.subject || "Application & Outreach for {title}";
     const tplBody = emailTemplate?.body || `Hi {firstName},
 
 I hope this message finds you well.
@@ -472,9 +472,9 @@ I have attached my resume for your review. I would welcome the opportunity to br
 Looking forward to speaking with you!
 
 Best regards,
-Akash Kumar Mallick
-Full Stack Developer & AI Engineer
-Email: user@example.com`;
+Your Name
+Full Stack Developer
+Email: your.email@example.com`;
 
     // Dynamic variable replacements
     const replaceAll = (text: string) => {
@@ -1377,7 +1377,7 @@ Email: user@example.com`;
                   <Paperclip size={14} className="text-indigo-400" />
                   <span className="font-semibold text-white">Attachment:</span>
                   <span className="font-mono text-indigo-300">
-                    {modalJob?.Company ? `${modalJob.Company.replace(/\s+/g, '_')}_Akash_Mallick_CV.pdf` : "Akash_Kumar_Mallick_Resume.pdf"}
+                    {modalJob?.Company ? `${modalJob.Company.replace(/\s+/g, '_')}_Candidate_CV.pdf` : "Candidate_Resume.pdf"}
                   </span>
                 </div>
                 <span className="text-[10px] bg-indigo-950 text-indigo-300 border border-indigo-800 px-2 py-0.5 rounded-md font-semibold">

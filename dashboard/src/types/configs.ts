@@ -161,17 +161,54 @@ export interface WellfoundConfigData {
   [key: string]: any;
 }
 
+export interface GreenhouseConfigData {
+  isEnabled?: boolean;
+  role?: string;
+  location?: string;
+  datePosted?: string;
+  salaryBucket?: string;
+  workTypes?: string[];
+  employmentTypes?: string[];
+  customUrl?: string;
+  maxJobs?: number;
+  salaryMin?: string;
+  salaryCurrency?: string;
+  salaryPeriod?: string;
+  customInstructions?: string;
+  minScore?: number;
+  llmModel?: string;
+  [key: string]: unknown;
+}
+
+export type PipelineViewMode = 'terminal' | 'office_2d' | 'split';
+
+export interface PipelineVisualizerConfig {
+  viewMode: PipelineViewMode;
+  showSpeechBubbles: boolean;
+  showLogTicker: boolean;
+  animationSpeed: 0.5 | 1 | 2;
+}
+
+export const DEFAULT_PIPELINE_VISUALIZER: PipelineVisualizerConfig = {
+  viewMode: 'terminal',
+  showSpeechBubbles: true,
+  showLogTicker: true,
+  animationSpeed: 1,
+};
+
 export interface UserSearchConfig {
   _id?: string;
   userId?: string;
   selectedSources: Record<string, boolean>;
   autoApply: boolean;
+  pipelineVisualizer?: PipelineVisualizerConfig;
   providers: {
     linkedin: LinkedinConfigData;
     indeed: IndeedConfigData;
     hirist: HiristConfigData;
     naukri: NaukriConfigData;
     wellfound: WellfoundConfigData;
+    greenhouse: GreenhouseConfigData;
     [key: string]: any;
   };
   updatedAt?: string | Date;
@@ -186,8 +223,10 @@ export const DEFAULT_SEARCH_CONFIG: UserSearchConfig = {
     hirist: true,
     naukri: true,
     wellfound: false,
+    greenhouse: false,
   },
   autoApply: false,
+  pipelineVisualizer: { ...DEFAULT_PIPELINE_VISUALIZER },
   providers: {
     linkedin: {
       isEnabled: true,
@@ -297,6 +336,23 @@ export const DEFAULT_SEARCH_CONFIG: UserSearchConfig = {
       apolloSignature: "",
       wfCfp: "",
       operationId: "",
+      customInstructions: "",
+      minScore: 75,
+      llmModel: "openai/gpt-oss-120b"
+    },
+    greenhouse: {
+      isEnabled: false,
+      role: "",
+      location: "",
+      datePosted: "past_ten_days",
+      salaryBucket: "",
+      workTypes: ["remote", "hybrid"],
+      employmentTypes: ["full_time"],
+      customUrl: "",
+      maxJobs: 30,
+      salaryMin: "",
+      salaryCurrency: "USD",
+      salaryPeriod: "Yearly",
       customInstructions: "",
       minScore: 75,
       llmModel: "openai/gpt-oss-120b"

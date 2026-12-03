@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React from "react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -12,7 +12,7 @@ import {
   CartesianGrid,
 } from "recharts";
 import { Sparkles, Brain, CheckCircle2, AlertTriangle, ShieldCheck } from "lucide-react";
-import { AiQualityAnalyticsResponse } from "@/lib/analytics/aggregations";
+import { useGetAiQualityAnalyticsQuery } from "@/lib/store/api/analyticsApi";
 
 interface AiQualityAccuracyProps {
   range: string;
@@ -25,23 +25,12 @@ export default function AiQualityAccuracy({
   startDate,
   endDate,
 }: AiQualityAccuracyProps) {
-  const [data, setData] = useState<AiQualityAnalyticsResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-
-  useEffect(() => {
-    let url = `/api/analytics/ai-quality?range=${range}`;
-    if (range === "custom" && startDate && endDate) {
-      url += `&startDate=${startDate}&endDate=${endDate}`;
-    }
-    setLoading(true);
-    fetch(url)
-      .then((r) => r.json())
-      .then((json) => {
-        if (json.success && json.data) setData(json.data);
-      })
-      .catch((err) => console.error("Error loading AI quality analytics:", err))
-      .finally(() => setLoading(false));
-  }, [range, startDate, endDate]);
+  const { data: res, isFetching: loading } = useGetAiQualityAnalyticsQuery({
+    range,
+    startDate,
+    endDate,
+  });
+  const data = res?.success ? res.data ?? null : null;
 
   if (loading && !data) {
     return (

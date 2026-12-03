@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Akash Kumar Mallick. All Rights Reserved.
+# SPDX-License-Identifier: LicenseRef-AIJobHunt-Personal-NonCommercial
+# See LICENSE and NOTICE in the repository root for attribution and usage terms.
+
 """
 Job-hunt automation worker (see docs/automation.md).
 
@@ -75,10 +79,10 @@ class MultiNotifier:
     def _bot(self, user_id):
         return self.worker.bot(user_id)
 
-    def run_summary(self, user_id, status, summary, items=None):
+    def run_summary(self, user_id, status, summary, items=None, report_url=None):
         bot = self._bot(user_id)
         if bot:
-            bot.run_summary(user_id, status, summary, items=items)
+            bot.run_summary(user_id, status, summary, items=items, report_url=report_url)
 
     def auth_required(self, user_id, providers, message):
         bot = self._bot(user_id)

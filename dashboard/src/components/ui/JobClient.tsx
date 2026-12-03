@@ -475,7 +475,7 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
           <div className="flex flex-wrap items-center gap-2">
             {/* Source Selector */}
             <div className="flex flex-wrap items-center max-w-full bg-black/30 rounded-lg p-0.5 border border-white/[0.06] text-xs">
-              {["ALL", "LINKEDIN", "INDEED", "HIRIST", "NAUKRI", "WELLFOUND"].map(src => (
+              {["ALL", "LINKEDIN", "INDEED", "HIRIST", "NAUKRI", "WELLFOUND", "GREENHOUSE"].map(src => (
                 <button
                   key={src}
                   onClick={() => { setSourceFilter(src); setCurrentPage(1); }}
@@ -484,7 +484,7 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
                     : "text-slate-400 hover:text-slate-200"
                     }`}
                 >
-                  {src === "ALL" ? "All Sources" : src === "HIRIST" ? "Hirist" : src === "NAUKRI" ? "Naukri" : src === "WELLFOUND" ? "Wellfound" : src}
+                  {src === "ALL" ? "All Sources" : src === "HIRIST" ? "Hirist" : src === "NAUKRI" ? "Naukri" : src === "WELLFOUND" ? "Wellfound" : src === "GREENHOUSE" ? "Greenhouse" : src}
                 </button>
               ))}
             </div>
@@ -662,6 +662,8 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
             const isLinkedIn = (job.Source || job.source || "").toLowerCase().includes("linkedin") || refUrl.includes("linkedin");
             const isHirist = (job.Source || job.source || "").toLowerCase().includes("hirist") || refUrl.includes("hirist");
             const isNaukri = (job.Source || job.source || "").toLowerCase().includes("naukri") || refUrl.includes("naukri");
+            const isWellfound = (job.Source || job.source || "").toLowerCase().includes("wellfound") || refUrl.includes("wellfound");
+            const isGreenhouse = (job.Source || job.source || "").toLowerCase().includes("greenhouse") || refUrl.includes("greenhouse.io");
             const datePosted = job.DatePosted || job.date_posted || "Recently";
 
             return (
@@ -677,11 +679,15 @@ export default function JobClient({ initialJobs = [] }: JobClientProps) {
                       ? "bg-amber-500/10 text-amber-300 border-amber-500/20"
                       : isHirist
                         ? "bg-teal-500/10 text-teal-300 border-teal-500/20"
-                        : isLinkedIn
-                          ? "bg-sky-500/10 text-sky-400 border-sky-500/20"
-                          : "bg-blue-500/10 text-blue-400 border-blue-500/20"
+                        : isGreenhouse
+                          ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/20"
+                          : isWellfound
+                            ? "bg-rose-500/10 text-rose-300 border-rose-500/20"
+                            : isLinkedIn
+                              ? "bg-sky-500/10 text-sky-400 border-sky-500/20"
+                              : "bg-blue-500/10 text-blue-400 border-blue-500/20"
                       }`}>
-                      {isNaukri ? "Naukri" : isHirist ? "Hirist" : isLinkedIn ? "LinkedIn" : "Indeed"}
+                      {isNaukri ? "Naukri" : isHirist ? "Hirist" : isGreenhouse ? "Greenhouse" : isWellfound ? "Wellfound" : isLinkedIn ? "LinkedIn" : "Indeed"}
                     </span>
 
                     <JobStatusBadge status={job.Status} />

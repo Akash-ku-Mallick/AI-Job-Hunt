@@ -33,13 +33,13 @@ def get_db():
 def load_user_profile():
     profile_path = os.path.join(os.path.dirname(__file__), "profile_config.json")
     default_profile = {
-        "first_name": "Akash",
-        "last_name": "Mallick",
-        "email": "akash.mallick.work@gmail.com",
-        "phone": "+919876543210",
-        "location": "Gurugram, India",
-        "country": "India",
-        "linkedin": "https://linkedin.com/in/akash-mallick"
+        "first_name": "Your",
+        "last_name": "Name",
+        "email": "user@example.com",
+        "phone": "",
+        "location": "",
+        "country": "",
+        "linkedin": ""
     }
     if os.path.exists(profile_path):
         try:

@@ -177,7 +177,7 @@ async function seedDatabase() {
       emailConfig = JSON.parse(fs.readFileSync(emailPath, 'utf8'));
     }
 
-    const userEmail = (profileData.email || 'akashkumarmallick@outlook.com').toLowerCase().trim();
+    const userEmail = (profileData.email || process.env.SEED_USER_EMAIL || 'user@example.com').toLowerCase().trim();
     const defaultPassword = process.env.DEFAULT_SEED_PASSWORD || 'Password@1234';
     const hashedPassword = await bcrypt.hash(defaultPassword, 10);
 
@@ -188,11 +188,11 @@ async function seedDatabase() {
         email: userEmail,
         password: hashedPassword,
         userType: 'user',
-        name: profileData.name || 'Akash Kumar Mallick',
+        name: profileData.name || 'Candidate',
         phone: profileData.phone || '',
-        location: profileData.location || 'Chandigarh India',
-        linkedin: profileData.linkedin || 'https://www.linkedin.com/in/akash-mallick/',
-        github: profileData.github || 'https://github.com/Akash-ku-Mallick',
+        location: profileData.location || '',
+        linkedin: profileData.linkedin || '',
+        github: profileData.github || '',
         emailConfig: {
           provider: emailConfig.provider || 'Gmail',
           host: emailConfig.host || 'smtp.gmail.com',

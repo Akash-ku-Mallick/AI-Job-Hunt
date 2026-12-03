@@ -67,7 +67,7 @@ export async function POST(request: Request) {
       if (Array.isArray(candidateSources) && candidateSources.length > 0) {
         sources = candidateSources
           .map((s: any) => String(s).toLowerCase().trim())
-          .filter((s: string) => s === 'linkedin' || s === 'indeed' || s === 'hirist' || s === 'naukri' || s === 'wellfound');
+          .filter((s: string) => s === 'linkedin' || s === 'indeed' || s === 'hirist' || s === 'naukri' || s === 'wellfound' || s === 'greenhouse');
       }
     } catch (e) {
       // ignore
@@ -75,7 +75,7 @@ export async function POST(request: Request) {
 
     if (!sources || sources.length === 0) {
       return NextResponse.json(
-        { error: "Please select at least one valid source (LinkedIn, Indeed, Hirist, Naukri, or Wellfound)." },
+        { error: "Please select at least one valid source (LinkedIn, Indeed, Hirist, Naukri, Wellfound, or MyGreenhouse)." },
         { status: 400 }
       );
     }
@@ -92,8 +92,9 @@ export async function POST(request: Request) {
       }
     }
 
-    // Reset log file and remove any existing pause lock
+    // Reset log and structured event files, and remove any existing pause lock
     fs.writeFileSync(logFile, '');
+    fs.writeFileSync(path.join(projectRoot, '.pipeline_events.jsonl'), '');
     const pauseFile = path.join(projectRoot, '.pipeline_pause');
     if (fs.existsSync(pauseFile)) {
       fs.unlinkSync(pauseFile);

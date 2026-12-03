@@ -16,8 +16,11 @@ import argparse
 import json
 import logging
 import os
+import signal
 import sys
+import threading
 import time
+from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
@@ -30,6 +33,54 @@ def _json_default(o):
 
 def _print(obj):
     print(json.dumps(obj, default=_json_default))
+
+
+def _notify_campaign_pass(db, user_id, outcomes, trigger="campaigns", synced=None):
+    """Generate an HTML campaign report + notify only when emails, tasks, or failures occurred."""
+    if not isinstance(outcomes, dict):
+        return
+    meaningful_keys = ("sent", "bounce", "send failed", "error", "task created", "completed")
+    activity_count = sum(int(outcomes.get(k) or 0) for k in meaningful_keys)
+    replied_count = 0
+    if isinstance(synced, list):
+        replied_count = sum(int(m.get("matched") or 0) for m in synced if isinstance(m, dict))
+    if activity_count == 0 and replied_count == 0:
+        return
+
+    try:
+        from mongo_client import get_primary_user_id
+        from reporting.notify import finalize_and_notify_run
+
+        uid = user_id or get_primary_user_id()
+        sent_n = int(outcomes.get("sent") or 0)
+        err_n = int(outcomes.get("bounce") or 0) + int(outcomes.get("send failed") or 0) + int(outcomes.get("error") or 0)
+        tasks_n = int(outcomes.get("task created") or 0)
+        status = "error" if err_n > 0 and sent_n == 0 else ("partial" if err_n > 0 else "ok")
+        summary_line = f"Sent {sent_n}, Replies matched {replied_count}, LinkedIn tasks {tasks_n}, Errors {err_n}"
+
+        finalize_and_notify_run(
+            db=db,
+            user_id=uid,
+            process_type="campaigns",
+            status=status,
+            headline=f"Campaign Outreach Pass ({sent_n} sent)",
+            subtitle="Autonomous sequence scheduler & inbox sync summary",
+            push_body=summary_line,
+            kpis=[
+                {"label": "Emails Sent", "value": sent_n, "tone": "ok" if sent_n else ""},
+                {"label": "Replies Matched", "value": replied_count, "tone": "accent" if replied_count else ""},
+                {"label": "LinkedIn Tasks", "value": tasks_n, "tone": "warn" if tasks_n else ""},
+                {"label": "Errors / Bounces", "value": err_n, "tone": "err" if err_n else ""},
+            ],
+            items=[
+                {"title": f"Campaign outcome: {k}", "company": "Cold Outreach", "outcome": k, "reason": f"{v} enrollment(s)"}
+                for k, v in outcomes.items()
+            ],
+            trigger=trigger,
+            section_title="Scheduler Pass Breakdown",
+        )
+    except Exception as exc:
+        logging.getLogger("campaigns").warning("Campaign report/notification failed: %s", exc)
 
 
 def main(argv=None):
@@ -72,6 +123,7 @@ def main(argv=None):
             rec = engine.reconcile(db)
             synced = inbox.sync_all(db, user_id=args.user_id)
             outcomes = engine.tick(db, user_id=args.user_id)
+            _notify_campaign_pass(db, args.user_id, outcomes, trigger="manual", synced=synced)
             _print({"success": True, "reconcile": rec, "sync": synced, "outcomes": outcomes})
         elif cmd == "enroll":
             with open(args.ids_file, "r", encoding="utf-8") as f:
@@ -92,22 +144,58 @@ def main(argv=None):
             m.pop("sync", None)
             _print({"success": True, "mailbox": m})
         elif cmd == "loop":
+            from automation.util import PidLock
+            lock = PidLock(os.path.join(ROOT, ".campaign_worker.lock"))
+            if not lock.acquire():
+                _print({"success": False, "error": "Campaign worker is already running"})
+                return 2
+            stop_ev = threading.Event()
+
+            def _stop(*_):
+                stop_ev.set()
+
+            signal.signal(signal.SIGINT, _stop)
+            try:
+                signal.signal(signal.SIGTERM, _stop)
+            except (AttributeError, ValueError):
+                pass
+            if hasattr(signal, "SIGBREAK"):
+                signal.signal(signal.SIGBREAK, _stop)
+
+            def _hb(stopped=False):
+                try:
+                    db["automation_heartbeat"].update_one(
+                        {"_id": "campaign_worker"},
+                        {"$set": {"updatedAt": datetime.utcnow(), "pid": os.getpid(),
+                                  "mode": "campaigns_only", "stopped": stopped}},
+                        upsert=True,
+                    )
+                except Exception:
+                    pass
+
             ensure_indexes(db)
             owner = engine.worker_id()
             last = {"sync": 0.0, "rec": 0.0}
-            engine.reconcile(db)
-            while True:
-                t = time.monotonic()
-                if t - last["rec"] >= 300:
-                    last["rec"] = t
-                    engine.reconcile(db)
-                if t - last["sync"] >= 120:
-                    last["sync"] = t
-                    inbox.sync_all(db, owner)
-                out = engine.tick(db, owner)
-                if out:
-                    logging.getLogger("campaigns").info("tick: %s", out)
-                time.sleep(max(5, args.interval))
+            _hb(stopped=False)
+            try:
+                engine.reconcile(db)
+                while not stop_ev.is_set():
+                    t = time.monotonic()
+                    if t - last["rec"] >= 300:
+                        last["rec"] = t
+                        engine.reconcile(db)
+                    if t - last["sync"] >= 120:
+                        last["sync"] = t
+                        inbox.sync_all(db, owner, user_id=args.user_id)
+                    out = engine.tick(db, owner, user_id=args.user_id)
+                    if out:
+                        logging.getLogger("campaigns").info("tick: %s", out)
+                        _notify_campaign_pass(db, args.user_id, out, trigger="campaign_worker")
+                    _hb(stopped=False)
+                    stop_ev.wait(max(5, args.interval))
+            finally:
+                _hb(stopped=True)
+                lock.release()
         else:
             _print({"success": False, "error": f"Unknown command {cmd}"})
             return 2

@@ -8,7 +8,7 @@ import { Pagination } from "@/components/Pagination";
 import { DarkSelect } from "@/components/ui/DarkSelect";
 import {
   Campaign, CampaignSettings, CampaignStep,
-  useAddSuppressionMutation, useGetCampaignQuery, useGetEnrollmentsQuery, useGetMailboxQuery, useGetSuppressionsQuery,
+  useAddSuppressionMutation, useGetCampaignQuery, useGetEnrollmentsQuery, useGetMailboxQuery, useGetOutreachWorkerStatusQuery, useGetSuppressionsQuery,
   useRemoveSuppressionMutation, useUpdateCampaignMutation, useUpdateEnrollmentMutation, useUpdateMailboxMutation,
 } from "@/lib/store/api/campaignsApi";
 import StepsEditor from "../../components/StepsEditor";
@@ -25,6 +25,7 @@ type Tab = "sequence" | "settings" | "contacts";
 export default function CampaignPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { data, isLoading, isError } = useGetCampaignQuery(id, { pollingInterval: 30_000, skipPollingIfUnfocused: true });
+  const { data: workerStatus } = useGetOutreachWorkerStatusQuery();
   const [update, { isLoading: saving }] = useUpdateCampaignMutation();
   const [tab, setTab] = useState<Tab>("sequence");
   const [edit, setEdit] = useState<Pick<Campaign, "name" | "goal" | "steps" | "settings"> | null>(null);
@@ -64,7 +65,13 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
       if (dirty) await update({ id, ...form }).unwrap();
       await update({ id, status }).unwrap();
       setEdit(null);
-      toast.success(status === "active" ? "Campaign is live: the scheduler picks it up within 30 seconds" : `Campaign ${status}`);
+      toast.success(
+        status === "active"
+          ? workerStatus?.schedulerOnline
+            ? "Campaign is live: the scheduler picks it up within 30 seconds"
+            : "Campaign activated — click 'Start scheduler' above to begin sending (no job scraping)"
+          : `Campaign ${status}`
+      );
     } catch (err) {
       toast.error(getErrorMessage(err, "Could not change the status"));
     }
