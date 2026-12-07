@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Building2,
   Mail,
@@ -15,7 +15,8 @@ import {
   CheckCircle2,
   FileText,
   RefreshCw,
-  AlertCircle
+  AlertCircle,
+  X
 } from "lucide-react";
 import MultiEmailInput, { parseEmailList } from "@/components/ui/MultiEmailInput";
 
@@ -36,6 +37,7 @@ import {
   useGenerateTailoredResumeMutation,
   useGetTailoredResumeQuery,
   useWriteOutreachMessageMutation,
+  SubjectOption,
   TailoredResume,
 } from "@/lib/store/api/jdAutomationApi";
 import { authorizedStreamPost } from "@/lib/store/api/streamClient";
@@ -57,7 +59,12 @@ export default function OutreachSuite({
   const [activeTab, setActiveTab] = useState<"email" | "whatsapp" | "linkedin">("email");
 
   const [writeMessage, { isLoading: writingMessage }] = useWriteOutreachMessageMutation();
-  const [writingKind, setWritingKind] = useState<"email" | "whatsapp" | null>(null);
+  const [writingKind, setWritingKind] = useState<"email" | "whatsapp" | "subjects" | null>(null);
+  const [subjectOptionsState, setSubjectOptionsState] = useState<{
+    jobUrl: string;
+    items: SubjectOption[];
+  }>({ jobUrl: "", items: [] });
+  const manualSubjectEditedRef = useRef(false);
   const [sendOutreachEmail] = useSendOutreachEmailMutation();
   const [sendPhoneOutreach] = useSendPhoneOutreachMutation();
 
@@ -106,6 +113,7 @@ export default function OutreachSuite({
 
   // A tailored resume belongs to one job: never carry it over when the job changes
   useEffect(() => {
+    manualSubjectEditedRef.current = false;
     setTailoredResume(null);
     setTailoredResumeError("");
   }, [jobReferenceUrl]);
@@ -127,30 +135,29 @@ export default function OutreachSuite({
 
   // Sync state whenever result updates from background enrichment stream
   useEffect(() => {
-    if (result.emailDraft?.subject && !emailSubject) {
-      setEmailSubject(result.emailDraft.subject);
-    } else if (result.emailDraft?.subject && emailSubject.startsWith(result.job?.Title || "") && !emailBody) {
-      setEmailSubject(result.emailDraft.subject);
-    }
+      const incomingSubject = result.emailDraft?.subject;
+      if (incomingSubject && (!emailSubject || (!manualSubjectEditedRef.current && incomingSubject !== emailSubject))) {
+        setEmailSubject(incomingSubject);
+      }
 
-    if (result.emailDraft?.body && !emailBody) {
-      setEmailBody(result.emailDraft.body);
-    } else if (result.emailDraft?.body && result.emailDraft.body !== emailBody && (!emailBody || emailBody.length < 50)) {
-      setEmailBody(result.emailDraft.body);
-    }
+      if (result.emailDraft?.body && !emailBody) {
+        setEmailBody(result.emailDraft.body);
+      } else if (result.emailDraft?.body && result.emailDraft.body !== emailBody && (!emailBody || emailBody.length < 50)) {
+        setEmailBody(result.emailDraft.body);
+      }
 
-    if (result.whatsappDraft && (!whatsappBody || whatsappBody.length < 30)) {
-      setWhatsappBody(result.whatsappDraft);
-    }
+      if (result.whatsappDraft && (!whatsappBody || whatsappBody.length < 30)) {
+        setWhatsappBody(result.whatsappDraft);
+      }
 
-    if (result.extractedEmail && toEmails.length === 0) {
-      setToEmails(parseEmailList(result.extractedEmail));
-    }
+      if (result.extractedEmail && toEmails.length === 0) {
+        setToEmails(parseEmailList(result.extractedEmail));
+      }
 
-    if (result.extractedPhone && !phoneTo) {
-      setPhoneTo(result.extractedPhone);
-    }
-  }, [result]);
+      if (result.extractedPhone && !phoneTo) {
+        setPhoneTo(result.extractedPhone);
+      }
+    }, [result]);
 
   // Sync recipient when selected contact changes
   useEffect(() => {
@@ -295,11 +302,15 @@ export default function OutreachSuite({
           ? { name: `${selectedContact.firstName || ""} ${selectedContact.lastName || ""}`.trim(), title: selectedContact.job_title || "" }
           : null,
         currentDraft: kind === "email" ? emailBody : whatsappBody,
+        ...(kind === "email" ? { currentSubject: emailSubject } : {}),
       }).unwrap();
       if (kind === "email") {
-        if (res.subject) setEmailSubject(res.subject);
-        setEmailBody(res.body);
-      } else {
+        if (res.subject) {
+          manualSubjectEditedRef.current = true;
+          setEmailSubject(res.subject);
+        }
+        if (res.body) setEmailBody(res.body);
+      } else if (res.body) {
         setWhatsappBody(res.body);
       }
       if (res.source === "template") {
@@ -313,6 +324,58 @@ export default function OutreachSuite({
       setWritingKind(null);
     }
   };
+
+  const handleGenerateSubjects = async () => {
+    setWritingKind("subjects");
+    try {
+      const res = await writeMessage({
+        kind: "subjects",
+        title: result.job?.Title || "",
+        company: result.job?.Company || "",
+        description: result.job?.Description || "",
+        research: result.companyDetail || result.job?.companyDetail || "",
+        recruiter: selectedContact
+          ? { name: `${selectedContact.firstName || ""} ${selectedContact.lastName || ""}`.trim(), title: selectedContact.job_title || "" }
+          : null,
+        previous: isFollowUp && lastEmailEntry
+          ? { subject: lastEmailEntry.subject, body: "", sentAt: lastEmailEntry.sentAt }
+          : null,
+        currentDraft: emailBody,
+        currentSubject: emailSubject,
+      }).unwrap();
+
+      const items = Array.isArray(res.subjects) && res.subjects.length > 0
+        ? res.subjects
+        : res.subject
+          ? [{ angle: "Suggested", subject: res.subject }]
+          : [];
+
+      setSubjectOptionsState({ jobUrl: jobReferenceUrl, items });
+      if (items[0]?.subject) {
+        manualSubjectEditedRef.current = true;
+        setEmailSubject(items[0].subject);
+      }
+      toast.success(
+        res.source === "template"
+          ? `Generated ${items.length} structured subject options.`
+          : `Generated ${items.length} AI subject options.`
+      );
+    } catch (err) {
+      toast.error((err as { data?: { error?: string } })?.data?.error || "Failed to generate subject lines.");
+    } finally {
+      setWritingKind(null);
+    }
+  };
+
+  const subjectOptions = subjectOptionsState.jobUrl === jobReferenceUrl ? subjectOptionsState.items : [];
+  const trimmedSubject = emailSubject.trim();
+  const subjectWordCount = trimmedSubject ? trimmedSubject.split(/\s+/).length : 0;
+  const bareRoleTitle = (result.job?.Title || "").trim().toLowerCase();
+  const isWeakBareSubject =
+    !!trimmedSubject &&
+    ((bareRoleTitle !== "" && trimmedSubject.toLowerCase() === bareRoleTitle) ||
+      trimmedSubject.length < 20);
+  const isSubjectTooLong = trimmedSubject.length > 72;
 
   const handleLaunchWhatsApp = async () => {
     if (!phoneTo.trim()) {
@@ -431,11 +494,11 @@ export default function OutreachSuite({
     }
   };
 
-  const rawJdUrl = 
-    result.job?.ReferenceURL || 
-    (result.job as any)?.url || 
-    (result.job as any)?.ReferenceUrl || 
-    result.companyResearch?.source_url || 
+  const rawJdUrl =
+    result.job?.ReferenceURL ||
+    (result.job as any)?.url ||
+    (result.job as any)?.ReferenceUrl ||
+    result.companyResearch?.source_url ||
     result.companyResearch?.sourceUrl ||
     reduxInitialUrl;
 
@@ -468,7 +531,7 @@ export default function OutreachSuite({
 
         <div className="space-y-2">
           {result.extractedEmail && (!result.matchedContacts || result.matchedContacts.length === 0) && (
-            <div 
+            <div
               onClick={() => {
                 const contact = {
                   firstName: "HR",
@@ -484,11 +547,10 @@ export default function OutreachSuite({
                 }
                 setActiveTab("email");
               }}
-              className={`p-3 rounded-lg border transition-colors cursor-pointer flex items-center justify-between ${
-                result.extractedEmail && toEmails.includes(result.extractedEmail.trim().toLowerCase())
+              className={`p-3 rounded-lg border transition-colors cursor-pointer flex items-center justify-between ${result.extractedEmail && toEmails.includes(result.extractedEmail.trim().toLowerCase())
                   ? "bg-white/[0.08] border-white/[0.14]"
                   : "bg-black/20 border-white/[0.06] hover:border-white/[0.1]"
-              }`}
+                }`}
             >
               <div className="flex items-center gap-2.5">
                 <div className="w-7 h-7 rounded-md bg-white/[0.04] flex items-center justify-center border border-white/[0.08] text-slate-300">
@@ -511,7 +573,7 @@ export default function OutreachSuite({
           )}
 
           {result.extractedPhone && (
-            <div 
+            <div
               onClick={() => {
                 const contact = {
                   firstName: "HR",
@@ -525,11 +587,10 @@ export default function OutreachSuite({
                 setPhoneTo(result.extractedPhone || "");
                 setActiveTab("whatsapp");
               }}
-              className={`p-3 rounded-lg border transition-colors cursor-pointer flex items-center justify-between ${
-                phoneTo === result.extractedPhone
+              className={`p-3 rounded-lg border transition-colors cursor-pointer flex items-center justify-between ${phoneTo === result.extractedPhone
                   ? "bg-white/[0.08] border-white/[0.14]"
                   : "bg-black/20 border-white/[0.06] hover:border-white/[0.1]"
-              }`}
+                }`}
             >
               <div className="flex items-center gap-2.5">
                 <div className="w-7 h-7 rounded-md bg-white/[0.04] flex items-center justify-center border border-white/[0.08] text-slate-300">
@@ -549,11 +610,11 @@ export default function OutreachSuite({
               const email = (contact.proEmail || contact.linkedinEmail || "").trim().toLowerCase();
               const phoneNum = contact.proPhone || contact.phone || "";
               const isSelected = (selectedContact?.proEmail === contact.proEmail && contact.proEmail) ||
-                                 (selectedContact?.proPhone === contact.proPhone && contact.proPhone);
+                (selectedContact?.proPhone === contact.proPhone && contact.proPhone);
               const inTo = Boolean(email && toEmails.includes(email));
               const inCc = Boolean(email && ccEmails.includes(email));
               const inBcc = Boolean(email && bccEmails.includes(email));
-              
+
               return (
                 <div
                   key={i}
@@ -564,11 +625,10 @@ export default function OutreachSuite({
                     }
                     if (phoneNum) setPhoneTo(phoneNum);
                   }}
-                  className={`p-3 rounded-lg border transition-colors cursor-pointer flex items-center justify-between ${
-                    isSelected || inTo
+                  className={`p-3 rounded-lg border transition-colors cursor-pointer flex items-center justify-between ${isSelected || inTo
                       ? "bg-white/[0.08] border-white/[0.14]"
                       : "bg-black/20 border-white/[0.06] hover:border-white/[0.1]"
-                  }`}
+                    }`}
                 >
                   <div className="flex items-center gap-2.5">
                     <div className="w-7 h-7 rounded-md bg-white/[0.04] border border-white/[0.08] flex items-center justify-center font-mono text-xs text-slate-300">
@@ -594,11 +654,10 @@ export default function OutreachSuite({
                               prev.includes(email) ? prev.filter((x) => x !== email) : [...prev, email]
                             );
                           }}
-                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded border transition-colors ${
-                            inTo
+                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded border transition-colors ${inTo
                               ? "bg-blue-600/30 text-blue-300 border-blue-500/50"
                               : "bg-white/[0.04] text-slate-400 hover:text-white border-white/[0.08]"
-                          }`}
+                            }`}
                           title={inTo ? "Remove from To" : "Add to To"}
                         >
                           {inTo ? "✓ To" : "+ To"}
@@ -610,11 +669,10 @@ export default function OutreachSuite({
                               prev.includes(email) ? prev.filter((x) => x !== email) : [...prev, email]
                             );
                           }}
-                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded border transition-colors ${
-                            inCc
+                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded border transition-colors ${inCc
                               ? "bg-amber-600/30 text-amber-300 border-amber-500/50"
                               : "bg-white/[0.04] text-slate-400 hover:text-white border-white/[0.08]"
-                          }`}
+                            }`}
                           title={inCc ? "Remove from CC" : "Add to CC"}
                         >
                           {inCc ? "✓ CC" : "+ CC"}
@@ -626,11 +684,10 @@ export default function OutreachSuite({
                               prev.includes(email) ? prev.filter((x) => x !== email) : [...prev, email]
                             );
                           }}
-                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded border transition-colors ${
-                            inBcc
+                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded border transition-colors ${inBcc
                               ? "bg-purple-600/30 text-purple-300 border-purple-500/50"
                               : "bg-white/[0.04] text-slate-400 hover:text-white border-white/[0.08]"
-                          }`}
+                            }`}
                           title={inBcc ? "Remove from BCC" : "Add to BCC"}
                         >
                           {inBcc ? "✓ BCC" : "+ BCC"}
@@ -667,18 +724,17 @@ export default function OutreachSuite({
 
       {/* Outreach Editor Suite Card */}
       <div className="bg-[var(--surface)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-4 shadow-sm">
-        
+
         {/* Channel Switcher Tabs */}
         <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
           <div className="flex gap-1.5">
             <button
               type="button"
               onClick={() => setActiveTab("email")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                activeTab === "email"
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${activeTab === "email"
                   ? "bg-white/[0.08] text-white border border-white/[0.1]"
                   : "text-slate-400 hover:text-slate-200 border border-transparent"
-              }`}
+                }`}
             >
               <Mail size={13} />
               Email outreach
@@ -686,11 +742,10 @@ export default function OutreachSuite({
             <button
               type="button"
               onClick={() => setActiveTab("whatsapp")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                activeTab === "whatsapp"
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${activeTab === "whatsapp"
                   ? "bg-white/[0.08] text-white border border-white/[0.1]"
                   : "text-slate-400 hover:text-slate-200 border border-transparent"
-              }`}
+                }`}
             >
               <Phone size={13} />
               WhatsApp direct
@@ -701,11 +756,10 @@ export default function OutreachSuite({
             <button
               type="button"
               onClick={() => setActiveTab("linkedin")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                activeTab === "linkedin"
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${activeTab === "linkedin"
                   ? "bg-white/[0.08] text-white border border-white/[0.1]"
                   : "text-slate-400 hover:text-slate-200 border border-transparent"
-              }`}
+                }`}
             >
               <LinkedinIcon className="w-3.5 h-3.5" />
               LinkedIn outreach
@@ -751,382 +805,455 @@ export default function OutreachSuite({
             </div>
 
             <div className="space-y-3">
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-300">Subject line</label>
-                <input
-                  type="text"
-                  value={emailSubject}
-                  onChange={(e) => setEmailSubject(e.target.value)}
-                  className="w-full bg-black/30 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 focus:ring-1 focus:ring-white/20 rounded-lg px-3 py-2 text-xs font-mono text-white placeholder-slate-500 outline-none transition-colors"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-medium text-slate-300">Email content</label>
-                  <button
-                    type="button"
-                    onClick={() => handleNewVariant("email")}
-                    disabled={writingMessage}
-                    className="text-xs font-medium text-slate-400 hover:text-white disabled:opacity-50 flex items-center gap-1 transition-colors cursor-pointer"
-                  >
-                    {writingMessage && writingKind === "email" ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw size={11} />}
-                    New variant
-                  </button>
-                  {isEmailEnriching && (
-                    <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
-                      Drafting tailored pitch...
-                    </span>
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <label className="text-xs font-medium text-slate-300">Subject line</label>
+                      {trimmedSubject && (
+                        <span
+                          className={`text-[11px] font-mono tabular-nums ${isSubjectTooLong || isWeakBareSubject ? "text-amber-400" : "text-slate-500"
+                            }`}
+                        >
+                          {trimmedSubject.length} chars · {subjectWordCount}w
+                          {isWeakBareSubject
+                            ? " · Add stack or outcome hook"
+                            : isSubjectTooLong
+                              ? " · May trim on mobile"
+                              : ""}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleGenerateSubjects}
+                      disabled={writingMessage}
+                      className="text-xs font-medium text-blue-400 hover:text-blue-300 disabled:opacity-50 flex items-center gap-1 transition-colors cursor-pointer"
+                      title="Generate 4 recruiter-focused subject lines using job, resume, and pitch context"
+                    >
+                      {writingMessage && writingKind === "subjects" ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Sparkles size={11} />
+                      )}
+                      {writingMessage && writingKind === "subjects" ? "Generating subjects..." : "Generate subjects"}
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={emailSubject}
+                    onChange={(e) => {
+                      manualSubjectEditedRef.current = true;
+                      setEmailSubject(e.target.value);
+                    }}
+                    placeholder="Role + specific hook, metric, or stack fit (4-9 words)"
+                    className="w-full bg-black/30 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 focus:ring-1 focus:ring-white/20 rounded-lg px-3 py-2 text-xs font-mono text-white placeholder-slate-500 outline-none transition-colors"
+                  />
+                  {subjectOptions.length > 0 && (
+                    <div className="bg-black/20 border border-white/[0.06] rounded-lg p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-medium text-slate-400">
+                          Pick a subject angle
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSubjectOptionsState({ jobUrl: "", items: [] })}
+                          className="text-slate-500 hover:text-slate-300 p-0.5 cursor-pointer"
+                          aria-label="Hide subject suggestions"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {subjectOptions.map((opt, idx) => {
+                          const isActive = opt.subject === emailSubject;
+                          return (
+                            <button
+                              key={`${opt.angle}-${idx}`}
+                              type="button"
+                              onClick={() => {
+                                manualSubjectEditedRef.current = true;
+                                setEmailSubject(opt.subject);
+                              }}
+                              className={`text-left px-2.5 py-2 rounded-lg border transition-colors cursor-pointer flex items-start gap-2 ${isActive
+                                  ? "bg-blue-500/15 border-blue-500/40 text-white"
+                                  : "bg-black/25 border-white/[0.07] text-slate-300 hover:border-white/[0.15] hover:text-white"
+                                }`}
+                            >
+                              <span className="shrink-0 mt-0.5 px-1.5 py-0.5 rounded bg-white/[0.06] font-mono text-[10px] text-slate-300">
+                                {opt.angle}
+                              </span>
+                              <span className="text-xs leading-snug break-words">{opt.subject}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   )}
                 </div>
 
-                {isEmailEnriching ? (
-                  <div className="w-full bg-black/20 border border-white/[0.06] rounded-lg p-4 space-y-2.5">
-                    <div className="h-3 bg-white/[0.08] rounded w-1/4"></div>
-                    <div className="space-y-1.5 py-1">
-                      <div className="h-2.5 bg-white/[0.04] rounded w-full"></div>
-                      <div className="h-2.5 bg-white/[0.04] rounded w-11/12"></div>
-                      <div className="h-2.5 bg-white/[0.04] rounded w-4/5"></div>
-                    </div>
-                  </div>
-                ) : (
-                  <textarea
-                    rows={12}
-                    value={emailBody}
-                    onChange={(e) => setEmailBody(e.target.value)}
-                    placeholder="Drafting tailored outreach email..."
-                    className="w-full bg-black/30 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 focus:ring-1 focus:ring-white/20 rounded-lg p-3 text-xs text-white placeholder-slate-500 outline-none transition-colors resize-y font-sans leading-relaxed"
-                  />
-                )}
-              </div>
-
-              {/* Refine email body input */}
-              <div className="bg-black/20 border border-white/[0.06] rounded-lg p-3.5 space-y-2.5">
-                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
-                  <MessageSquare className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Refine email draft</span>
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={refinePrompt}
-                    onChange={(e) => setRefinePrompt(e.target.value)}
-                    placeholder="Refinement instructions (e.g. 'shorten to 3 sentences', 'highlight AWS experience')"
-                    disabled={refining}
-                    className="flex-1 bg-black/40 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none transition-colors disabled:opacity-50"
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleRefineEmail();
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={handleRefineEmail}
-                    disabled={refining || !refinePrompt.trim()}
-                    className="bg-white/[0.06] hover:bg-white/[0.1] disabled:bg-white/[0.02] text-slate-200 border border-white/[0.08] font-medium px-3.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition-colors disabled:opacity-40"
-                  >
-                    {refining ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-                    Refine
-                  </button>
-                </div>
-                {refineStatus && (
-                  <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400 bg-black/30 p-2 rounded border border-white/[0.04]">
-                    {refining ? (
-                      <Loader2 className="w-3 h-3 text-blue-400 animate-spin" />
-                    ) : (
-                      <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                    )}
-                    <span>{refineStatus}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Resume attachment selector */}
-              <div className="bg-black/20 border border-white/[0.06] rounded-lg p-3.5 space-y-2.5">
-                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
-                  <FileText className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Resume attachment</span>
-                </div>
-
-                {isFollowUp && (
-                  <div className="text-[11px] text-slate-300 bg-black/30 border border-white/[0.06] rounded px-2.5 py-1.5">
-                    <span className="font-mono text-slate-500 uppercase text-[10px] mr-1.5">Last used resume:</span>
-                    {lastEmailEntry?.resume ? (
-                      lastEmailEntry.resume.mode === "tailored" ? (
-                        <span>Tailored — {lastEmailEntry.resume.filename || "tailored resume"}{lastEmailEntry.sentAt ? `, sent ${new Date(lastEmailEntry.sentAt).toLocaleDateString()}` : ""}</span>
-                      ) : lastEmailEntry.resume.mode === "none" ? (
-                        <span>No attachment{lastEmailEntry.sentAt ? `, sent ${new Date(lastEmailEntry.sentAt).toLocaleDateString()}` : ""}</span>
-                      ) : (
-                        <span>Original resume{lastEmailEntry.sentAt ? `, sent ${new Date(lastEmailEntry.sentAt).toLocaleDateString()}` : ""}</span>
-                      )
-                    ) : (
-                      <span>Not recorded</span>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium text-slate-300">Email content</label>
+                    <button
+                      type="button"
+                      onClick={() => handleNewVariant("email")}
+                      disabled={writingMessage}
+                      className="text-xs font-medium text-slate-400 hover:text-white disabled:opacity-50 flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      {writingMessage && writingKind === "email" ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw size={11} />}
+                      New variant
+                    </button>
+                    {isEmailEnriching && (
+                      <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
+                        Drafting tailored pitch...
+                      </span>
                     )}
                   </div>
-                )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setResumeMode("current")}
-                    className={`text-left p-3 rounded-lg border transition-colors ${
-                      resumeMode === "current"
-                        ? "bg-white/[0.08] border-white/[0.14]"
-                        : "bg-black/20 border-white/[0.06] hover:border-white/[0.1]"
-                    }`}
-                  >
-                    <div className="text-xs font-medium text-white">Current resume</div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">
-                      Uploaded default resume attached
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setResumeMode("tailored")}
-                    className={`text-left p-3 rounded-lg border transition-colors ${
-                      resumeMode === "tailored"
-                        ? "bg-white/[0.08] border-white/[0.14]"
-                        : "bg-black/20 border-white/[0.06] hover:border-white/[0.1]"
-                    }`}
-                  >
-                    <div className="text-xs font-medium text-white">Tailored for JD</div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">
-                      AI rewrites highlights for this role
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setResumeMode("none")}
-                    className={`text-left p-3 rounded-lg border transition-colors ${
-                      resumeMode === "none"
-                        ? "bg-white/[0.08] border-white/[0.14]"
-                        : "bg-black/20 border-white/[0.06] hover:border-white/[0.1]"
-                    }`}
-                  >
-                    <div className="text-xs font-medium text-white">No attachment</div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">
-                      Send pitch without resume file
-                    </div>
-                  </button>
-                </div>
-
-                {resumeMode === "tailored" && (
-                  <div className="pt-1">
-                    {!tailoredResume ? (
-                      <div className="space-y-2">
-                        <button
-                          type="button"
-                          onClick={() => handleGenerateTailoredResume(false)}
-                          disabled={isGeneratingTailoredResume}
-                          className="bg-blue-600 hover:bg-blue-500 disabled:bg-white/[0.04] disabled:text-slate-500 text-white font-medium px-3.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition-colors disabled:pointer-events-none"
-                        >
-                          {isGeneratingTailoredResume ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : null}
-                          Generate tailored resume
-                        </button>
-                        {isGeneratingTailoredResume && (
-                          <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400 bg-black/30 p-2 rounded border border-white/[0.06]">
-                            <Loader2 className="w-3 h-3 text-blue-400 animate-spin" />
-                            <span>Generating tailored resume...</span>
-                          </div>
-                        )}
-                        {tailoredResumeError && (
-                          <div className="flex items-center gap-2 text-[11px] text-rose-400 bg-rose-950/20 p-2 rounded border border-rose-900/40">
-                            <AlertCircle className="w-3 h-3" />
-                            <span>{tailoredResumeError}</span>
-                          </div>
-                        )}
+                  {isEmailEnriching ? (
+                    <div className="w-full bg-black/20 border border-white/[0.06] rounded-lg p-4 space-y-2.5">
+                      <div className="h-3 bg-white/[0.08] rounded w-1/4"></div>
+                      <div className="space-y-1.5 py-1">
+                        <div className="h-2.5 bg-white/[0.04] rounded w-full"></div>
+                        <div className="h-2.5 bg-white/[0.04] rounded w-11/12"></div>
+                        <div className="h-2.5 bg-white/[0.04] rounded w-4/5"></div>
                       </div>
-                    ) : (
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-3 bg-black/30 border border-white/[0.06] rounded-lg p-2.5">
-                          <a
-                            href={tailoredResume.previewUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="Open page 1 preview"
-                            className="shrink-0"
-                          >
-                            <img
-                              src={tailoredResume.previewUrl}
-                              alt="Tailored resume page 1 preview"
-                              className="w-10 h-14 object-cover rounded border border-white/[0.08] bg-black"
-                            />
-                          </a>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-xs font-medium text-white truncate">{tailoredResume.filename}</div>
-                            <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                              {new Date(tailoredResume.createdAt).toLocaleString()}
-                            </div>
-                          </div>
+                    </div>
+                  ) : (
+                    <textarea
+                      rows={12}
+                      value={emailBody}
+                      onChange={(e) => setEmailBody(e.target.value)}
+                      placeholder="Drafting tailored outreach email..."
+                      className="w-full bg-black/30 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 focus:ring-1 focus:ring-white/20 rounded-lg p-3 text-xs text-white placeholder-slate-500 outline-none transition-colors resize-y font-sans leading-relaxed"
+                    />
+                  )}
+                </div>
+
+                {/* Refine email body input */}
+                <div className="bg-black/20 border border-white/[0.06] rounded-lg p-3.5 space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
+                    <MessageSquare className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Refine email draft</span>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={refinePrompt}
+                      onChange={(e) => setRefinePrompt(e.target.value)}
+                      placeholder="Refinement instructions (e.g. 'shorten to 3 sentences', 'highlight AWS experience')"
+                      disabled={refining}
+                      className="flex-1 bg-black/40 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none transition-colors disabled:opacity-50"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleRefineEmail();
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleRefineEmail}
+                      disabled={refining || !refinePrompt.trim()}
+                      className="bg-white/[0.06] hover:bg-white/[0.1] disabled:bg-white/[0.02] text-slate-200 border border-white/[0.08] font-medium px-3.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition-colors disabled:opacity-40"
+                    >
+                      {refining ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                      Refine
+                    </button>
+                  </div>
+                  {refineStatus && (
+                    <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400 bg-black/30 p-2 rounded border border-white/[0.04]">
+                      {refining ? (
+                        <Loader2 className="w-3 h-3 text-blue-400 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                      )}
+                      <span>{refineStatus}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Resume attachment selector */}
+                <div className="bg-black/20 border border-white/[0.06] rounded-lg p-3.5 space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
+                    <FileText className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Resume attachment</span>
+                  </div>
+
+                  {isFollowUp && (
+                    <div className="text-[11px] text-slate-300 bg-black/30 border border-white/[0.06] rounded px-2.5 py-1.5">
+                      <span className="font-mono text-slate-500 uppercase text-[10px] mr-1.5">Last used resume:</span>
+                      {lastEmailEntry?.resume ? (
+                        lastEmailEntry.resume.mode === "tailored" ? (
+                          <span>Tailored — {lastEmailEntry.resume.filename || "tailored resume"}{lastEmailEntry.sentAt ? `, sent ${new Date(lastEmailEntry.sentAt).toLocaleDateString()}` : ""}</span>
+                        ) : lastEmailEntry.resume.mode === "none" ? (
+                          <span>No attachment{lastEmailEntry.sentAt ? `, sent ${new Date(lastEmailEntry.sentAt).toLocaleDateString()}` : ""}</span>
+                        ) : (
+                          <span>Original resume{lastEmailEntry.sentAt ? `, sent ${new Date(lastEmailEntry.sentAt).toLocaleDateString()}` : ""}</span>
+                        )
+                      ) : (
+                        <span>Not recorded</span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setResumeMode("current")}
+                      className={`text-left p-3 rounded-lg border transition-colors ${resumeMode === "current"
+                          ? "bg-white/[0.08] border-white/[0.14]"
+                          : "bg-black/20 border-white/[0.06] hover:border-white/[0.1]"
+                        }`}
+                    >
+                      <div className="text-xs font-medium text-white">Current resume</div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">
+                        Uploaded default resume attached
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setResumeMode("tailored")}
+                      className={`text-left p-3 rounded-lg border transition-colors ${resumeMode === "tailored"
+                          ? "bg-white/[0.08] border-white/[0.14]"
+                          : "bg-black/20 border-white/[0.06] hover:border-white/[0.1]"
+                        }`}
+                    >
+                      <div className="text-xs font-medium text-white">Tailored for JD</div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">
+                        AI rewrites highlights for this role
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setResumeMode("none")}
+                      className={`text-left p-3 rounded-lg border transition-colors ${resumeMode === "none"
+                          ? "bg-white/[0.08] border-white/[0.14]"
+                          : "bg-black/20 border-white/[0.06] hover:border-white/[0.1]"
+                        }`}
+                    >
+                      <div className="text-xs font-medium text-white">No attachment</div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">
+                        Send pitch without resume file
+                      </div>
+                    </button>
+                  </div>
+
+                  {resumeMode === "tailored" && (
+                    <div className="pt-1">
+                      {!tailoredResume ? (
+                        <div className="space-y-2">
                           <button
                             type="button"
-                            onClick={() => handleGenerateTailoredResume(true)}
+                            onClick={() => handleGenerateTailoredResume(false)}
                             disabled={isGeneratingTailoredResume}
-                            className="shrink-0 bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                            className="bg-blue-600 hover:bg-blue-500 disabled:bg-white/[0.04] disabled:text-slate-500 text-white font-medium px-3.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition-colors disabled:pointer-events-none"
                           >
                             {isGeneratingTailoredResume ? (
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                            ) : (
-                              <RefreshCw size={11} className="text-slate-400" />
-                            )}
-                            Regenerate
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : null}
+                            Generate tailored resume
                           </button>
+                          {isGeneratingTailoredResume && (
+                            <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400 bg-black/30 p-2 rounded border border-white/[0.06]">
+                              <Loader2 className="w-3 h-3 text-blue-400 animate-spin" />
+                              <span>Generating tailored resume...</span>
+                            </div>
+                          )}
+                          {tailoredResumeError && (
+                            <div className="flex items-center gap-2 text-[11px] text-rose-400 bg-rose-950/20 p-2 rounded border border-rose-900/40">
+                              <AlertCircle className="w-3 h-3" />
+                              <span>{tailoredResumeError}</span>
+                            </div>
+                          )}
                         </div>
-
-                        {tailoredResume.reused && (
-                          <div className="bg-black/30 border border-white/[0.06] rounded-lg p-2.5 space-y-1.5 text-xs">
-                            <div className="text-slate-300 flex items-center gap-1.5 text-[11px]">
-                              <span>
-                                Reused from {tailoredResume.reusedFrom?.jobTitle || "a similar role"} at {tailoredResume.reusedFrom?.company || "another company"}
-                                {typeof tailoredResume.similarity === "number"
-                                  ? ` (${Math.round(tailoredResume.similarity * 100)}% match)`
-                                  : ""}
-                              </span>
+                      ) : (
+                        <div className="space-y-2">
+                          <div className="flex items-center gap-3 bg-black/30 border border-white/[0.06] rounded-lg p-2.5">
+                            <a
+                              href={tailoredResume.previewUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Open page 1 preview"
+                              className="shrink-0"
+                            >
+                              <img
+                                src={tailoredResume.previewUrl}
+                                alt="Tailored resume page 1 preview"
+                                className="w-10 h-14 object-cover rounded border border-white/[0.08] bg-black"
+                              />
+                            </a>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-medium text-white truncate">{tailoredResume.filename}</div>
+                              <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                                {new Date(tailoredResume.createdAt).toLocaleString()}
+                              </div>
                             </div>
                             <button
                               type="button"
                               onClick={() => handleGenerateTailoredResume(true)}
                               disabled={isGeneratingTailoredResume}
-                              className="bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 px-2.5 py-1 rounded text-[11px] font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                              className="shrink-0 bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
                             >
-                              Generate fresh version
+                              {isGeneratingTailoredResume ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <RefreshCw size={11} className="text-slate-400" />
+                              )}
+                              Regenerate
                             </button>
                           </div>
-                        )}
-                      </div>
-                    )}
-                    {tailoredResumeError && tailoredResume && (
-                      <div className="flex items-center gap-2 mt-2 text-[11px] text-rose-400 bg-rose-950/20 p-2 rounded border border-rose-900/40">
-                        <AlertCircle className="w-3 h-3" />
-                        <span>{tailoredResumeError}</span>
-                      </div>
+
+                          {tailoredResume.reused && (
+                            <div className="bg-black/30 border border-white/[0.06] rounded-lg p-2.5 space-y-1.5 text-xs">
+                              <div className="text-slate-300 flex items-center gap-1.5 text-[11px]">
+                                <span>
+                                  Reused from {tailoredResume.reusedFrom?.jobTitle || "a similar role"} at {tailoredResume.reusedFrom?.company || "another company"}
+                                  {typeof tailoredResume.similarity === "number"
+                                    ? ` (${Math.round(tailoredResume.similarity * 100)}% match)`
+                                    : ""}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleGenerateTailoredResume(true)}
+                                disabled={isGeneratingTailoredResume}
+                                className="bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 px-2.5 py-1 rounded text-[11px] font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                              >
+                                Generate fresh version
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      {tailoredResumeError && tailoredResume && (
+                        <div className="flex items-center gap-2 mt-2 text-[11px] text-rose-400 bg-rose-950/20 p-2 rounded border border-rose-900/40">
+                          <AlertCircle className="w-3 h-3" />
+                          <span>{tailoredResumeError}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={handleSendEmail}
+                    disabled={sendingEmail}
+                    className="bg-blue-600 hover:bg-blue-500 text-white font-medium px-4 py-2 rounded-lg flex items-center gap-2 transition-colors disabled:opacity-50 text-xs"
+                  >
+                    {sendingEmail ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send size={13} />}
+                    {isFollowUp
+                      ? "Send follow-up email"
+                      : `Send outreach email${toEmails.length > 1 ? ` (${toEmails.length} recipients)` : ""}`}
+                  </button>
+                </div>
+              </div>
+            </div>
+        )}
+
+            {/* TAB 2: WHATSAPP DIRECT PITCH EDITOR */}
+            {activeTab === "whatsapp" && (
+              <div className="space-y-3.5">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Recipient phone / WhatsApp number</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={phoneTo}
+                      onChange={(e) => setPhoneTo(e.target.value)}
+                      placeholder="+919876543210"
+                      className="flex-1 bg-black/30 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 focus:ring-1 focus:ring-white/20 rounded-lg px-3 py-2 text-xs font-mono text-white placeholder:text-slate-500 outline-none transition-colors"
+                    />
+                    {phoneTo && (
+                      <a
+                        href={`tel:${phoneTo}`}
+                        className="bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors"
+                        title="Direct phone call"
+                      >
+                        <PhoneCall size={13} className="text-emerald-400" />
+                        <span className="hidden sm:inline">Call</span>
+                      </a>
                     )}
                   </div>
-                )}
-              </div>
-
-              <div className="flex justify-end pt-1">
-                <button
-                  type="button"
-                  onClick={handleSendEmail}
-                  disabled={sendingEmail}
-                  className="bg-blue-600 hover:bg-blue-500 text-white font-medium px-4 py-2 rounded-lg flex items-center gap-2 transition-colors disabled:opacity-50 text-xs"
-                >
-                  {sendingEmail ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send size={13} />}
-                  {isFollowUp
-                    ? "Send follow-up email"
-                    : `Send outreach email${toEmails.length > 1 ? ` (${toEmails.length} recipients)` : ""}`}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: WHATSAPP DIRECT PITCH EDITOR */}
-        {activeTab === "whatsapp" && (
-          <div className="space-y-3.5">
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-300">Recipient phone / WhatsApp number</label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={phoneTo}
-                  onChange={(e) => setPhoneTo(e.target.value)}
-                  placeholder="+919876543210"
-                  className="flex-1 bg-black/30 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 focus:ring-1 focus:ring-white/20 rounded-lg px-3 py-2 text-xs font-mono text-white placeholder:text-slate-500 outline-none transition-colors"
-                />
-                {phoneTo && (
-                  <a
-                    href={`tel:${phoneTo}`}
-                    className="bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors"
-                    title="Direct phone call"
-                  >
-                    <PhoneCall size={13} className="text-emerald-400" />
-                    <span className="hidden sm:inline">Call</span>
-                  </a>
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-slate-300">WhatsApp message body</label>
-                <button
-                  type="button"
-                  onClick={() => handleNewVariant("whatsapp")}
-                  disabled={writingMessage}
-                  className="text-xs font-medium text-slate-400 hover:text-white disabled:opacity-50 flex items-center gap-1 transition-colors cursor-pointer"
-                >
-                  {writingMessage && writingKind === "whatsapp" ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw size={11} />}
-                  New variant
-                </button>
-                {isWhatsappEnriching && (
-                  <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
-                    Drafting WhatsApp message...
-                  </span>
-                )}
-              </div>
-
-              {isWhatsappEnriching ? (
-                <div className="w-full bg-black/20 border border-white/[0.06] rounded-lg p-4 space-y-2">
-                  <div className="h-3 bg-white/[0.08] rounded w-1/3"></div>
-                  <div className="h-2.5 bg-white/[0.04] rounded w-full"></div>
-                  <div className="h-2.5 bg-white/[0.04] rounded w-10/12"></div>
                 </div>
-              ) : (
-                <textarea
-                  rows={8}
-                  value={whatsappBody}
-                  onChange={(e) => setWhatsappBody(e.target.value)}
-                  placeholder="Type or customize your WhatsApp pitch..."
-                  className="w-full bg-black/30 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 focus:ring-1 focus:ring-white/20 rounded-lg p-3 text-xs text-white placeholder-slate-500 outline-none transition-colors resize-y font-sans leading-relaxed"
-                />
-              )}
-            </div>
 
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  if (!whatsappBody) return;
-                  navigator.clipboard.writeText(whatsappBody);
-                  toast.success("WhatsApp pitch copied to clipboard!");
-                }}
-                className="w-full sm:w-auto bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 px-3.5 py-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
-              >
-                <Copy size={13} className="text-slate-400" />
-                Copy pitch text
-              </button>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium text-slate-300">WhatsApp message body</label>
+                    <button
+                      type="button"
+                      onClick={() => handleNewVariant("whatsapp")}
+                      disabled={writingMessage}
+                      className="text-xs font-medium text-slate-400 hover:text-white disabled:opacity-50 flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      {writingMessage && writingKind === "whatsapp" ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw size={11} />}
+                      New variant
+                    </button>
+                    {isWhatsappEnriching && (
+                      <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
+                        Drafting WhatsApp message...
+                      </span>
+                    )}
+                  </div>
 
-              <button
-                type="button"
-                onClick={handleLaunchWhatsApp}
-                disabled={launchingWhatsApp || !phoneTo.trim()}
-                className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-500 text-white font-medium px-4 py-2 rounded-lg flex items-center justify-center gap-2 transition-colors disabled:opacity-50 text-xs"
-              >
-                {launchingWhatsApp ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageSquare size={13} />}
-                Open in WhatsApp (wa.me)
-              </button>
-            </div>
+                  {isWhatsappEnriching ? (
+                    <div className="w-full bg-black/20 border border-white/[0.06] rounded-lg p-4 space-y-2">
+                      <div className="h-3 bg-white/[0.08] rounded w-1/3"></div>
+                      <div className="h-2.5 bg-white/[0.04] rounded w-full"></div>
+                      <div className="h-2.5 bg-white/[0.04] rounded w-10/12"></div>
+                    </div>
+                  ) : (
+                    <textarea
+                      rows={8}
+                      value={whatsappBody}
+                      onChange={(e) => setWhatsappBody(e.target.value)}
+                      placeholder="Type or customize your WhatsApp pitch..."
+                      className="w-full bg-black/30 border border-white/[0.08] hover:border-white/[0.14] focus:border-white/20 focus:ring-1 focus:ring-white/20 rounded-lg p-3 text-xs text-white placeholder-slate-500 outline-none transition-colors resize-y font-sans leading-relaxed"
+                    />
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!whatsappBody) return;
+                      navigator.clipboard.writeText(whatsappBody);
+                      toast.success("WhatsApp pitch copied to clipboard!");
+                    }}
+                    className="w-full sm:w-auto bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 px-3.5 py-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Copy size={13} className="text-slate-400" />
+                    Copy pitch text
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleLaunchWhatsApp}
+                    disabled={launchingWhatsApp || !phoneTo.trim()}
+                    className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-500 text-white font-medium px-4 py-2 rounded-lg flex items-center justify-center gap-2 transition-colors disabled:opacity-50 text-xs"
+                  >
+                    {launchingWhatsApp ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageSquare size={13} />}
+                    Open in WhatsApp (wa.me)
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 3: LINKEDIN OUTREACH EDITOR */}
+            {activeTab === "linkedin" && (
+              <JdLinkedinOutreachTab
+                result={result}
+                selectedContact={selectedContact}
+                onJobStatusUpdate={onJobStatusUpdate}
+              />
+            )}
+
           </div>
-        )}
-
-        {/* TAB 3: LINKEDIN OUTREACH EDITOR */}
-        {activeTab === "linkedin" && (
-          <JdLinkedinOutreachTab
-            result={result}
-            selectedContact={selectedContact}
-            onJobStatusUpdate={onJobStatusUpdate}
-          />
-        )}
-
-      </div>
     </div>
-  );
+      );
 }

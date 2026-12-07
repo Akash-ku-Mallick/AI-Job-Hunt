@@ -5,11 +5,12 @@ import path from 'path';
 import { requireAuth } from '@/app/lib/auth';
 import { runPythonJson } from '@/app/lib/python';
 
-const KINDS = ['email', 'followup', 'linkedin_note', 'inmail', 'whatsapp', 'reply'] as const;
+const KINDS = ['email', 'followup', 'linkedin_note', 'inmail', 'whatsapp', 'reply', 'subjects'] as const;
 
 interface WriteMessageResult {
   success: boolean;
   subject?: string;
+  subjects?: { angle: string; subject: string }[];
   body?: string;
   archetype?: string;
   pair?: { requirement: string; achievement: string };
@@ -20,8 +21,8 @@ interface WriteMessageResult {
 
 /**
  * POST /api/jd-automation/write-message
- * Writes one outreach message for the signed-in user with outreach_writer.py (AI first, template fallback).
- * Body: { kind, title, company, description?, research?, recruiter?: {name,title}, previous?: {subject,body,sentAt}, currentDraft? }
+ * Writes one outreach message (or 4 subject line options when kind === 'subjects') with outreach_writer.py.
+ * Body: { kind, title, company, description?, research?, recruiter?: {name,title}, previous?: {subject,body,sentAt}, currentDraft?, currentSubject? }
  */
 export async function POST(request: Request) {
   const { user, errorResponse } = await requireAuth(request);
@@ -47,6 +48,7 @@ export async function POST(request: Request) {
         : null,
       previous: b.previous && typeof b.previous === 'object' ? b.previous : null,
       currentDraft: String(b.currentDraft || '').slice(0, 6000),
+      currentSubject: String(b.currentSubject || '').slice(0, 300),
     };
     jobFile = path.join(os.tmpdir(), `outreach_job_${Date.now()}_${Math.random().toString(36).slice(2)}.json`);
     fs.writeFileSync(jobFile, JSON.stringify(payload), 'utf8');

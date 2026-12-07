@@ -48,7 +48,7 @@ export interface TailoredResume {
   jdKeys?: string[];
 }
 
-export type OutreachMessageKind = 'email' | 'followup' | 'linkedin_note' | 'inmail' | 'whatsapp' | 'reply';
+export type OutreachMessageKind = 'email' | 'followup' | 'linkedin_note' | 'inmail' | 'whatsapp' | 'reply' | 'subjects';
 
 export interface WriteMessageRequest {
   kind: OutreachMessageKind;
@@ -60,14 +60,22 @@ export interface WriteMessageRequest {
   previous?: { subject?: string; body?: string; sentAt?: string } | null;
   /** The draft currently on screen, so a new variant is forced to differ from it */
   currentDraft?: string;
+  /** Current email subject line so regeneration avoids repeating it */
+  currentSubject?: string;
+}
+
+export interface SubjectOption {
+  angle: string;
+  subject: string;
 }
 
 export interface WriteMessageResponse {
   success: boolean;
   subject: string;
-  body: string;
-  archetype: string;
-  pair: { requirement: string; achievement: string };
+  subjects?: SubjectOption[];
+  body?: string;
+  archetype?: string;
+  pair?: { requirement: string; achievement: string };
   source: 'ai' | 'repaired' | 'template';
   checks: string[];
 }

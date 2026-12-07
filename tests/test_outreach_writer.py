@@ -268,6 +268,63 @@ def test_custom_config_overrides():
     assert "Portfolio: https://example.com/me" in res["body"]
 
 
+def test_checker_rejects_weak_and_generic_subjects():
+    corpus = "\n".join([RESUME, JOB["title"], JOB["company"], JOB["description"]])
+    weak_subjects = [
+        "Frontend Engineer",
+        "Application for Frontend Engineer",
+        "Applying to Acme",
+        "Interested in Frontend Engineer",
+        "My Resume",
+        "Frontend Engineer [Acme]",
+        "Great React Engineer!",
+        "Frontend Engineer — $900k impact",
+    ]
+    for subj in weak_subjects:
+        problems = ow.check_message("email", GOOD_EMAIL, subj, "Hi there,", "Hi there,\n\n" + GOOD_EMAIL, corpus, job=JOB)
+        assert problems, f"expected subject to fail: {subj}"
+
+    # Rejects exact repeat of current_subject when generating a new variant
+    repeat_problems = ow.check_message(
+        "email", GOOD_EMAIL, "Checkout performance at Acme", "Hi there,",
+        "Hi there,\n\n" + GOOD_EMAIL, corpus, job=JOB, current_subject="Checkout performance at Acme"
+    )
+    assert any("repeats" in p for p in repeat_problems)
+
+
+def test_fallback_subjects_use_verified_skills_and_company():
+    cands = ow.build_subject_candidates(JOB, CAND)
+    assert len(cands) >= 3
+    subjects = [c["subject"] for c in cands]
+    assert all(s.lower() != JOB["title"].lower() for s in subjects)
+    assert any("React" in s and "Acme" in s for s in subjects)
+    filtered = ow.build_subject_candidates(JOB, CAND, current_subject=subjects[0])
+    assert all(c["subject"].lower() != subjects[0].lower() for c in filtered)
+
+
+def test_write_subject_options_ai_repair_and_fallback():
+    good_batch = json.dumps({
+        "subjects": [
+            {"angle": "Proof", "subject": "Cut checkout load 6s to 2s — Frontend Engineer"},
+            {"angle": "Stack fit", "subject": "Frontend Engineer (React / TypeScript) @ Acme"},
+            {"angle": "Company hook", "subject": "Acme checkout speed — Northwind React lead"},
+            {"angle": "Direct", "subject": "Frontend Engineer at Acme — Test Person"},
+        ]
+    })
+    res = ow.write_subject_options(JOB, CAND, llm=Stub(good_batch), config={})
+    assert res["source"] == "ai"
+    assert len(res["subjects"]) == 4
+    assert res["subject"] == res["subjects"][0]["subject"]
+
+    # Weak first batch triggers repair pass; fallback fills if LLM errors
+    weak_batch = json.dumps({"subjects": [{"angle": "Weak", "subject": "Frontend Engineer"}]})
+    repaired = ow.write_subject_options(JOB, CAND, llm=Stub(weak_batch, good_batch), config={})
+    assert repaired["source"] == "repaired" and len(repaired["subjects"]) == 4
+
+    fb = ow.write_subject_options(JOB, CAND, llm=Stub(RuntimeError("offline")), config={})
+    assert fb["source"] == "template" and len(fb["subjects"]) >= 3
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in sorted(globals().items()):

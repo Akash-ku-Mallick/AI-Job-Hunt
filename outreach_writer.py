@@ -22,6 +22,49 @@ import re
 import sys
 
 KINDS = ("email", "followup", "linkedin_note", "inmail", "whatsapp", "reply")
+ALL_CLI_KINDS = KINDS + ("subjects",)
+
+SUBJECT_BANNED_EXACT = {
+    "unknown", "unknown role", "application", "job application", "applying", "resume", "cv",
+    "inquiry", "job inquiry", "hello", "hi", "following up", "follow up", "opportunity",
+    "job opportunity", "open position", "regarding position", "position", "role",
+}
+
+SUBJECT_WEAK_PREFIXES = (
+    r"^application\s+(?:for|to)\b",
+    r"^applying\s+(?:for|to)\b",
+    r"^interested\s+in\b",
+    r"^regarding\s+(?:the\s+)?(?:role|position|opening|job)\b",
+    r"^inquiry\s+(?:about|for|regarding)\b",
+    r"^(?:my\s+)?(?:resume|cv)\b",
+)
+
+SUBJECT_TECH_KEYWORDS = [
+    ("Next.js", r"\bnext\.?js\b"),
+    ("React Native", r"\breact\s+native\b"),
+    ("React", r"\breact(?:\.js)?\b"),
+    ("TypeScript", r"\btypescript\b"),
+    ("JavaScript", r"\bjavascript\b"),
+    ("Node.js", r"\bnode\.?js\b"),
+    ("Python", r"\bpython\b"),
+    ("FastAPI", r"\bfastapi\b"),
+    ("Django", r"\bdjango\b"),
+    ("PostgreSQL", r"\bpostgres(?:ql)?\b"),
+    ("MongoDB", r"\bmongodb\b"),
+    ("Redis", r"\bredis\b"),
+    ("GraphQL", r"\bgraphql\b"),
+    ("Docker", r"\bdocker\b"),
+    ("Kubernetes", r"\bkubernetes\b|\bk8s\b"),
+    ("AWS", r"\baws\b"),
+    ("Go", r"\bgolang\b|\bGo\b"),
+    ("Java", r"\bjava\b"),
+    ("Spring Boot", r"\bspring\s+boot\b"),
+    ("RAG", r"\brag\b"),
+    ("LLM", r"\bllms?\b"),
+    ("Tailwind", r"\btailwind(?:\s*css)?\b"),
+    ("REST APIs", r"\brest(?:ful)?\s+apis?\b"),
+    ("Microservices", r"\bmicroservices\b"),
+]
 
 WRITER_MODEL = "openai/gpt-oss-120b"
 REPAIR_MODEL = "openai/gpt-oss-20b"
@@ -223,7 +266,53 @@ def _corpus_words(text):
 
 # --- deterministic checker -----------------------------------------------------------------------------
 
-def check_message(kind, core, subject, greeting, full_body, corpus, recent_drafts=None, limits=None, banned_patterns=None):
+def _subject_problems(kind, subject, job=None, corpus="", current_subject="", banned_patterns=None):
+    """Validate subject specificity, length, grounding, and anti-cliche rules."""
+    problems = []
+    if kind in ("whatsapp", "linkedin_note"):
+        return problems
+    subj = _norm(_s(subject)).strip('"')
+    if not subj:
+        return ["missing subject"]
+    if len(subj) > 100:
+        problems.append("subject too long")
+    if "!" in subj or re.search(r"[\[\]{}]", subj):
+        problems.append("subject contains exclamation mark or unfilled brackets")
+
+    patterns = banned_patterns if banned_patterns is not None else BANNED_PATTERNS
+    for pat in patterns:
+        m = re.search(pat, subj, flags=re.I)
+        if m:
+            problems.append(f"subject banned phrase: '{m.group(0).strip()}'")
+
+    low = re.sub(r"\s+", " ", subj.lower()).strip(" .:-—|")
+    if low in SUBJECT_BANNED_EXACT:
+        problems.append("subject is too generic")
+    for pat in SUBJECT_WEAK_PREFIXES:
+        if re.search(pat, low, flags=re.I):
+            problems.append("subject uses weak generic application phrasing")
+            break
+
+    title = _s((job or {}).get("title"))
+    if kind not in ("followup", "reply") and title:
+        title_norm = re.sub(r"\s+", " ", title.lower()).strip(" .:-—|")
+        if low == title_norm:
+            problems.append("subject is only the bare job title; add a specific hook, stack match, or outcome")
+
+    if current_subject:
+        cur_low = re.sub(r"\s+", " ", _norm(current_subject).lower()).strip(" .:-—|\"")
+        if cur_low and (low == cur_low or jaccard(subj, current_subject) >= 0.85):
+            problems.append("subject repeats the current subject")
+
+    if corpus:
+        known_numbers = _numbers(corpus)
+        for n in sorted(_numbers(subj) - known_numbers):
+            problems.append(f"subject number not in resume/job/research: {n}")
+
+    return problems
+
+
+def check_message(kind, core, subject, greeting, full_body, corpus, recent_drafts=None, limits=None, banned_patterns=None, job=None, current_subject=""):
     """Return a list of human-readable failure reasons (empty list = pass). No LLM involved."""
     problems = []
     text = core or ""
@@ -245,10 +334,7 @@ def check_message(kind, core, subject, greeting, full_body, corpus, recent_draft
         problems.append(f"too long: {wc} words (max {hi})")
     if max_chars and len(full_body) > max_chars:
         problems.append(f"too long: {len(full_body)} characters (max {max_chars})")
-    if kind in ("email", "followup", "inmail", "reply") and not _s(subject):
-        problems.append("missing subject")
-    if subject and len(subject) > 100:
-        problems.append("subject too long")
+    problems.extend(_subject_problems(kind, subject, job=job, corpus=corpus, current_subject=current_subject, banned_patterns=patterns))
 
     # every number must exist in the candidate profile / job / research
     known_numbers = _numbers(corpus)
@@ -304,11 +390,27 @@ TRUTH_RULES = (
 )
 
 
-def build_messages(kind, job, candidate, recruiter, research, previous, samples, archetype, opener, greeting, rng_note="", limits=None, extra_style=""):
+SUBJECT_GUIDE = (
+    "SUBJECT CRAFT: write a specific, high-open cold outreach subject line (4-9 words, 22-68 characters). "
+    "Pick ONE strong angle grounded in CANDIDATE PROFILE / JOB / RESEARCH: "
+    "(a) real metric or work scope + role (e.g. 'Checkout speed 6s->2s — Frontend Engineer'), "
+    "(b) role + 1-2 overlapping skills ('Frontend Engineer (React / TypeScript) @ Acme'), or "
+    "(c) team/company work hook + role ('Acme checkout performance — Frontend Engineer'). "
+    "NEVER output only the bare job title, 'Application for ...', 'Applying for ...', 'Interested in ...', "
+    "quotes, brackets, emojis, clickbait, or exclamation marks."
+)
+
+
+def build_messages(kind, job, candidate, recruiter, research, previous, samples, archetype, opener, greeting, rng_note="", limits=None, extra_style="", current_subject=""):
     arche_text = ARCHETYPES[kind][archetype]
     opener_text = OPENER_STYLES[opener]
     lo, hi, max_chars = (limits or LIMITS)[kind]
     user_style = f"\nCUSTOM USER STYLE GUIDELINES:\n{extra_style}\n" if extra_style else ""
+    subject_note = (
+        ""
+        if kind in ("whatsapp", "linkedin_note")
+        else f'specific 4-9 word subject following SUBJECT CRAFT{f" (must differ from: {current_subject})" if current_subject else ""}'
+    )
     system = (
         "You write outreach messages for a job seeker. You are given the job, the candidate's profile built "
         "from their resume, and optional recruiter details, company research and the candidate's own writing samples.\n\n"
@@ -317,7 +419,9 @@ def build_messages(kind, job, candidate, recruiter, research, previous, samples,
         "2. For each, find a concrete achievement that literally exists in the CANDIDATE PROFILE.\n"
         "3. Choose the ONE strongest (requirement, achievement) pair as the hook of the message.\n"
         "4. Use the research hook (if given) and the recruiter's role (if given) to make it specific to them.\n\n"
-        f"{TRUTH_RULES}\n{STYLE_GUIDE}\n{user_style}\n"
+        f"{TRUTH_RULES}\n{STYLE_GUIDE}\n"
+        + (f"{SUBJECT_GUIDE}\n" if kind not in ("whatsapp", "linkedin_note") else "")
+        + f"{user_style}\n"
         f"KIND: {KIND_RULES[kind]}\n"
         f"ARCHETYPE for this message: {arche_text}\n"
         f"OPENER for this message: {opener_text}\n"
@@ -325,7 +429,7 @@ def build_messages(kind, job, candidate, recruiter, research, previous, samples,
         "and do not write the candidate's name or contact details.\n\n"
         'Return ONLY JSON: {"requirements": [..top 2-3 requirements..], "pair": {"requirement": "...", '
         '"achievement": "the achievement in the profile\'s own words"}, '
-        f'"subject": "{"" if kind in ("whatsapp", "linkedin_note") else "specific subject, under 8 words, no clickbait"}", '
+        f'"subject": "{subject_note}", '
         '"message": "the message text without greeting or sign-off"}'
     )
     parts = [
@@ -465,7 +569,84 @@ def assemble(kind, greeting, core, candidate, sig_cfg=None):
     return body
 
 
-def _subject_for(kind, model_subject, job, previous):
+def _extract_shared_skills(job, candidate, limit=3):
+    job_blob = f"{_s(job.get('title'))}\n{_s(job.get('description'))}"
+    resume_blob = _s((candidate or {}).get("resumeContext"))
+    shared = []
+    jd_only = []
+    for label, pat in SUBJECT_TECH_KEYWORDS:
+        flags = 0 if label == "Go" else re.I
+        if re.search(pat, job_blob, flags=flags):
+            if resume_blob and re.search(pat, resume_blob, flags=flags):
+                shared.append(label)
+            else:
+                jd_only.append(label)
+    picks = shared or jd_only
+    return picks[:limit]
+
+
+def build_subject_candidates(job, candidate=None, research="", previous=None, current_subject=""):
+    """Deterministic, zero-hallucination email subject options grounded in verified job & profile data."""
+    job = job or {}
+    candidate = candidate or {}
+    raw_title = _s(job.get("title"))
+    title = raw_title if raw_title and raw_title.lower() not in ("unknown", "unknown role", "role") else "Software Engineer"
+    company = _s(job.get("company"))
+    has_company = company_ok(company)
+    name = _s(candidate.get("name"))
+    skills = _extract_shared_skills(job, candidate, limit=3)
+
+    candidates = []
+    prev_subj = _s((previous or {}).get("subject"))
+    if prev_subj:
+        re_subj = prev_subj if prev_subj.lower().startswith("re:") else f"Re: {prev_subj}"
+        candidates.append({"angle": "Thread", "subject": re_subj[:88]})
+
+    if len(skills) >= 2:
+        stack_pair = f"{skills[0]} / {skills[1]}"
+        subj = f"{title} ({stack_pair})" + (f" at {company}" if has_company and len(f"{title} ({stack_pair}) at {company}") <= 68 else "")
+        candidates.append({"angle": "Stack fit", "subject": subj})
+        if has_company:
+            candidates.append({"angle": "Company hook", "subject": f"{company} {title} — {skills[0]} & {skills[1]} work"[:76]})
+    elif len(skills) == 1:
+        subj = f"{title} ({skills[0]})" + (f" — {company}" if has_company else "")
+        candidates.append({"angle": "Stack fit", "subject": subj[:76]})
+        if has_company:
+            candidates.append({"angle": "Company hook", "subject": f"{skills[0]} {title} for {company}"[:76]})
+
+    if has_company and name:
+        candidates.append({"angle": "Direct", "subject": f"{title} @ {company} — {name}"[:76]})
+    elif has_company:
+        candidates.append({"angle": "Direct", "subject": f"{company} team — {title} fit"[:76]})
+    elif name:
+        candidates.append({"angle": "Direct", "subject": f"{title} background — {name}"[:76]})
+
+    if has_company:
+        candidates.append({"angle": "Question", "subject": f"Quick note on {company} {title} role"[:76]})
+    elif skills:
+        candidates.append({"angle": "Background", "subject": f"{skills[0]} background for {title}"[:76]})
+    else:
+        candidates.append({"angle": "Direct", "subject": f"{title} — relevant project background"[:76]})
+
+    cur_low = re.sub(r"\s+", " ", _norm(_s(current_subject)).lower()).strip(" .:-—|\"")
+    out = []
+    seen = set()
+    for item in candidates:
+        s = _norm(item["subject"]).strip()
+        k = s.lower()
+        if not s or k in seen or (cur_low and k == cur_low):
+            continue
+        seen.add(k)
+        out.append({"angle": item["angle"], "subject": s})
+    return out[:4] or [{"angle": "Direct", "subject": f"{title} — relevant background"}]
+
+
+def build_fallback_subject(job, candidate=None, research="", previous=None, current_subject=""):
+    """Return the strongest single deterministic fallback subject line."""
+    return build_subject_candidates(job, candidate, research=research, previous=previous, current_subject=current_subject)[0]["subject"]
+
+
+def _subject_for(kind, model_subject, job, previous, candidate=None, research=""):
     if kind in ("followup", "reply"):
         prev = _s((previous or {}).get("subject"))
         if prev:
@@ -473,7 +654,8 @@ def _subject_for(kind, model_subject, job, previous):
         return f"Following up: {_s(job.get('title'))}".strip()
     if kind in ("whatsapp", "linkedin_note"):
         return ""
-    return _norm(_s(model_subject)).strip('"')
+    cleaned = _norm(_s(model_subject)).strip('"')
+    return cleaned or build_fallback_subject(job, candidate=candidate, research=research, previous=previous)
 
 
 # --- template fallback ---------------------------------------------------------------------------------
@@ -512,7 +694,7 @@ def template_message(kind, job, candidate, recruiter, research, previous, greeti
         core = f"I applied for the {title} role{at}. Happy to send my resume and answer any questions."
         return "", assemble(kind, greeting, core, candidate)
     core = f"I am applying for the {title} role{at}. My background matches the requirements and I can share more detail on request."
-    return f"{title}{at}" + (f" - {name}" if name else ""), assemble("email", greeting, core, candidate)
+    return build_fallback_subject(job, candidate=candidate, research=research, previous=previous), assemble("email", greeting, core, candidate)
 
 
 # --- public API ----------------------------------------------------------------------------------------
@@ -541,8 +723,126 @@ def load_outreach_config(user_id, db=None):
         return {}
 
 
+def write_subject_options(job, candidate, recruiter=None, research="", previous=None,
+                          current_subject="", current_body="", rng=None, llm=None, config=None):
+    """Generate 4 varied, grounded cold-email subject lines with deterministic fallbacks."""
+    rng = rng or random.Random()
+    llm = llm or _default_llm
+    job = job or {}
+    candidate = candidate or {}
+
+    if config is None:
+        user_id = candidate.get("userId") or candidate.get("user_id")
+        if user_id:
+            config = load_outreach_config(user_id)
+    config = config or {}
+    cfg_model = config.get("aiModel") or {}
+    writer_model = cfg_model.get("model") or WRITER_MODEL
+    try:
+        call_temp = float(cfg_model.get("temperature", TEMPERATURE))
+    except Exception:
+        call_temp = TEMPERATURE
+
+    active_banned = list(BANNED_PATTERNS)
+    for p in (config.get("bannedPhrases") or []):
+        if p and isinstance(p, str) and p.strip():
+            cleaned = p.strip()
+            active_banned.append(rf"\b{re.escape(cleaned)}\b" if re.match(r"^\w", cleaned) else re.escape(cleaned))
+
+    corpus = "\n".join([
+        _s(candidate.get("resumeContext")), _s(job.get("title")), _s(job.get("company")),
+        _s(job.get("description")), _s(research), _s((recruiter or {}).get("name")),
+        _s((previous or {}).get("subject")), _s(current_body),
+    ])
+
+    system = (
+        "You craft high-reply email subject lines for a job seeker reaching out to recruiters or hiring managers.\n"
+        f"{TRUTH_RULES}\n{SUBJECT_GUIDE}\n\n"
+        "Generate 4 distinct subject lines using 4 different angles:\n"
+        "1. Proof — concrete metric, system, or scope from CANDIDATE PROFILE paired with the role\n"
+        "2. Stack fit — target role + 1-2 overlapping technologies from JD and resume\n"
+        "3. Company hook — specific product, problem, or team context + role\n"
+        "4. Direct — concise role @ company + 2-3 word differentiator\n\n"
+        'Return ONLY JSON: {"subjects": [{"angle": "Proof|Stack fit|Company hook|Direct", "subject": "..."}]}'
+    )
+    user_parts = [
+        f"JOB TITLE: {_s(job.get('title'))}",
+        f"COMPANY: {_s(job.get('company'))}",
+        f"JOB DESCRIPTION:\n{_s(job.get('description'))[:2500]}",
+        f"CANDIDATE PROFILE:\n{_s(candidate.get('resumeContext'))[:3500] or '(no profile available)'}",
+    ]
+    if _s(research):
+        user_parts.append(f"COMPANY RESEARCH:\n{_s(research)[:1000]}")
+    if _s(current_subject):
+        user_parts.append(f"CURRENT SUBJECT TO IMPROVE / AVOID REPEATING:\n{current_subject}")
+    if _s(current_body):
+        user_parts.append(f"EMAIL DRAFT CONTEXT:\n{_s(current_body)[:1200]}")
+
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": "\n\n".join(user_parts)}]
+
+    accepted = []
+    seen = set()
+    problems = []
+    source = "template"
+    raw = ""
+
+    for attempt in (0, 1):
+        try:
+            if attempt == 0:
+                raw = llm(messages, writer_model, temperature=call_temp)
+            else:
+                fix_msg = messages + [
+                    {"role": "assistant", "content": raw or "{}"},
+                    {"role": "user", "content": "Fix these subject issues:\n" + "\n".join(f"- {p}" for p in problems) + '\nReturn ONLY JSON: {"subjects": [{"angle": "...", "subject": "..."}]}'},
+                ]
+                raw = llm(fix_msg, REPAIR_MODEL, temperature=call_temp)
+            data = _parse(raw)
+        except Exception:
+            break
+
+        raw_items = data.get("subjects") if isinstance(data.get("subjects"), list) else []
+        attempt_problems = []
+        for entry in raw_items:
+            if isinstance(entry, dict):
+                angle = _s(entry.get("angle")) or "AI"
+                subj = _norm(_s(entry.get("subject"))).strip('"')
+            elif isinstance(entry, str):
+                angle = "AI"
+                subj = _norm(_s(entry)).strip('"')
+            else:
+                continue
+            errs = _subject_problems("email", subj, job=job, corpus=corpus, current_subject=current_subject, banned_patterns=active_banned)
+            if errs:
+                attempt_problems.extend(errs)
+                continue
+            key = subj.lower()
+            if key not in seen:
+                seen.add(key)
+                accepted.append({"angle": angle, "subject": subj})
+        if accepted:
+            source = "ai" if attempt == 0 else "repaired"
+            break
+        problems = list(dict.fromkeys(attempt_problems)) or ["no valid subject lines returned"]
+
+    fallbacks = build_subject_candidates(job, candidate, research=research, previous=previous, current_subject=current_subject)
+    for fb in fallbacks:
+        if len(accepted) >= 4:
+            break
+        key = fb["subject"].lower()
+        if key not in seen:
+            seen.add(key)
+            accepted.append(fb)
+
+    return {
+        "subjects": accepted[:4],
+        "subject": accepted[0]["subject"] if accepted else "",
+        "source": source,
+        "checks": problems if source == "template" else [],
+    }
+
+
 def write_message(kind, job, candidate, recruiter=None, research="", previous=None, samples=None,
-                  recent_drafts=None, rng=None, llm=None, config=None):
+                  recent_drafts=None, rng=None, llm=None, config=None, current_subject=""):
     """Write one outreach message. See module docstring. `llm(messages, model)` is injectable for tests."""
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {KINDS}")
@@ -626,7 +926,7 @@ def write_message(kind, job, candidate, recruiter=None, research="", previous=No
         _s((previous or {}).get("body")), _s((previous or {}).get("subject")), _s((previous or {}).get("ourMessage")),
     ])
     messages = build_messages(kind, job, candidate, recruiter, research, previous, chosen, archetype, opener, greeting,
-                              limits=active_limits, extra_style=extra_style)
+                              limits=active_limits, extra_style=extra_style, current_subject=current_subject)
 
     checks = []
     data = None
@@ -644,10 +944,11 @@ def write_message(kind, job, candidate, recruiter=None, research="", previous=No
             checks = [f"llm error: {str(e)[:160]}"]
             break
         core = _clean_core(data.get("message") or data.get("body"), _first)
-        subject = _subject_for(kind, data.get("subject"), job, previous)
+        subject = _subject_for(kind, data.get("subject"), job, previous, candidate=candidate, research=research)
         body = assemble(kind, greeting, core, candidate, sig_cfg=sig_cfg)
         problems = check_message(kind, core, subject, greeting, body, corpus, recent,
-                                 limits=active_limits, banned_patterns=active_banned)
+                                 limits=active_limits, banned_patterns=active_banned,
+                                 job=job, current_subject=current_subject)
         pair = data.get("pair") if isinstance(data.get("pair"), dict) else {}
         pair = {"requirement": _s(pair.get("requirement")), "achievement": _s(pair.get("achievement"))}
         if _s(candidate.get("resumeContext")) and pair["achievement"]:
@@ -704,7 +1005,7 @@ def main(argv=None):
         except Exception:
             pass
     ap = argparse.ArgumentParser()
-    ap.add_argument("--kind", required=True, choices=KINDS)
+    ap.add_argument("--kind", required=True, choices=ALL_CLI_KINDS)
     ap.add_argument("--user-id", required=True)
     ap.add_argument("--job-file", required=True)
     args = ap.parse_args(argv)
@@ -718,16 +1019,30 @@ def main(argv=None):
         recent = list(jf.get("recentDrafts") or [])
         if _s(jf.get("currentDraft")):
             recent.append(jf["currentDraft"])
-        cfg = load_outreach_config(args.user_id, db)
+        cfg = load_outreach_config(args.user_id)
         cand = load_candidate(user)
         cand["userId"] = str(args.user_id)
-        res = write_message(
-            args.kind,
-            {"title": jf.get("title", ""), "company": jf.get("company", ""), "description": jf.get("description", "")},
-            cand, recruiter=jf.get("recruiter"), research=jf.get("research", ""),
-            previous=jf.get("previous"), samples=user.get("writingSamples") or [], recent_drafts=recent,
-            config=cfg,
-        )
+        job_payload = {"title": jf.get("title", ""), "company": jf.get("company", ""), "description": jf.get("description", "")}
+        if args.kind == "subjects":
+            res = write_subject_options(
+                job_payload,
+                cand,
+                recruiter=jf.get("recruiter"),
+                research=jf.get("research", ""),
+                previous=jf.get("previous"),
+                current_subject=jf.get("currentSubject", ""),
+                current_body=jf.get("currentDraft", ""),
+                config=cfg,
+            )
+        else:
+            res = write_message(
+                args.kind,
+                job_payload,
+                cand, recruiter=jf.get("recruiter"), research=jf.get("research", ""),
+                previous=jf.get("previous"), samples=user.get("writingSamples") or [], recent_drafts=recent,
+                config=cfg,
+                current_subject=jf.get("currentSubject", ""),
+            )
         print(json.dumps({"success": True, **res}))
         return 0
     except Exception as e:

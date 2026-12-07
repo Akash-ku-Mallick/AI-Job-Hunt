@@ -753,7 +753,15 @@ def generate_outreach_email(cv_text, job_title, job_company, job_description, co
     subject_title = job_title.strip()
     if not subject_title or subject_title.lower() == "unknown role":
         subject_title = "your open role"
-    subject = f"{subject_title} - {p_name}" if p_name else subject_title
+    try:
+        import outreach_writer
+        subject = outreach_writer.build_fallback_subject(
+            {"title": subject_title, "company": job_company, "description": job_description},
+            candidate={"name": p_name, "resumeContext": cv_text or ""},
+            research=clean_detail,
+        )
+    except Exception:
+        subject = f"{subject_title} - {p_name}" if p_name else subject_title
 
     # Non-presumptive value-add hook tailored to GCC/Foreign expansion if detected
     is_generic = not clean_detail or clean_detail.lower() == f"building innovative full-stack solutions at {job_company}".lower()

@@ -180,7 +180,7 @@ export default function JdLinkedinOutreachTab({
           : null,
         currentDraft: pitchText,
       }).unwrap();
-      setPitchText(res.body);
+      if (res.body) setPitchText(res.body);
       setWrittenOnce(true);
       if (res.source === "template") {
         toast("AI could not produce a clean draft, used the saved template.", { icon: "ℹ️" });

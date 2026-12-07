@@ -628,6 +628,20 @@ def main():
                 "gcc_profile": fast_data.get("gcc_profile")
             }
 
+            fast_subject = fast_title
+            try:
+                import outreach_writer
+                fast_subject = outreach_writer.build_fallback_subject(
+                    {
+                        "title": fast_title,
+                        "company": "" if (fast_comp or "").strip().lower() in ("", "unknown", "unknown company", "target company", "company") else fast_comp,
+                        "description": jd_text,
+                    },
+                    candidate={},
+                )
+            except Exception:
+                pass
+
             fast_result = {
                 "success": True,
                 "job": fast_job_doc,
@@ -645,7 +659,7 @@ def main():
                 "companyDetail": f"Technology opportunities at {fast_comp}",
                 "companyResearch": fast_company_research,
                 "gcc_profile": fast_data.get("gcc_profile"),
-                "emailDraft": {"subject": fast_title, "body": ""},
+                "emailDraft": {"subject": fast_subject, "body": ""},
                 "whatsappDraft": ""
             }
             print(json.dumps(make_serializable(fast_result)))
@@ -816,7 +830,15 @@ def main():
             clean_comp_detail = clean_comp_detail[16:].strip().rstrip(". ,;")
 
         if not email_draft["subject"]:
-            email_draft["subject"] = f"{title} - {p_name}" if p_name else title
+            try:
+                import outreach_writer
+                email_draft["subject"] = outreach_writer.build_fallback_subject(
+                    outreach_job,
+                    candidate=outreach_candidate,
+                    research=outreach_research,
+                )
+            except Exception:
+                email_draft["subject"] = f"{title} - {p_name}" if p_name else title
         if not email_draft["body"]:
             sal = f"Hi {company} Team," if company_known else "Hi there,"
             p1 = f"I'm applying for the {title} role" + (f" at {company}" if company_known else "") + ". The requirements line up closely with my background."
