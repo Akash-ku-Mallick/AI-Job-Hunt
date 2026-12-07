@@ -79,6 +79,17 @@ export const profileApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['User'],
     }),
+
+    deleteAccount: builder.mutation<
+      { success: boolean; mode: 'revoke_access' | 'delete_completely'; message: string },
+      { mode: 'revoke_access' | 'delete_completely'; password: string; confirmationText?: string }
+    >({
+      query: (body) => ({
+        url: '/profile/account',
+        method: 'DELETE',
+        body,
+      }),
+    }),
   }),
 });
 
@@ -90,4 +101,5 @@ export const {
   useUploadResumeMutation,
   useDeleteResumeMutation,
   useExtractProfileFromPdfMutation,
+  useDeleteAccountMutation,
 } = profileApi;

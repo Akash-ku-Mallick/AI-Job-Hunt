@@ -18,12 +18,14 @@ import {
   useGetProfileQuery,
   useUploadResumeMutation,
   useDeleteResumeMutation,
-  useExtractProfileFromPdfMutation
+  useExtractProfileFromPdfMutation,
+  type ProfileData,
 } from '@/lib/store/api/profileApi';
+import { getApiErrorMessage } from '@/lib/apiError';
 import { useConfirm } from '@/components/ui/ConfirmModalProvider';
 
 interface ResumeManagerProps {
-  onProfileExtracted?: (extractedData: any) => void;
+  onProfileExtracted?: (extractedData: Partial<ProfileData>) => void;
 }
 
 export default function ResumeManager({ onProfileExtracted }: ResumeManagerProps) {
@@ -57,9 +59,9 @@ export default function ResumeManager({ onProfileExtracted }: ResumeManagerProps
     const toastId = toast.loading('Uploading resume to Cloudinary...');
     try {
       const res = await uploadResume(formData).unwrap();
-      toast.success(res.message || 'Resume uploaded successfully!', { id: toastId });
-    } catch (err: any) {
-      toast.error(err?.data?.error || 'Failed to upload resume.', { id: toastId });
+      toast.success(res.message || 'Resume uploaded', { id: toastId });
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, 'Failed to upload resume'), { id: toastId });
     }
   };
 
@@ -93,9 +95,9 @@ export default function ResumeManager({ onProfileExtracted }: ResumeManagerProps
     const toastId = toast.loading('Removing resume...');
     try {
       await deleteResume().unwrap();
-      toast.success('Resume deleted successfully.', { id: toastId });
-    } catch (err: any) {
-      toast.error(err?.data?.error || 'Failed to delete resume.', { id: toastId });
+      toast.success('Resume deleted.', { id: toastId });
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, 'Failed to delete resume'), { id: toastId });
     }
   };
 
@@ -106,9 +108,9 @@ export default function ResumeManager({ onProfileExtracted }: ResumeManagerProps
       if (onProfileExtracted) {
         onProfileExtracted(data);
       }
-      toast.success('Candidate profile extracted and synced!', { id: toastId });
-    } catch (err: any) {
-      toast.error(err?.data?.error || 'AI Extraction failed.', { id: toastId });
+      toast.success('Candidate profile extracted and synced', { id: toastId });
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, 'AI extraction failed'), { id: toastId });
     }
   };
 
@@ -131,8 +133,17 @@ export default function ResumeManager({ onProfileExtracted }: ResumeManagerProps
     });
   };
 
+  if (isFetching && !profile) {
+    return (
+      <div className="bg-[#121622] border border-white/[0.08] rounded-2xl p-6 text-[#7a8296] text-xs font-mono flex items-center gap-3">
+        <RefreshCw size={14} className="animate-spin text-blue-400" />
+        <span>Loading resume storage</span>
+      </div>
+    );
+  }
+
   return (
-    <div className="bg-[#141720] border border-white/[0.08] rounded-xl p-5 shadow-sm space-y-5">
+    <div className="bg-[#121622] border border-white/[0.08] rounded-2xl p-6 space-y-5">
       {/* Hidden File Input */}
       <input
         type="file"
@@ -149,18 +160,18 @@ export default function ResumeManager({ onProfileExtracted }: ResumeManagerProps
       {/* Card Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/[0.06] pb-4">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-lg bg-[#1a1f2e] border border-white/[0.08] text-blue-400 flex items-center justify-center shrink-0">
             <Cloud className="w-4 h-4" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-slate-100">Resume &amp; Document Storage</h2>
+              <h2 className="text-sm font-medium text-[#eef0f5] tracking-tight">Resume &amp; document storage</h2>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                <CheckCircle2 size={10} /> Cloud Connected
+                <CheckCircle2 size={10} /> Cloud connected
               </span>
             </div>
-            <p className="text-slate-400 text-xs mt-0.5">
-              Secure PDF storage on Cloudinary CDN with automatic thumbnail rendering and AI parsing.
+            <p className="text-[#7a8296] text-xs mt-0.5">
+              Secure PDF storage on Cloudinary CDN with thumbnail preview and AI profile parsing.
             </p>
           </div>
         </div>
@@ -174,13 +185,13 @@ export default function ResumeManager({ onProfileExtracted }: ResumeManagerProps
               className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
             >
               <Sparkles size={13} className={isExtracting ? 'animate-spin' : ''} />
-              <span>{isExtracting ? 'Extracting...' : 'Sync AI Profile'}</span>
+              <span>{isExtracting ? 'Extracting...' : 'Sync AI profile'}</span>
             </button>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={isUploading}
-              className="px-3 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.08] border border-white/[0.08] text-slate-200 text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg bg-[#1a1f2e] hover:bg-[#22283a] border border-white/[0.08] text-[#eef0f5] text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw size={13} className={isUploading ? 'animate-spin' : ''} />
               <span>{isUploading ? 'Uploading...' : 'Replace PDF'}</span>
@@ -190,7 +201,7 @@ export default function ResumeManager({ onProfileExtracted }: ResumeManagerProps
               onClick={handleDelete}
               disabled={isDeleting}
               className="p-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-400 transition-colors disabled:opacity-50 cursor-pointer"
-              title="Delete Resume"
+              title="Delete resume"
             >
               <Trash2 size={13} />
             </button>
@@ -239,39 +250,39 @@ export default function ResumeManager({ onProfileExtracted }: ResumeManagerProps
 
           {/* Document Metadata Details */}
           <div className="lg:col-span-8 space-y-3.5">
-            <div className="p-3.5 rounded-lg bg-[#0d1017] border border-white/[0.06] space-y-3">
+            <div className="p-4 rounded-xl bg-[#0d1018] border border-white/[0.06] space-y-3">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h3 className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                  <h3 className="text-xs font-medium text-[#eef0f5] flex items-center gap-1.5">
                     <FileText size={14} className="text-blue-400" />
                     <span>{resume.originalFilename || 'Candidate_Resume.pdf'}</span>
                   </h3>
-                  <p className="text-[10px] font-mono text-slate-500 mt-0.5 truncate max-w-md">
+                  <p className="text-[10px] font-mono text-[#7a8296] mt-0.5 truncate max-w-md">
                     ID: {resume.publicId}
                   </p>
                 </div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-white/[0.05] border border-white/[0.08] text-slate-300">
+                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-medium tabular-nums bg-white/[0.05] border border-white/[0.08] text-[#a3a9b8]">
                   {formatBytes(resume.bytes) || 'PDF'}
                 </span>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-2.5 border-t border-white/[0.06] text-xs">
                 <div>
-                  <span className="block text-[10px] uppercase font-semibold text-slate-500">Uploaded On</span>
-                  <span className="text-slate-300 font-medium text-[11px]">
+                  <span className="block text-[11px] font-medium text-[#7a8296]">Uploaded on</span>
+                  <span className="text-[#eef0f5] font-medium text-[11px]">
                     {formatDate(resume.uploadedAt) || 'Just now'}
                   </span>
                 </div>
                 <div>
-                  <span className="block text-[10px] uppercase font-semibold text-slate-500">Storage Host</span>
-                  <span className="text-slate-300 font-medium text-[11px] flex items-center gap-1">
+                  <span className="block text-[11px] font-medium text-[#7a8296]">Storage host</span>
+                  <span className="text-[#eef0f5] font-medium text-[11px] flex items-center gap-1">
                     <Cloud size={11} className="text-blue-400" /> Cloudinary CDN
                   </span>
                 </div>
                 <div>
-                  <span className="block text-[10px] uppercase font-semibold text-slate-500">AI Scoring Status</span>
+                  <span className="block text-[11px] font-medium text-[#7a8296]">AI scoring</span>
                   <span className="text-emerald-400 font-medium text-[11px] flex items-center gap-1">
-                    <CheckCircle2 size={11} /> Ready for Scoring
+                    <CheckCircle2 size={11} /> Ready for scoring
                   </span>
                 </div>
               </div>
@@ -309,28 +320,28 @@ export default function ResumeManager({ onProfileExtracted }: ResumeManagerProps
           className={`cursor-pointer rounded-xl border border-dashed p-8 text-center transition-colors ${
             isDragOver
               ? 'border-blue-500 bg-blue-500/10'
-              : 'border-white/[0.12] hover:border-white/[0.2] bg-[#0d1017]/60 hover:bg-[#0d1017]'
+              : 'border-white/[0.12] hover:border-white/[0.2] bg-[#0d1018]/70 hover:bg-[#0d1018]'
           }`}
         >
-          <div className="w-10 h-10 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center mx-auto mb-3">
+          <div className="w-10 h-10 rounded-lg bg-[#1a1f2e] border border-white/[0.08] text-blue-400 flex items-center justify-center mx-auto mb-3">
             {isUploading ? (
               <RefreshCw className="w-5 h-5 animate-spin text-blue-400" />
             ) : (
               <UploadCloud className="w-5 h-5 text-blue-400" />
             )}
           </div>
-          <h3 className="text-xs font-semibold text-slate-200">
-            {isUploading ? 'Uploading to Cloudinary...' : 'Upload Master Resume (PDF)'}
+          <h3 className="text-xs font-medium text-[#eef0f5]">
+            {isUploading ? 'Uploading to Cloudinary...' : 'Upload master resume (PDF)'}
           </h3>
-          <p className="text-[11px] text-slate-400 mt-1 max-w-sm mx-auto">
+          <p className="text-[11px] text-[#7a8296] mt-1 max-w-sm mx-auto">
             Drag and drop your PDF resume here, or click to browse. Max size 15 MB.
           </p>
           <div className="mt-3.5 flex items-center justify-center gap-2">
-            <span className="px-2 py-0.5 rounded text-[10px] font-mono text-slate-400 bg-white/[0.04] border border-white/[0.06]">
+            <span className="px-2 py-0.5 rounded text-[10px] font-mono text-[#a3a9b8] bg-white/[0.04] border border-white/[0.06]">
               PDF format
             </span>
             <span className="px-2 py-0.5 rounded text-[10px] font-mono text-blue-400 bg-blue-500/10 border border-blue-500/20">
-              Cloudinary Secure CDN
+              Cloudinary CDN
             </span>
           </div>
         </div>
