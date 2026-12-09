@@ -10,6 +10,7 @@ const PROJECTION = {
   firstName: 1, lastName: 1, company_name: 1, company_website: 1, job_title: 1, occupation: 1, location: 1,
   linkedinUrl: 1, prospectList: 1, emails: 1, proEmail: 1, linkedinEmail: 1, verificationStatus: 1, isCatchAll: 1,
   emailLabel: 1, companySize: 1, industry: 1, updated_at: 1,
+  intentTemperature: 1, icpScore: 1, aiHook: 1, aiHookEdited: 1, intentSignals: 1, hiringBadge: 1, openJobsMatched: 1, sourceType: 1,
 };
 
 /**
@@ -64,6 +65,21 @@ export async function GET(request: Request) {
         industry: d.industry || null,
         email: best.email,
         emailLabel: best.label,
+        intentTemperature: (['hot', 'medium', 'cold'].includes(d.intentTemperature) ? d.intentTemperature : null) as 'hot' | 'medium' | 'cold' | null,
+        icpScore: typeof d.icpScore === 'number' ? d.icpScore : null,
+        aiHook: typeof d.aiHook === 'string' ? d.aiHook : '',
+        aiHookEdited: Boolean(d.aiHookEdited),
+        hiringBadge: Boolean(d.hiringBadge),
+        openJobsMatched: Array.isArray(d.openJobsMatched) ? d.openJobsMatched : [],
+        sourceType: typeof d.sourceType === 'string' ? d.sourceType : null,
+        intentSignals: Array.isArray(d.intentSignals)
+          ? d.intentSignals.slice(0, 4).map((s: Record<string, unknown>) => ({
+              kind: String(s.kind || ''),
+              label: String(s.label || ''),
+              evidence: s.evidence ? String(s.evidence) : '',
+              url: s.url ? String(s.url) : '',
+            }))
+          : [],
         contacted: Boolean(i?.emailSent === true || i?.emailSent === 'Yes'),
         lastContactedAt: i?.lastEmailSentDate || null,
         replied: Boolean(i?.emailReplied),

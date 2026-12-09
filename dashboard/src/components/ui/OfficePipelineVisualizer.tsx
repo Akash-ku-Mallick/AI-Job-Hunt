@@ -5,7 +5,11 @@ import Link from "next/link";
 import { Copy, Check, Settings2, Users, X, Play, Square, Sparkles, Maximize2, Minimize2 } from "lucide-react";
 import { buildPipelineTelemetryState } from "@/lib/pipeline/logParser";
 import type { PipelineWorkerEvent } from "@/lib/pipeline/types";
-import { useGetMailboxQuery, useGetOutreachWorkerStatusQuery } from "@/lib/store/api/campaignsApi";
+import {
+  useGetMailboxQuery,
+  useGetOutreachWorkerStatusQuery,
+  useGetProspectSourcesQuery,
+} from "@/lib/store/api/campaignsApi";
 import {
   OfficeSimulation,
   buildSimulatedE2EFlow,
@@ -69,6 +73,34 @@ export default function OfficePipelineVisualizer({
     skipPollingIfUnfocused: true,
     skip: !outreachWorker?.schedulerOnline,
   });
+  const { data: prospectSourcesData } = useGetProspectSourcesQuery(undefined, {
+    pollingInterval: status === "Running" ? 0 : 3_000,
+    skipPollingIfUnfocused: true,
+    skip: status === "Running",
+  });
+
+  const activeProspectRun = useMemo(
+    () => prospectSourcesData?.runs?.find((r) => r.status === "running") || null,
+    [prospectSourcesData?.runs]
+  );
+  const prospectRunning = Boolean(activeProspectRun) && status !== "Running" && !playback?.active;
+
+  const effectiveStatus = prospectRunning ? "Running" : status;
+  const effectiveLogs = prospectRunning ? (activeProspectRun?.logLines || []).join("\n") : logs;
+  const effectiveEvents = prospectRunning
+    ? (activeProspectRun?.events as PipelineWorkerEvent[] | undefined)
+    : events;
+  const effectiveSources = useMemo(
+    () => (prospectRunning ? ["linkedin"] : sources),
+    [prospectRunning, sources]
+  );
+  const effectiveAuthRequired = useMemo(
+    () => (prospectRunning ? [] : authRequired),
+    [prospectRunning, authRequired]
+  );
+  const effectiveAutoApply = prospectRunning
+    ? Boolean(prospectSourcesData?.sources?.some((s) => Boolean(s.autoEnrollCampaignId)))
+    : autoApply;
 
   const getSim = () => {
     if (!simRef.current) {
@@ -80,14 +112,14 @@ export default function OfficePipelineVisualizer({
   const telemetry = useMemo(
     () =>
       buildPipelineTelemetryState({
-        status,
-        logs,
-        events,
-        sources,
-        authRequired,
-        autoApply,
+        status: effectiveStatus,
+        logs: effectiveLogs,
+        events: effectiveEvents,
+        sources: effectiveSources,
+        authRequired: effectiveAuthRequired,
+        autoApply: effectiveAutoApply,
       }),
-    [status, logs, events, sources, authRequired, autoApply]
+    [effectiveStatus, effectiveLogs, effectiveEvents, effectiveSources, effectiveAuthRequired, effectiveAutoApply]
   );
 
   useEffect(() => {
@@ -103,12 +135,12 @@ export default function OfficePipelineVisualizer({
 
   useEffect(() => {
     const sim = getSim();
-    sim.syncRosterAndTelemetry(telemetry, status);
+    sim.syncRosterAndTelemetry(telemetry, effectiveStatus);
     const updatedSelected = sim.getSelectedSnapshot();
     if (updatedSelected) {
       setSelectedWorker(updatedSelected);
     }
-  }, [telemetry, status]);
+  }, [telemetry, effectiveStatus]);
 
   useEffect(() => {
     const sim = getSim();
@@ -203,7 +235,7 @@ export default function OfficePipelineVisualizer({
     setSelectedWorker(hit);
   };
 
-  const schedulerWorking = Boolean(outreachWorker?.schedulerOnline) && status !== "Running" && !playback?.active;
+  const schedulerWorking = Boolean(outreachWorker?.schedulerOnline) && effectiveStatus !== "Running" && !playback?.active;
   const displayStage = playback?.active
     ? playback.stage
     : schedulerWorking
@@ -212,9 +244,11 @@ export default function OfficePipelineVisualizer({
   const displayCounts = playback?.active ? playback.counts : telemetry.counts;
   const displayTicker = playback?.active
     ? playback.tickerLine
-    : schedulerWorking && mailboxData?.mailbox
-      ? `Campaign scheduler active — ${mailboxData.mailbox.sentToday}/${mailboxData.mailbox.limits.dailyCap} sent today from ${mailboxData.mailbox.email}`
-      : telemetry.latestLine;
+    : prospectRunning && activeProspectRun
+      ? `LinkedIn SmartList (${activeProspectRun.sourceName || "Prospects"}): ${telemetry.latestLine}`
+      : schedulerWorking && mailboxData?.mailbox
+        ? `Campaign scheduler active — ${mailboxData.mailbox.sentToday}/${mailboxData.mailbox.limits.dailyCap} sent today from ${mailboxData.mailbox.email}`
+        : telemetry.latestLine;
   const showSent = playback?.active
     ? playback.mode === "simulate" || telemetry.autoApplyEnabled
     : telemetry.autoApplyEnabled || schedulerWorking;
@@ -254,7 +288,7 @@ export default function OfficePipelineVisualizer({
             </span>
           )}
 
-          {status !== "Running" && (
+          {effectiveStatus !== "Running" && (
             <button
               type="button"
               onClick={handleSimulateE2E}
@@ -279,7 +313,7 @@ export default function OfficePipelineVisualizer({
             </button>
           )}
 
-          {status !== "Running" && telemetry.allEvents.length > 0 && (
+          {effectiveStatus !== "Running" && telemetry.allEvents.length > 0 && (
             <button
               type="button"
               onClick={handleReplay}
@@ -366,7 +400,7 @@ export default function OfficePipelineVisualizer({
         />
 
         {/* Smallville-style Live Activity Callout Card */}
-        {(playback?.active || status === "Running" || schedulerWorking) && displayTicker && (
+        {(playback?.active || effectiveStatus === "Running" || schedulerWorking) && displayTicker && (
           <div className="pointer-events-none absolute top-2.5 right-2.5 max-w-[260px] rounded-lg bg-white/95 border-2 border-slate-800 px-2.5 py-1.5 shadow-lg text-[11px] font-mono text-slate-900 leading-snug">
             <span className="font-bold text-sky-700">{stageInfo.label}: </span>
             <span>{displayTicker}</span>

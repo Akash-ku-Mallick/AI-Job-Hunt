@@ -101,6 +101,7 @@ export const baseApi = createApi({
     'TailoredResume',
     'OutreachCampaigns',
     'OutreachProspects',
+    'OutreachSources',
     'OutreachInbox',
     'OutreachAnalytics',
     'OutreachMailbox',

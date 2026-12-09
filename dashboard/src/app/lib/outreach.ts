@@ -15,6 +15,8 @@ export const C = {
   events: 'outreach_events',
   tasks: 'outreach_tasks',
   companies: 'outreach_companies',
+  prospectSources: 'prospect_sources',
+  prospectSourceRuns: 'prospect_source_runs',
 } as const;
 
 export const CAMPAIGN_STATUSES = ['draft', 'active', 'paused', 'completed', 'archived'] as const;
@@ -141,6 +143,7 @@ export interface ProspectFilters {
   seniority?: string; // leadership | manager | recruiter
   companySize?: string; // bucket, from enrichment
   industry?: string;
+  temperature?: 'hot' | 'medium' | 'cold';
   email?: string; // verified | any | none
   hideContacted?: boolean;
   hideInCampaign?: boolean;
@@ -178,6 +181,9 @@ export async function buildProspectQuery(db: Db, userId: ObjectId, f: ProspectFi
   if (f.seniority && SENIORITY[f.seniority]) and.push({ job_title: { $regex: SENIORITY[f.seniority], $options: 'i' } });
   if (f.companySize?.trim()) and.push({ companySize: f.companySize.trim() });
   if (f.industry?.trim()) and.push({ industry: rx(f.industry) });
+  if (f.temperature && ['hot', 'medium', 'cold'].includes(f.temperature)) {
+    and.push({ intentTemperature: f.temperature });
+  }
   if (f.email === 'verified') and.push(VERIFIED_EMAIL);
   else if (f.email === 'any') and.push(ANY_EMAIL);
   else if (f.email === 'none') and.push({ $nor: [ANY_EMAIL] });
@@ -204,6 +210,7 @@ export function filtersFromParams(sp: URLSearchParams): ProspectFilters {
     seniority: sp.get('seniority') || undefined,
     companySize: sp.get('companySize') || undefined,
     industry: sp.get('industry') || undefined,
+    temperature: (['hot', 'medium', 'cold'].includes(sp.get('temperature') || '') ? sp.get('temperature') : undefined) as ProspectFilters['temperature'],
     email: sp.get('email') || undefined,
     hideContacted: sp.get('hideContacted') === '1',
     hideInCampaign: sp.get('hideInCampaign') === '1',

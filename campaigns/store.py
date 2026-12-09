@@ -31,6 +31,8 @@ SUPPRESSIONS = "outreach_suppressions"
 COUNTERS = "outreach_send_counters"
 EVENTS = "outreach_events"
 TASKS = "outreach_tasks"
+PROSPECT_SOURCES = "prospect_sources"
+PROSPECT_SOURCE_RUNS = "prospect_source_runs"
 
 # enrollment states
 SCHEDULED = "scheduled"            # waiting for nextRunAt (first step or a follow-up)
@@ -110,6 +112,10 @@ def ensure_indexes(db=None):
     db[EVENTS].create_index([("userId", 1), ("campaignId", 1), ("at", -1)])
     db[EVENTS].create_index([("userId", 1), ("type", 1), ("at", -1)])
     db[TASKS].create_index([("userId", 1), ("status", 1), ("dueAt", 1)])
+    db[PROSPECT_SOURCES].create_index([("userId", 1), ("status", 1), ("updatedAt", -1)])
+    db[PROSPECT_SOURCES].create_index([("status", 1), ("scheduleInterval", 1), ("nextRunAt", 1)])
+    db[PROSPECT_SOURCE_RUNS].create_index([("userId", 1), ("sourceId", 1), ("startedAt", -1)])
+    db["hr_contacts"].create_index([("intentTemperature", 1), ("icpScore", -1)])
 
 
 def log_event(db, enrollment, type_, **meta):

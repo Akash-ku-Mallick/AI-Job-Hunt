@@ -25,15 +25,17 @@ def candidate_for(user):
     return outreach_writer.load_candidate(user)
 
 
-def template_values(enrollment, campaign, user):
+def template_values(enrollment, campaign, user, contact_doc=None):
     c = enrollment.get("contact") or {}
     first = (c.get("firstName") or "").strip() or "there"
+    hook = ((contact_doc or {}).get("aiHook") or "").strip()
     return {
         "firstName": first, "lastName": c.get("lastName") or "",
         "fullName": " ".join(x for x in (c.get("firstName"), c.get("lastName")) if x) or first,
         "company": c.get("company") or "your company", "title": c.get("title") or "",
         "role": ((campaign.get("goal") or {}).get("role")) or "a role on your team",
         "senderName": (user or {}).get("name") or "",
+        "intentHook": hook,
     }
 
 
@@ -44,12 +46,17 @@ def fill(text, values):
     return out.replace("{{", "{").replace("}}", "}")
 
 
-def job_for(enrollment, campaign):
+def job_for(enrollment, campaign, contact_doc=None):
     goal = campaign.get("goal") or {}
     c = enrollment.get("contact") or {}
     desc = (goal.get("pitch") or "").strip()
     if c.get("title"):
         desc += f"\n\nThe recipient works at {c.get('company') or 'the company'} as: {c['title']}"
+    if (contact_doc or {}).get("aiHook"):
+        desc += f"\n\nSignal hook: {contact_doc['aiHook']}"
+    open_jobs = [j for j in ((contact_doc or {}).get("openJobsMatched") or []) if j]
+    if open_jobs:
+        desc += f"\nMatched open roles at company: {', '.join(open_jobs[:3])}"
     return {"title": goal.get("role") or "", "company": c.get("company") or "", "description": desc.strip()}
 
 
@@ -78,7 +85,11 @@ def step_kind(step, step_index, thread):
 def write_step(db, enrollment, campaign, step, step_index, thread, user):
     """{subject, body, source, kind} for one sequence step."""
     kind = step_kind(step, step_index, thread)
-    values = template_values(enrollment, campaign, user)
+    contact_doc = db["hr_contacts"].find_one(
+        {"_id": enrollment.get("contactId")},
+        {"aiHook": 1, "intentTemperature": 1, "intentSignals": 1, "openJobsMatched": 1},
+    ) if enrollment.get("contactId") else None
+    values = template_values(enrollment, campaign, user, contact_doc=contact_doc)
     tpl = (step or {}).get("template") or {}
     tpl_subject, tpl_body = fill(tpl.get("subject"), values).strip(), fill(tpl.get("body"), values).strip()
     msgs = thread_messages(db, thread)
@@ -87,7 +98,7 @@ def write_step(db, enrollment, campaign, step, step_index, thread, user):
     result = None
     if mode == "ai":
         try:
-            res = ai_write(kind, job_for(enrollment, campaign), candidate_for(user),
+            res = ai_write(kind, job_for(enrollment, campaign, contact_doc=contact_doc), candidate_for(user),
                            recruiter={"name": " ".join(x for x in ((enrollment.get("contact") or {}).get("firstName"),
                                                                     (enrollment.get("contact") or {}).get("lastName")) if x),
                                       "title": (enrollment.get("contact") or {}).get("title") or ""},

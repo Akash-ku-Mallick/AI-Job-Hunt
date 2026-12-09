@@ -18,9 +18,17 @@ export interface ProspectFilters {
   seniority?: '' | 'leadership' | 'manager' | 'recruiter';
   companySize?: string;
   industry?: string;
+  temperature?: '' | 'hot' | 'medium' | 'cold';
   email?: '' | 'verified' | 'any' | 'none';
   hideContacted?: boolean;
   hideInCampaign?: boolean;
+}
+
+export interface IntentSignal {
+  kind: string;
+  label: string;
+  evidence?: string;
+  url?: string;
 }
 
 export interface Prospect {
@@ -35,10 +43,98 @@ export interface Prospect {
   industry: string | null;
   email: string | null;
   emailLabel: string | null;
+  intentTemperature: 'hot' | 'medium' | 'cold' | null;
+  icpScore: number | null;
+  aiHook: string;
+  aiHookEdited: boolean;
+  hiringBadge: boolean;
+  openJobsMatched: string[];
+  sourceType: string | null;
+  intentSignals: IntentSignal[];
   contacted: boolean;
   lastContactedAt: string | null;
   replied: boolean;
   enrollment: { campaignId: string; campaignName: string; state: EnrollmentState; active: boolean } | null;
+}
+
+export type SourceType = 'people_search' | 'post_engagers' | 'hiring_companies';
+export type ScheduleInterval = 'manual' | 'daily' | 'weekly';
+
+export interface ProspectSource {
+  _id: string;
+  name: string;
+  sourceType: SourceType;
+  url: string;
+  status: 'active' | 'paused';
+  maxPagesPerRun: number;
+  maxProfilesPerRun: number;
+  dailyProfileCap: number;
+  autoEnrich: boolean;
+  verifyPerRunLimit: number;
+  autoEnrollCampaignId: string | null;
+  autoEnrollMinTemp: 'hot' | 'medium' | 'cold';
+  scheduleInterval?: ScheduleInterval;
+  nextPageCursor?: number;
+  nextRunAt?: string | null;
+  stats?: {
+    totalScraped?: number;
+    totalInserted?: number;
+    totalVerified?: number;
+    totalHot?: number;
+    totalEnrolled?: number;
+    runs?: number;
+  };
+  lastRunAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProspectSourceRun {
+  _id: string;
+  sourceId: string;
+  sourceName?: string;
+  sourceType?: SourceType;
+  status: 'running' | 'completed' | 'auth_required' | 'failed';
+  stage?: string;
+  pid?: number | null;
+  events?: Array<{
+    ts: number;
+    seq: number;
+    stage: string;
+    action: string;
+    workerId?: string;
+    provider?: string;
+    title?: string;
+    company?: string;
+    score?: number;
+    count?: number;
+    message?: string;
+    meta?: Record<string, unknown>;
+  }>;
+  logLines?: string[];
+  scraped?: number;
+  inserted?: number;
+  updated?: number;
+  emailsVerified?: number;
+  hot?: number;
+  medium?: number;
+  cold?: number;
+  enrolled?: number;
+  pagesScanned?: number;
+  capReached?: boolean;
+  note?: string;
+  error?: string;
+  startedAt: string;
+  finishedAt?: string;
+  updatedAt?: string;
+}
+
+export interface LinkedInSessionStatus {
+  browserActInstalled: boolean;
+  sessionActive: boolean;
+  sessionId: string;
+  raw?: string;
 }
 
 export interface ProspectsResponse {
@@ -251,6 +347,81 @@ export const campaignsApi = baseApi.injectEndpoints({
       query: (body) => ({ url: '/outreach/enrich', method: 'POST', body }),
       invalidatesTags: ['OutreachProspects'],
     }),
+    updateProspect: builder.mutation<
+      { success: boolean; emailLabel?: string; intentTemperature?: 'hot' | 'medium' | 'cold'; icpScore?: number; aiHook?: string },
+      { id: string; aiHook?: string; intentTemperature?: 'hot' | 'medium' | 'cold'; icpScore?: number; action?: 're_enrich' }
+    >({
+      query: ({ id, ...body }) => ({ url: `/outreach/prospects/${id}`, method: 'PATCH', body }),
+      invalidatesTags: ['OutreachProspects'],
+    }),
+    getProspectSources: builder.query<
+      { sources: ProspectSource[]; runs: ProspectSourceRun[]; sessionStatus?: LinkedInSessionStatus | null; dbConnected: boolean },
+      { checkSession?: boolean } | void
+    >({
+      query: (args) => ({ url: '/outreach/sources', params: args?.checkSession ? { checkSession: '1' } : {} }),
+      providesTags: ['OutreachSources'],
+    }),
+    createProspectSource: builder.mutation<
+      { success: boolean; source: ProspectSource; runResult?: Record<string, unknown> | null },
+      {
+        name?: string;
+        sourceType: SourceType;
+        url?: string;
+        maxPagesPerRun?: number;
+        maxProfilesPerRun?: number;
+        dailyProfileCap?: number;
+        autoEnrich?: boolean;
+        verifyPerRunLimit?: number;
+        autoEnrollCampaignId?: string | null;
+        autoEnrollMinTemp?: 'hot' | 'medium' | 'cold';
+        scheduleInterval?: ScheduleInterval;
+        runNow?: boolean;
+      }
+    >({
+      query: (body) => ({ url: '/outreach/sources', method: 'POST', body }),
+      invalidatesTags: ['OutreachSources', 'OutreachProspects', 'OutreachCampaigns'],
+    }),
+    updateProspectSource: builder.mutation<
+      { success: boolean; source: ProspectSource },
+      {
+        id: string;
+        name?: string;
+        sourceType?: SourceType;
+        url?: string;
+        status?: 'active' | 'paused';
+        maxPagesPerRun?: number;
+        maxProfilesPerRun?: number;
+        dailyProfileCap?: number;
+        autoEnrich?: boolean;
+        verifyPerRunLimit?: number;
+        autoEnrollCampaignId?: string | null;
+        autoEnrollMinTemp?: 'hot' | 'medium' | 'cold';
+        scheduleInterval?: ScheduleInterval;
+        resetCursor?: boolean;
+      }
+    >({
+      query: ({ id, ...body }) => ({ url: `/outreach/sources/${id}`, method: 'PATCH', body }),
+      invalidatesTags: ['OutreachSources'],
+    }),
+    deleteProspectSource: builder.mutation<{ success: boolean }, string>({
+      query: (id) => ({ url: `/outreach/sources/${id}`, method: 'DELETE' }),
+      invalidatesTags: ['OutreachSources'],
+    }),
+    runProspectSource: builder.mutation<
+      {
+        success: boolean;
+        started?: boolean;
+        alreadyRunning?: boolean;
+        busySourceName?: string;
+        runId?: string;
+        pid?: number | null;
+        error?: string;
+      },
+      string
+    >({
+      query: (id) => ({ url: `/outreach/sources/${id}/run`, method: 'POST' }),
+      invalidatesTags: ['OutreachSources', 'OutreachProspects', 'OutreachCampaigns'],
+    }),
     getCampaigns: builder.query<{ campaigns: Campaign[] }, { archived?: boolean } | void>({
       query: (args) => ({ url: '/outreach/campaigns', params: args && args.archived ? { archived: '1' } : {} }),
       providesTags: ['OutreachCampaigns'],
@@ -353,6 +524,12 @@ export const campaignsApi = baseApi.injectEndpoints({
 export const {
   useGetProspectsQuery,
   useEnrichCompaniesMutation,
+  useUpdateProspectMutation,
+  useGetProspectSourcesQuery,
+  useCreateProspectSourceMutation,
+  useUpdateProspectSourceMutation,
+  useDeleteProspectSourceMutation,
+  useRunProspectSourceMutation,
   useGetCampaignsQuery,
   useGetCampaignQuery,
   useCreateCampaignMutation,

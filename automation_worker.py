@@ -51,6 +51,7 @@ FINDER_EVERY = 20
 CAMPAIGN_TICK_EVERY = 30      # cold-outreach campaigns (campaigns/): scheduler pass
 CAMPAIGN_SYNC_EVERY = 120     # read replies by IMAP
 CAMPAIGN_RECONCILE_EVERY = 300
+PROSPECT_SOURCE_CHECK_EVERY = 300  # run scheduled LinkedIn SmartLists every 5 minutes
 STALE_SENDING = timedelta(minutes=10)
 STOP_WAIT_SECONDS = 60   # "stop" command: how long the current step may take before the worker exits anyway
 
@@ -361,12 +362,12 @@ class Worker:
     def run_campaigns(self):
         """Cold-outreach campaigns on their own thread (SMTP / IMAP / AI drafts must not delay the main loop).
         All state is in MongoDB, so this resumes ongoing campaigns after a restart: reconcile first, then ticks."""
-        from campaigns import engine as ce, inbox as ci
+        from campaigns import engine as ce, inbox as ci, prospect_scraper as cps
         from campaigns.store import ensure_indexes as campaign_indexes
         owner = ce.worker_id()
         self._safe(lambda: campaign_indexes(self.db))
         self._safe(lambda: log.info("Campaign reconcile at startup: %s", ce.reconcile(self.db)))
-        last = {"tick": 0.0, "sync": 0.0, "rec": time.monotonic()}
+        last = {"tick": 0.0, "sync": 0.0, "rec": time.monotonic(), "prospects": time.monotonic() - 240.0}
         while not self.stop.is_set():
             now = time.monotonic()
             if now - last["sync"] >= CAMPAIGN_SYNC_EVERY:
@@ -383,6 +384,14 @@ class Worker:
             if now - last["rec"] >= CAMPAIGN_RECONCILE_EVERY:
                 last["rec"] = now
                 self._safe(lambda: ce.reconcile(self.db))
+            if now - last["prospects"] >= PROSPECT_SOURCE_CHECK_EVERY:
+                last["prospects"] = now
+
+                def _scheduled_sources():
+                    res = cps.run_due_scheduled_sources(self.db)
+                    if res:
+                        log.info("Scheduled SmartList run: %s", res)
+                self._safe(_scheduled_sources)
             self.stop.wait(2)
 
     def _safe(self, fn):

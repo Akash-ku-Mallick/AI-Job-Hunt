@@ -52,6 +52,8 @@ const USER_OWNED_COLLECTIONS = [
   'outreach_events',
   'outreach_tasks',
   'outreach_companies',
+  'prospect_sources',
+  'prospect_source_runs',
 ] as const;
 
 async function revokeAllUserSessions(
