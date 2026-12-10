@@ -6,7 +6,6 @@ interface FeatureCardProps {
   title: string;
   description: string;
   tag?: string;
-  index?: number;
 }
 
 export const FeatureCard: React.FC<FeatureCardProps> = ({
@@ -14,35 +13,30 @@ export const FeatureCard: React.FC<FeatureCardProps> = ({
   title,
   description,
   tag,
-  index = 0,
 }) => {
   return (
-    <div
-      className="reveal bg-dark-800 p-6 sm:p-7 rounded-3xl border border-white/[0.06] shadow-dark-sm hover:border-accent/20 hover:shadow-glow-sm transition-all duration-300 group flex flex-col justify-between text-left"
-      style={{ '--stagger-index': index } as React.CSSProperties}
-    >
+    <div className="bg-[#111114] p-6 rounded-xl border border-white/[0.08] shadow-dark-sm flex flex-col justify-between text-left">
       <div>
-        <div className="flex items-center justify-between mb-5">
-          <div className="p-3 rounded-2xl bg-accent/10 text-accent group-hover:bg-accent group-hover:text-white group-hover:scale-105 transition-all duration-200">
-            <Icon className="w-6 h-6" />
+        <div className="flex items-center justify-between gap-3 mb-5">
+          <div className="w-10 h-10 rounded-lg bg-accent/10 border border-accent/20 text-accent flex items-center justify-center shrink-0">
+            <Icon className="w-5 h-5" strokeWidth={1.75} />
           </div>
           {tag && (
-            <span className="px-3 py-1 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider bg-dark-700 text-dark-200 border border-white/[0.06]">
+            <span className="px-2.5 py-1 rounded-md text-xs font-mono bg-dark-800 text-dark-200 border border-white/[0.07]">
               {tag}
             </span>
           )}
         </div>
-        <h3 className="text-lg font-bold text-dark-50 group-hover:text-accent transition-colors mb-2">
+        <h3 className="text-base font-semibold text-dark-50 mb-2 tracking-tight">
           {title}
         </h3>
-        <p className="text-xs sm:text-sm text-dark-200 leading-relaxed font-normal">
+        <p className="text-sm text-dark-200 leading-relaxed font-normal">
           {description}
         </p>
       </div>
 
-      <div className="mt-6 pt-4 border-t border-white/[0.04] flex items-center justify-between text-[11px] font-mono text-dark-300 group-hover:text-accent transition-colors">
-        <span>Autonomous Subsystem</span>
-        <span className="opacity-0 group-hover:opacity-100 transition-opacity">→</span>
+      <div className="mt-6 pt-3.5 border-t border-white/[0.06] text-xs font-mono text-dark-300">
+        Autonomous subsystem
       </div>
     </div>
   );

@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { GitPullRequest, Sparkles, RefreshCw } from 'lucide-react';
+import { GitPullRequest, RefreshCw, ArrowUpRight } from 'lucide-react';
 import SectionHeading from '../common/SectionHeading';
 import ContributorCard from './ContributorCard';
-import ContributorSkeleton from './ContributorSkeleton';
+import BrandLogoLoader from '../common/BrandLogoLoader';
 import { useGetContributorsQuery, Contributor } from '../../store/api/generatedApi';
 
 const FALLBACK_CONTRIBUTORS: Contributor[] = [
@@ -42,11 +42,10 @@ const FALLBACK_CONTRIBUTORS: Contributor[] = [
 export const ContributorsSection: React.FC = () => {
   const { t } = useTranslation();
   const [filter, setFilter] = useState<'all' | 'maintainers' | 'community'>('all');
-  const { data: serverContributors, isLoading, refetch } = useGetContributorsQuery();
+  const { data: serverContributors, isLoading, isFetching, refetch } = useGetContributorsQuery();
 
-  const contributors = serverContributors && serverContributors.length > 0
-    ? serverContributors
-    : FALLBACK_CONTRIBUTORS;
+  const hasLiveData = Boolean(serverContributors && serverContributors.length > 0);
+  const contributors = hasLiveData ? serverContributors! : FALLBACK_CONTRIBUTORS;
 
   const filteredContributors = contributors.filter((c) => {
     if (filter === 'maintainers') return c.badges.includes('Maintainer') || c.badges.includes('Core');
@@ -55,80 +54,88 @@ export const ContributorsSection: React.FC = () => {
   });
 
   return (
-    <section id="contributors" className="py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto relative z-10">
+    <section id="contributors" className="py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto relative z-10">
       <SectionHeading
         tag={t('contributors.tag', 'Community')}
         heading={t('contributors.heading', 'Built by Maintainers & Contributors')}
         subheading={t(
           'contributors.subheading',
-          'Thank you to the developers making open-source career automation accessible to all.'
+          'Thank you to everyone contributing to this source-available personal career automation platform.'
         )}
       />
 
-      <div className="reveal flex flex-col sm:flex-row items-center justify-between gap-4 mb-10">
-        <div className="flex items-center gap-1.5 p-1.5 rounded-2xl bg-dark-800 border border-white/[0.06] shadow-sm">
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mb-8">
+        <div
+          role="group"
+          aria-label="Filter contributors"
+          className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#111114] border border-white/[0.08]"
+        >
           {(['all', 'maintainers', 'community'] as const).map((f) => (
             <button
               key={f}
               type="button"
+              aria-pressed={filter === f}
               onClick={() => setFilter(f)}
-              className={`px-4 py-2 rounded-xl text-xs font-mono font-bold transition-all ${
+              className={`ui-btn px-3.5 py-2 min-h-[36px] rounded-lg text-xs font-mono font-medium cursor-pointer ${
                 filter === f
-                  ? 'bg-accent text-white shadow-glow-sm'
-                  : 'text-dark-300 hover:text-dark-50'
+                  ? 'bg-accent text-white'
+                  : 'text-dark-200 hover:text-dark-50 hover:bg-dark-800'
               }`}
             >
               {f === 'all'
-                ? t('contributors.allFilter', 'All Contributors')
+                ? t('contributors.allFilter', 'All')
                 : f === 'maintainers'
                 ? t('contributors.coreFilter', 'Core Maintainers')
-                : t('contributors.docsFilter', 'Community & Docs')}
+                : t('contributors.docsFilter', 'Docs & Support')}
             </button>
           ))}
         </div>
 
-        <div className="flex items-center gap-2 text-[11px] font-mono font-semibold text-dark-300">
-          <span className="flex h-2.5 w-2.5 relative">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent opacity-75" />
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-accent" />
-          </span>
-          <span>RTK Query Connected</span>
+        <div className="flex items-center gap-2.5 text-xs font-mono text-dark-300">
+          <span
+            className={`inline-block h-2 w-2 rounded-full ${
+              hasLiveData ? 'bg-emerald-400' : 'bg-dark-400'
+            }`}
+            aria-hidden="true"
+          />
+          <span>{hasLiveData ? 'Live roster synced' : 'Snapshot roster'}</span>
           <button
             type="button"
             onClick={() => refetch()}
-            className="p-1 rounded text-dark-400 hover:text-accent"
-            title="Refresh Contributors"
+            aria-label="Refresh contributors"
+            className="ui-btn inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#111114] hover:bg-dark-800 border border-white/[0.08] text-dark-200 hover:text-dark-50 cursor-pointer"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${isFetching ? 'motion-safe:animate-spin' : ''}`}
+              strokeWidth={1.75}
+            />
           </button>
         </div>
       </div>
 
       {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          <ContributorSkeleton />
-          <ContributorSkeleton />
-          <ContributorSkeleton />
+        <div className="py-12 flex justify-center">
+          <BrandLogoLoader size="md" label="Loading contributors..." />
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 reveal-stagger">
-          {filteredContributors.map((c, idx) => (
-            <ContributorCard key={c.id} contributor={c} index={idx} />
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filteredContributors.map((c) => (
+            <ContributorCard key={c.id} contributor={c} />
           ))}
         </div>
       )}
 
-      <div className="reveal mt-14 p-8 sm:p-10 rounded-3xl bg-dark-800 border border-white/[0.06] shadow-dark-md flex flex-col sm:flex-row items-center justify-between text-left gap-6">
+      <div className="mt-10 p-6 sm:p-8 rounded-2xl bg-[#111114] border border-white/[0.08] shadow-dark-sm flex flex-col sm:flex-row items-start sm:items-center justify-between text-left gap-6">
         <div className="space-y-1.5">
-          <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase text-accent">
-            <GitPullRequest className="w-4 h-4" />
+          <div className="flex items-center gap-2 text-xs font-mono font-medium text-accent-light">
+            <GitPullRequest className="w-4 h-4" strokeWidth={1.75} />
             <span>Contribute to AI-Job-Hunt-Agent</span>
           </div>
-          <h4 className="text-lg font-black text-dark-50">
-            Want to build portals, improve scrapers, or add languages?
-          </h4>
-          <p className="text-xs text-dark-200 max-w-xl font-normal leading-relaxed">
-            We welcome open-source contributions! Check out our open issues or submit a pull request.
+          <h3 className="text-lg font-semibold text-dark-50">
+            Want to build portal scrapers, improve queues, or add locales?
+          </h3>
+          <p className="text-sm text-dark-200 max-w-xl font-normal leading-relaxed">
+            Open-source contributions are welcome. Review open issues or submit a pull request on GitHub.
           </p>
         </div>
 
@@ -136,10 +143,10 @@ export const ContributorsSection: React.FC = () => {
           href="https://github.com/Akash-ku-Mallick/AI-Job-Hunt"
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-accent text-white text-xs font-bold hover:bg-accent-hover transition-all whitespace-nowrap shadow-glow-sm hover:shadow-glow-md"
+          className="ui-btn ui-btn-lift inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-semibold whitespace-nowrap shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
         >
-          <Sparkles className="w-4 h-4 text-white" />
           <span>Open GitHub PR</span>
+          <ArrowUpRight className="w-4 h-4" strokeWidth={1.75} />
         </a>
       </div>
     </section>

@@ -16,34 +16,34 @@ export const ArchitectureSection: React.FC = () => {
     },
     {
       icon: Globe2,
-      title: t('architecture.step2', 'Scraping & Job Parsing'),
-      description: t('architecture.step2Desc', 'Collects structured role details from LinkedIn, Indeed, and portals.'),
-      tool: 'browser-act',
+      title: t('architecture.step2', '6-Portal & Intent Scraping'),
+      description: t('architecture.step2Desc', 'Collects jobs across 6 boards and scrapes intent-based LinkedIn HR SmartLists.'),
+      tool: '6 boards & intent',
     },
     {
       icon: Cpu,
-      title: t('architecture.step3', 'Groq / Ollama Evaluation'),
-      description: t('architecture.step3Desc', 'Scores match, writes tailored bullets, and drafts cover letters.'),
-      tool: 'Llama 3.2',
+      title: t('architecture.step3', 'AI Engine Failover Queue'),
+      description: t('architecture.step3Desc', 'Routes Groq, OpenRouter & Ollama to score fit, tailor CVs, and draft subjects.'),
+      tool: 'Queue & credits',
     },
     {
       icon: FileCheck2,
-      title: t('architecture.step4', 'Dual Compiler Engine'),
-      description: t('architecture.step4Desc', 'Generates styled PDF and Word files under clean folder structures.'),
+      title: t('architecture.step4', 'Dual Compiler & Outreach'),
+      description: t('architecture.step4Desc', 'Generates PDF & Word resumes and schedules multi-step outreach campaigns.'),
       tool: 'reportlab & docx',
     },
     {
       icon: MailSearch,
-      title: t('architecture.step5', 'Recruiter Watcher & Sheets'),
-      description: t('architecture.step5Desc', 'Logs tracking data to Google Sheets and listens for interview emails.'),
-      tool: 'IMAP & Sheets API',
+      title: t('architecture.step5', 'Watcher, Reports & Push'),
+      description: t('architecture.step5Desc', 'Tracks Message-ID replies, builds HTML reports, and sends Quick Tunnel / FCM alerts.'),
+      tool: 'IMAP, tunnel & FCM',
     },
   ];
 
   return (
-    <section id="architecture" className="py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto relative z-10">
+    <section id="architecture" className="py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto relative z-10">
       <SectionHeading
-        tag={t('architecture.tag', 'Under The Hood')}
+        tag={t('architecture.tag', 'Under the hood')}
         heading={t('architecture.heading', 'Resilient Batch Processing Pipeline')}
         subheading={t(
           'architecture.subheading',
@@ -51,9 +51,9 @@ export const ArchitectureSection: React.FC = () => {
         )}
       />
 
-      <div className="flex flex-col lg:flex-row items-stretch gap-4 relative reveal-stagger">
+      <div className="flex flex-col lg:flex-row items-stretch gap-3">
         {steps.map((step, idx) => (
-          <React.Fragment key={idx}>
+          <React.Fragment key={step.tool}>
             <PipelineStep
               stepNumber={idx + 1}
               icon={step.icon}
@@ -61,26 +61,27 @@ export const ArchitectureSection: React.FC = () => {
               description={step.description}
               tool={step.tool}
               isLast={idx === steps.length - 1}
-              index={idx}
             />
             {idx < steps.length - 1 && (
-              <div className="hidden lg:flex items-center text-accent/40">
-                <ArrowRight className="w-5 h-5" />
+              <div className="hidden lg:flex items-center text-dark-400 shrink-0" aria-hidden="true">
+                <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
               </div>
             )}
           </React.Fragment>
         ))}
       </div>
 
-      <div className="reveal mt-12 p-6 rounded-3xl bg-dark-800 border border-white/[0.06] shadow-dark-sm flex flex-col sm:flex-row items-center justify-between text-left gap-4">
+      <div className="mt-8 p-6 rounded-xl bg-[#111114] border border-white/[0.08] shadow-dark-sm flex flex-col sm:flex-row items-start sm:items-center justify-between text-left gap-4">
         <div>
-          <div className="text-xs font-mono uppercase font-bold text-accent mb-1">Idempotency & Token Conservation</div>
-          <p className="text-xs text-dark-200 max-w-3xl">
-            The orchestrator automatically skips already-processed roles where outputs exist, saving Groq/Ollama tokens and preventing duplicate submissions.
+          <div className="text-xs font-mono font-medium text-accent-light mb-1">
+            Idempotency, failover &amp; credit conservation
+          </div>
+          <p className="text-sm text-dark-200 max-w-3xl leading-relaxed">
+            The orchestrator skips already-processed roles and automatically fails over across your Groq, OpenRouter, and local Ollama queue on 429 limits while logging per-user spend.
           </p>
         </div>
-        <div className="text-xs font-mono font-bold px-3.5 py-1.5 rounded-full bg-accent/10 text-accent border border-accent/20 whitespace-nowrap">
-          Deterministic Caching
+        <div className="text-xs font-mono font-medium px-3 py-1.5 rounded-md bg-accent/10 text-accent-light border border-accent/20 whitespace-nowrap shrink-0">
+          Deterministic caching
         </div>
       </div>
     </section>

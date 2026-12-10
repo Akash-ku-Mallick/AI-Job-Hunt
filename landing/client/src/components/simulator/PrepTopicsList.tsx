@@ -11,30 +11,30 @@ export const PrepTopicsList: React.FC<PrepTopicsListProps> = ({
   title = 'Recommended Interview Prep Topics',
 }) => {
   return (
-    <div className="p-6 rounded-3xl bg-dark-700 border border-white/[0.04] shadow-dark-sm text-left">
-      <div className="flex items-center gap-2 mb-4">
-        <div className="p-1.5 rounded-lg bg-accent/10 text-accent">
-          <BookOpen className="w-4 h-4" />
+    <div className="p-5 rounded-xl bg-dark-800 border border-white/[0.06] text-left">
+      <div className="flex items-center gap-2 mb-3.5">
+        <div className="w-7 h-7 rounded-md bg-accent/10 border border-accent/20 text-accent flex items-center justify-center">
+          <BookOpen className="w-3.5 h-3.5" strokeWidth={1.75} />
         </div>
-        <h4 className="text-xs font-bold uppercase tracking-wider text-dark-50">
+        <h4 className="text-xs font-medium text-dark-50">
           {title}
         </h4>
       </div>
-      <div className="space-y-2.5">
-        {topics.map((topic, idx) => (
-          <div
-            key={idx}
-            className="flex items-start gap-3 p-3 rounded-2xl bg-dark-800/50 border border-white/[0.04] hover:border-accent/20 transition-colors"
+      <ul className="space-y-2">
+        {topics.map((topic) => (
+          <li
+            key={topic}
+            className="flex items-start gap-3 p-3 rounded-lg bg-dark-900/70 border border-white/[0.06]"
           >
-            <div className="p-1 mt-0.5 rounded-full bg-accent text-white">
-              <Check className="w-3 h-3" />
-            </div>
-            <span className="text-xs text-dark-50 font-medium leading-relaxed">
+            <span className="w-5 h-5 mt-0.5 rounded-full bg-accent text-white flex items-center justify-center shrink-0">
+              <Check className="w-3 h-3" strokeWidth={2} />
+            </span>
+            <span className="text-xs text-dark-100 font-normal leading-relaxed">
               {topic}
             </span>
-          </div>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 };

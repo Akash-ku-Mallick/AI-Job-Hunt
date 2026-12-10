@@ -1,85 +1,98 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Sparkles, Github, Heart, ExternalLink } from 'lucide-react';
+import { Github, ExternalLink } from 'lucide-react';
 import LanguageSelector from '../common/LanguageSelector';
 
 export const Footer: React.FC = () => {
   const { t } = useTranslation();
 
   return (
-    <footer className="border-t border-white/[0.06] bg-dark-950 text-dark-100 py-14 px-4 sm:px-6 lg:px-8 relative z-10">
+    <footer className="border-t border-white/[0.07] bg-dark-950 text-dark-100 py-14 px-4 sm:px-6 lg:px-8 relative z-10">
       <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-4 gap-10 mb-12">
         <div className="md:col-span-2 space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-accent text-white">
-              <Sparkles className="w-4 h-4" />
-            </div>
-            <span className="font-black text-lg tracking-tight text-dark-50">
-              AI-Job-Hunt<span className="text-accent">-Agent</span>
-            </span>
-          </div>
-          <p className="text-xs sm:text-sm text-dark-200 max-w-md leading-relaxed font-normal">
+          <a href="#" aria-label="Back to top" className="inline-block rounded-lg">
+            <img
+              src="/cover.svg"
+              alt="AI Job Hunt Agent"
+              className="h-11 w-auto max-w-full rounded-lg border border-white/[0.08]"
+            />
+          </a>
+          <p className="text-sm text-dark-200 max-w-md leading-relaxed">
             {t(
               'footer.tagline',
-              'Autonomous, strictly factual AI career operations for developers. Open-source, zero-hallucination, and built for modern engineering pipelines.'
+              'Autonomous, strictly factual AI career operations. Source-available, zero-hallucination, and built for modern engineering pipelines.'
             )}
           </p>
-          <div className="flex items-center gap-3 pt-2">
+          <div className="pt-1">
             <a
               href="https://github.com/Akash-ku-Mallick/AI-Job-Hunt"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-dark-800 border border-white/[0.06] text-xs font-semibold text-dark-100 hover:border-accent/30 transition-colors shadow-sm"
+              className="ui-btn inline-flex items-center gap-2 px-3.5 py-2 min-h-[36px] rounded-lg bg-dark-800 border border-white/[0.08] text-xs font-medium text-dark-100 hover:bg-dark-700 hover:border-white/[0.14]"
             >
-              <Github className="w-3.5 h-3.5 text-dark-300" />
-              <span>Source Repository</span>
-              <ExternalLink className="w-3 h-3 text-dark-400" />
+              <Github className="w-3.5 h-3.5 text-dark-200" strokeWidth={1.75} />
+              <span>Source repository</span>
+              <ExternalLink className="w-3 h-3 text-dark-300" strokeWidth={1.75} />
             </a>
           </div>
         </div>
 
         <div>
-          <h4 className="text-xs font-bold uppercase tracking-wider text-dark-50 mb-4">
-            {t('footer.quickLinks', 'Quick Links')}
-          </h4>
-          <ul className="space-y-2.5 text-xs font-medium">
-            <li><a href="#features" className="hover:text-accent transition-colors">{t('nav.features', 'Core Features')}</a></li>
-            <li><a href="#simulator" className="hover:text-accent transition-colors">{t('nav.simulator', 'Match Simulator')}</a></li>
-            <li><a href="#architecture" className="hover:text-accent transition-colors">{t('nav.architecture', 'Batch Pipeline')}</a></li>
-            <li><a href="#contributors" className="hover:text-accent transition-colors">{t('nav.contributors', 'Project Contributors')}</a></li>
+          <h3 className="text-xs font-medium text-dark-50 mb-4">
+            {t('footer.quickLinks', 'Quick links')}
+          </h3>
+          <ul className="space-y-2.5 text-sm text-dark-200">
+            <li>
+              <a href="#features" className="hover:text-dark-50 transition-colors duration-150">
+                {t('nav.features', 'Features')}
+              </a>
+            </li>
+            <li>
+              <a href="#simulator" className="hover:text-dark-50 transition-colors duration-150">
+                {t('nav.simulator', 'Match Simulator')}
+              </a>
+            </li>
+            <li>
+              <a href="#architecture" className="hover:text-dark-50 transition-colors duration-150">
+                {t('nav.architecture', 'Architecture')}
+              </a>
+            </li>
+            <li>
+              <a href="#contributors" className="hover:text-dark-50 transition-colors duration-150">
+                {t('nav.contributors', 'Contributors')}
+              </a>
+            </li>
           </ul>
         </div>
 
         <div>
-          <h4 className="text-xs font-bold uppercase tracking-wider text-dark-50 mb-4">
+          <h3 className="text-xs font-medium text-dark-50 mb-4">
             Language
-          </h4>
+          </h3>
           <div className="mb-3">
-            <LanguageSelector />
+            <LanguageSelector placement="top" />
           </div>
-          <p className="text-[11px] text-dark-200 leading-relaxed">
-            Supports English, Hindi, and Odia for global and regional accessibility.
+          <p className="text-xs text-dark-300 leading-relaxed">
+            Supports 9 international and Indian languages (EN, ES, FR, DE, HI, BN, TA, TE, OR).
           </p>
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto pt-8 border-t border-white/[0.04] flex flex-col sm:flex-row items-center justify-between text-xs gap-4">
-        <div className="flex items-center gap-1 text-dark-200">
-          <span>Designed with</span>
-          <Heart className="w-3.5 h-3.5 text-accent fill-accent" />
-          <span>by</span>
+      <div className="max-w-7xl mx-auto pt-8 border-t border-white/[0.06] flex flex-col sm:flex-row items-center justify-between text-xs gap-4">
+        <div className="text-dark-200">
+          Built by{' '}
           <a
             href="https://github.com/Akash-ku-Mallick"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-dark-50 font-bold hover:underline ml-1"
+            className="text-dark-50 font-medium hover:underline"
           >
             Akash Kumar Mallick
-          </a>
-          <span>& Contributors</span>
+          </a>{' '}
+          and contributors
         </div>
-        <div className="text-[11px] text-dark-300 font-mono">
-          {t('footer.license', 'Released under the MIT License.')}
+        <div className="text-xs text-dark-300 font-mono">
+          {t('footer.license', 'Copyright © 2026 Akash Kumar Mallick · Source-Available (Personal Use Only).')}
         </div>
       </div>
     </footer>

@@ -8,7 +8,6 @@ interface PipelineStepProps {
   description: string;
   tool: string;
   isLast?: boolean;
-  index?: number;
 }
 
 export const PipelineStep: React.FC<PipelineStepProps> = ({
@@ -18,38 +17,34 @@ export const PipelineStep: React.FC<PipelineStepProps> = ({
   description,
   tool,
   isLast = false,
-  index = 0,
 }) => {
   return (
-    <div
-      className="reveal flex flex-col items-center flex-1 w-full text-center relative group"
-      style={{ '--stagger-index': index } as React.CSSProperties}
-    >
-      <div className="w-full bg-dark-800 p-6 rounded-3xl border border-white/[0.06] shadow-dark-sm group-hover:border-accent/20 group-hover:shadow-glow-sm transition-all flex flex-col items-center">
-        <div className="flex items-center justify-between w-full mb-4">
-          <span className="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-accent/10 text-accent border border-accent/20">
-            STEP 0{stepNumber}
+    <div className="flex flex-col items-center flex-1 w-full text-left">
+      <div className="w-full h-full bg-[#111114] p-5 rounded-xl border border-white/[0.08] shadow-dark-sm flex flex-col">
+        <div className="flex items-center justify-between gap-2 w-full mb-4">
+          <span className="text-xs font-mono font-medium tabular-nums px-2 py-0.5 rounded-md bg-accent/10 text-accent-light border border-accent/20">
+            Step 0{stepNumber}
           </span>
-          <span className="text-[10px] font-mono font-semibold text-dark-300">
+          <span className="text-xs font-mono text-dark-300 truncate">
             {tool}
           </span>
         </div>
 
-        <div className="p-3.5 rounded-2xl bg-accent/10 text-accent group-hover:bg-accent group-hover:text-white group-hover:scale-105 transition-all mb-3.5">
-          <Icon className="w-6 h-6" />
+        <div className="w-10 h-10 rounded-lg bg-accent/10 border border-accent/20 text-accent flex items-center justify-center mb-3.5">
+          <Icon className="w-5 h-5" strokeWidth={1.75} />
         </div>
 
-        <h4 className="text-sm font-bold text-dark-50 mb-1.5 group-hover:text-accent transition-colors">
+        <h3 className="text-sm font-semibold text-dark-50 mb-1.5">
           {title}
-        </h4>
+        </h3>
         <p className="text-xs text-dark-200 leading-relaxed">
           {description}
         </p>
       </div>
 
       {!isLast && (
-        <div className="lg:hidden my-2 text-accent/40">
-          <ArrowDown className="w-4 h-4" />
+        <div className="lg:hidden my-2 text-dark-400" aria-hidden="true">
+          <ArrowDown className="w-4 h-4" strokeWidth={1.75} />
         </div>
       )}
     </div>

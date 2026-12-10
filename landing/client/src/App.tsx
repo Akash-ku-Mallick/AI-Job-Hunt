@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect } from 'react';
+import React, { Suspense } from 'react';
 import Navbar from './components/layout/Navbar';
 import Footer from './components/layout/Footer';
 import SkeletonLoader from './components/common/SkeletonLoader';
@@ -10,89 +10,52 @@ const ArchitectureSection = React.lazy(() => import('./components/architecture/A
 const ContributorsSection = React.lazy(() => import('./components/contributors/ContributorsSection'));
 const FeedbackSection = React.lazy(() => import('./components/feedback/FeedbackSection'));
 
-function useScrollReveal() {
-  useEffect(() => {
-    const io = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('revealed');
-            io.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.08, rootMargin: '0px 0px -20px 0px' }
-    );
-
-    function observeNew() {
-      document
-        .querySelectorAll('.reveal:not(.revealed), .reveal-left:not(.revealed), .reveal-right:not(.revealed), .reveal-scale:not(.revealed)')
-        .forEach((el) => io.observe(el));
-    }
-
-    observeNew();
-
-    // Watch for lazy-loaded components adding new .reveal elements
-    const mo = new MutationObserver(observeNew);
-    mo.observe(document.body, { childList: true, subtree: true });
-
-    return () => {
-      io.disconnect();
-      mo.disconnect();
-    };
-  }, []);
-}
+const CAPABILITIES_STRIP = [
+  'Zero-hallucination CV tailoring',
+  'Groq, OpenRouter & Ollama queue',
+  '6 portal scrapers',
+  'LinkedIn intent SmartLists',
+  'PDF & DOCX synthesis',
+  'Message-ID IMAP watcher',
+  'HTML run reports',
+  'Cloudflare Quick Tunnel',
+  'FCM web push & Telegram',
+  'MCP server',
+];
 
 export default function App() {
-  useScrollReveal();
-
   return (
-    <div className="min-h-screen bg-dark-900 text-dark-50 relative overflow-hidden flex flex-col font-sans">
-      {/* Animated dot background */}
-      <div className="fixed inset-0 pointer-events-none z-0 dot-bg-animated" />
+    <div className="min-h-screen bg-dark-900 text-dark-50 relative flex flex-col font-sans">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
 
-      {/* Ambient glow orbs */}
-      <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
-        <div className="absolute -top-40 left-1/4 w-[600px] h-[600px] bg-accent/5 rounded-full blur-[180px]" />
-        <div className="absolute top-1/2 -right-32 w-[500px] h-[500px] bg-cyan/5 rounded-full blur-[160px]" />
-        <div className="absolute bottom-10 left-10 w-[450px] h-[450px] bg-accent/3 rounded-full blur-[150px]" />
-      </div>
+      {/* Subtle static dot grid */}
+      <div className="fixed inset-0 pointer-events-none z-0 dot-bg opacity-60" aria-hidden="true" />
 
       <Navbar />
 
-      <main className="relative z-10 flex-1">
+      <main id="main-content" tabIndex={-1} className="relative z-10 flex-1 outline-none">
         <Suspense fallback={<SkeletonLoader type="terminal" className="my-24 max-w-4xl mx-auto" />}>
           <HeroSection />
         </Suspense>
 
-        {/* Marquee Divider */}
-        <div className="relative overflow-hidden py-6 border-y border-white/[0.04]">
-          <div className="marquee-track">
-            {[...Array(2)].map((_, i) => (
-              <div key={i} className="flex items-center gap-8 px-4 whitespace-nowrap">
-                {[
-                  'Zero-Hallucination AI',
-                  'ATS Optimized',
-                  'Open Source',
-                  'Autonomous Agent',
-                  'PDF & DOCX',
-                  'IMAP Listener',
-                  'Groq & Ollama',
-                  'Browser Automation',
-                  'Google Sheets Sync',
-                  'Real-Time Matching',
-                ].map((text, j) => (
-                  <React.Fragment key={j}>
-                    <span className="text-sm font-bold text-dark-200 tracking-wide uppercase">
-                      {text}
-                    </span>
-                    <span className="w-1.5 h-1.5 rounded-full bg-accent/40" />
-                  </React.Fragment>
-                ))}
-              </div>
-            ))}
+        {/* Calm Capability Strip */}
+        <section
+          aria-label="Platform capabilities"
+          className="border-y border-white/[0.07] bg-[#111114]/70"
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+            <ul className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs font-mono text-dark-200">
+              {CAPABILITIES_STRIP.map((item) => (
+                <li key={item} className="flex items-center gap-2">
+                  <span className="w-1.5 h-1.5 rounded-full bg-accent/70 shrink-0" aria-hidden="true" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
           </div>
-        </div>
+        </section>
 
         <Suspense fallback={<SkeletonLoader type="section" />}>
           <FeaturesSection />

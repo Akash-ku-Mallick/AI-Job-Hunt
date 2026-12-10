@@ -1,23 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Sparkles, ArrowRight, Users, Star } from 'lucide-react';
+import { ArrowRight, Users } from 'lucide-react';
 import HeroTerminal from './HeroTerminal';
+import HeroPipelineFlow from './HeroPipelineFlow';
 import MetricBadges from './MetricBadges';
-import { BronzeActionCards } from '../common/VisualCards';
 import { CandidateStudyIllustration } from '../common/Illustrations';
-
-const ROTATING_WORDS = ['Zero-Hallucination', 'Autonomous', 'Open-Source', 'Factual'];
 
 export const HeroSection: React.FC = () => {
   const { t } = useTranslation();
-  const [wordIndex, setWordIndex] = useState(0);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setWordIndex((prev) => (prev + 1) % ROTATING_WORDS.length);
-    }, 2500);
-    return () => clearInterval(timer);
-  }, []);
 
   const handleScrollTo = (id: string) => {
     const el = document.getElementById(id);
@@ -27,86 +17,61 @@ export const HeroSection: React.FC = () => {
   };
 
   return (
-    <section className="relative pt-32 pb-20 px-4 sm:px-6 lg:px-8 text-center overflow-hidden">
-      {/* Radial gradient glow behind hero */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[900px] h-[600px] bg-gradient-radial from-accent/8 via-transparent to-transparent rounded-full blur-[100px] pointer-events-none" />
-      <div className="absolute top-1/3 right-1/4 w-[350px] h-[300px] bg-cyan/5 rounded-full blur-[120px] pointer-events-none" />
-
-      <div className="max-w-5xl mx-auto relative z-10">
-        {/* Top Feature Pill */}
-        <div className="reveal inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-accent/10 border border-accent/20 shadow-glow-sm mb-6">
-          <Sparkles className="w-3.5 h-3.5 text-accent" />
-          <span className="text-xs font-mono font-bold text-accent">
-            {t('hero.badge', 'Autonomous AI Career Operations')}
+    <section className="relative pt-28 sm:pt-32 pb-16 px-4 sm:px-6 lg:px-8 text-center">
+      <div className="max-w-6xl mx-auto relative z-10">
+        {/* Category-first Headline (Lead) */}
+        <h1 className="hero-enter-lead max-w-4xl mx-auto text-4xl sm:text-5xl lg:text-6xl font-semibold tracking-[-0.025em] text-dark-50 mb-5 leading-[1.08]">
+          {t('hero.titlePrefix', 'Autonomous job search with')}{' '}
+          <span className="text-accent">
+            {t('hero.titleHighlight', 'Zero-Hallucination AI')}
           </span>
-          <span className="flex h-1.5 w-1.5 relative">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent opacity-75" />
-            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-accent" />
-          </span>
-        </div>
-
-        {/* Main Headline with Rotating Word */}
-        <h1 className="reveal text-4xl sm:text-6xl lg:text-7xl font-black tracking-tight text-dark-50 mb-6 leading-[1.1]">
-          {t('hero.titlePrefix', 'Supercharge Your Job Search with')}{' '}
-          <span className="text-gradient-accent inline-block transition-all duration-500" key={wordIndex}>
-            {ROTATING_WORDS[wordIndex]}
-          </span>
-          {' '}AI
         </h1>
 
-        {/* Subtitle */}
-        <p className="reveal max-w-3xl mx-auto text-base sm:text-lg text-dark-200 mb-8 leading-relaxed font-normal">
+        {/* Support Subtitle */}
+        <p className="hero-enter-support max-w-2xl mx-auto text-base sm:text-lg text-dark-200 mb-8 leading-relaxed font-normal">
           {t(
             'hero.subtitle',
-            'An autonomous open-source agent that extracts your master CV, tailors resumes with 100% factual accuracy, compiles print-ready PDFs & Word docs, and tracks recruiter communications.'
+            'A source-available autonomous career platform that extracts your master CV, routes Groq, OpenRouter & Ollama models via a unified priority queue, compiles PDF & Word docs, automates outreach, and publishes live HTML run reports.'
           )}
         </p>
 
-        {/* Button Matrix */}
-        <div className="reveal flex flex-wrap items-center justify-center gap-3.5 mb-12">
+        {/* Primary & Secondary Actions */}
+        <div className="hero-enter-actions flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 mb-10 max-w-md sm:max-w-none mx-auto">
           <button
             type="button"
             onClick={() => handleScrollTo('simulator')}
-            className="inline-flex items-center justify-center gap-2 px-7 py-3 rounded-full bg-accent text-white font-bold text-sm shadow-glow-md hover:bg-accent-hover hover:shadow-glow-lg active:bg-orange-700 transition-all"
+            className="ui-btn ui-btn-lift inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[44px] rounded-lg bg-accent hover:bg-accent-hover text-white font-semibold text-sm shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] cursor-pointer"
           >
-            <span>{t('hero.ctaPrimary', 'Explore Live Simulator')}</span>
-            <ArrowRight className="w-4 h-4" />
+            <span>{t('hero.ctaPrimary', 'Try Match Simulator')}</span>
+            <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
           </button>
 
           <button
             type="button"
             onClick={() => handleScrollTo('contributors')}
-            className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-dark-800 hover:bg-dark-700 border border-white/[0.08] hover:border-white/[0.12] text-dark-100 font-semibold text-sm transition-all shadow-sm"
+            className="ui-btn inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] rounded-lg bg-dark-800 hover:bg-dark-700 border border-white/[0.08] hover:border-white/[0.14] text-dark-100 font-medium text-sm cursor-pointer"
           >
-            <Users className="w-4 h-4 text-dark-300" />
+            <Users className="w-4 h-4 text-dark-200" strokeWidth={1.75} />
             <span>{t('hero.ctaSecondary', 'View Contributors')}</span>
           </button>
-
-          <a
-            href="https://github.com/Akash-ku-Mallick/AI-Job-Hunt"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full border border-white/[0.08] hover:border-accent/30 text-dark-200 hover:text-accent font-semibold text-sm transition-all"
-          >
-            <Star className="w-4 h-4 text-accent" />
-            <span>Star on GitHub</span>
-          </a>
         </div>
 
-        {/* Action Cards */}
-        <div className="reveal-scale">
-          <BronzeActionCards />
+        {/* Interactive Pipeline Walkthrough (Hero Visual Moment) */}
+        <div className="hero-enter-visual">
+          <HeroPipelineFlow />
         </div>
 
-        {/* Terminal + Illustration */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center my-10">
-          <div className="lg:col-span-8 reveal-left">
+        {/* Runtime Terminal + Architecture Overview */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch my-10">
+          <div className="lg:col-span-8">
             <HeroTerminal />
           </div>
-          <div className="lg:col-span-4 reveal-right bg-dark-800 p-6 rounded-3xl border border-white/[0.06] shadow-dark-sm flex flex-col items-center justify-center">
-            <CandidateStudyIllustration className="w-full max-w-[240px] h-auto mb-3" />
-            <div className="text-xs font-bold text-dark-50">Autonomous Agent at Work</div>
-            <div className="text-[11px] text-dark-300 font-mono">Tailoring CV & Listening on IMAP</div>
+          <div className="lg:col-span-4 bg-[#111114] p-6 rounded-2xl border border-white/[0.08] shadow-dark-sm flex flex-col items-center justify-center text-center">
+            <CandidateStudyIllustration className="w-full max-w-[220px] h-auto mb-4" />
+            <div className="text-sm font-semibold text-dark-50">Autonomous pipeline worker</div>
+            <div className="text-xs text-dark-300 font-mono mt-1">
+              AI queue, CV tailoring &amp; IMAP watcher
+            </div>
           </div>
         </div>
 

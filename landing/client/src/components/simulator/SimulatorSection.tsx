@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Sparkles, Briefcase, FileCode, CheckCircle2, ChevronRight } from 'lucide-react';
+import { Briefcase, FileCode, CheckCircle2, ChevronRight } from 'lucide-react';
 import SectionHeading from '../common/SectionHeading';
 import ScoreMeter from './ScoreMeter';
 import PrepTopicsList from './PrepTopicsList';
@@ -77,7 +77,7 @@ export const SimulatorSection: React.FC = () => {
   const currentJob = SAMPLE_JOBS.find((j) => j.id === selectedJobId) || SAMPLE_JOBS[0];
 
   return (
-    <section id="simulator" className="py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto relative z-10">
+    <section id="simulator" className="py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto relative z-10">
       <SectionHeading
         tag={t('simulator.tag', 'Interactive Demo')}
         heading={t('simulator.heading', 'Try the AI Match Evaluator')}
@@ -87,23 +87,24 @@ export const SimulatorSection: React.FC = () => {
         )}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Job Selector */}
-        <div className="lg:col-span-5 space-y-4 text-left reveal-left">
-          <div className="text-xs font-mono font-bold uppercase tracking-wider text-dark-200 flex items-center gap-2">
-            <Briefcase className="w-4 h-4 text-accent" />
+        <div className="lg:col-span-5 space-y-4 text-left">
+          <div className="text-xs font-mono font-medium text-dark-200 flex items-center gap-2">
+            <Briefcase className="w-4 h-4 text-accent" strokeWidth={1.75} />
             <span>{t('simulator.selectJob', 'Select Target Role')}</span>
           </div>
 
           <NatureSelect
+            id="simulator-role-select"
             aria-label={t('simulator.selectJob', 'Select Target Role')}
             options={SAMPLE_JOBS.map((j) => ({
               value: j.id,
-              label: `${j.title} \u2022 ${j.company}`,
+              label: `${j.title} · ${j.company}`,
             }))}
             value={{
               value: currentJob.id,
-              label: `${currentJob.title} \u2022 ${currentJob.company}`,
+              label: `${currentJob.title} · ${currentJob.company}`,
             }}
             onChange={(selected) => {
               if (selected) {
@@ -112,46 +113,53 @@ export const SimulatorSection: React.FC = () => {
             }}
           />
 
-          <div className="space-y-3 pt-2">
+          <div className="space-y-2.5 pt-1">
             {SAMPLE_JOBS.map((job) => {
               const isSelected = job.id === selectedJobId;
               return (
                 <button
                   key={job.id}
                   type="button"
+                  aria-pressed={isSelected}
                   onClick={() => setSelectedJobId(job.id)}
-                  className={`w-full p-4 rounded-3xl border text-left transition-all duration-200 flex items-center justify-between ${
+                  className={`ui-btn w-full p-4 rounded-xl border text-left flex items-center justify-between gap-3 cursor-pointer ${
                     isSelected
-                      ? 'bg-accent/10 border-accent/30 shadow-glow-sm'
-                      : 'bg-dark-800 border-white/[0.06] hover:border-white/[0.1] hover:bg-dark-700'
+                      ? 'bg-accent/10 border-accent/40'
+                      : 'bg-[#111114] border-white/[0.08] hover:border-white/[0.14] hover:bg-dark-800'
                   }`}
                 >
-                  <div>
-                    <div className="text-sm font-bold text-dark-50 mb-1">{job.title}</div>
-                    <div className="text-xs text-dark-200 flex items-center gap-2 font-medium">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-dark-50 mb-1 truncate">
+                      {job.title}
+                    </div>
+                    <div className="text-xs text-dark-200 flex items-center gap-2">
                       <span>{job.company}</span>
-                      <span className="text-dark-500">&bull;</span>
-                      <span className="font-mono text-[11px]">{job.location}</span>
+                      <span className="text-dark-400" aria-hidden="true">·</span>
+                      <span className="font-mono text-xs text-dark-300">{job.location}</span>
                     </div>
                   </div>
-                  <div className={`p-2 rounded-xl ${isSelected ? 'bg-accent text-white' : 'text-dark-400'}`}>
-                    <ChevronRight className="w-4 h-4" />
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                      isSelected ? 'bg-accent text-white' : 'bg-dark-800 text-dark-300'
+                    }`}
+                  >
+                    <ChevronRight className="w-4 h-4" strokeWidth={1.75} />
                   </div>
                 </button>
               );
             })}
           </div>
 
-          <div className="p-5 rounded-3xl bg-dark-800/60 border border-white/[0.04]">
-            <div className="flex items-center gap-2 text-xs font-bold text-dark-50 mb-3">
-              <FileCode className="w-4 h-4 text-accent" />
-              <span>Target Role Competencies</span>
+          <div className="p-5 rounded-xl bg-[#111114] border border-white/[0.08]">
+            <div className="flex items-center gap-2 text-xs font-medium text-dark-50 mb-3">
+              <FileCode className="w-4 h-4 text-accent" strokeWidth={1.75} />
+              <span>Target role competencies</span>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {currentJob.skills.map((skill, idx) => (
+              {currentJob.skills.map((skill) => (
                 <span
-                  key={idx}
-                  className="px-2.5 py-1 rounded-xl text-[11px] font-mono font-medium bg-dark-700 text-dark-100 border border-white/[0.06]"
+                  key={skill}
+                  className="px-2.5 py-1 rounded-md text-xs font-mono bg-dark-800 text-dark-100 border border-white/[0.07]"
                 >
                   {skill}
                 </span>
@@ -161,43 +169,45 @@ export const SimulatorSection: React.FC = () => {
         </div>
 
         {/* Right: AI Analysis Output */}
-        <div className="lg:col-span-7 bg-dark-800 p-7 sm:p-9 rounded-3xl border border-white/[0.06] shadow-dark-md text-left space-y-6 reveal-right">
-          <div className="flex items-center justify-between pb-4 border-b border-white/[0.04]">
+        <div className="lg:col-span-7 bg-[#111114] p-6 sm:p-8 rounded-2xl border border-white/[0.08] shadow-dark-md text-left space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.07]">
             <div>
-              <span className="text-[11px] font-mono uppercase text-dark-300 font-bold">Evaluating Match</span>
-              <h3 className="text-xl font-black text-dark-50 tracking-tight">{currentJob.title}</h3>
+              <span className="text-xs font-mono text-dark-300">Evaluating match</span>
+              <h3 className="text-lg sm:text-xl font-semibold text-dark-50 tracking-tight mt-0.5">
+                {currentJob.title}
+              </h3>
             </div>
-            <div className="px-3.5 py-1.5 rounded-full bg-accent/10 border border-accent/20 text-xs font-mono font-bold text-accent flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-accent" />
-              <span>Llama 3.2 / Groq</span>
+            <div className="px-3 py-1 rounded-md bg-accent/10 border border-accent/20 text-xs font-mono text-accent-light">
+              Groq · Llama 3.2
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-stretch">
             <ScoreMeter
               score={currentJob.matchScore}
               label={t('simulator.matchScore', 'Match Score')}
-              sublabel="ATS Keyword Overlap"
+              sublabel="ATS keyword overlap"
               size={130}
             />
             <ScoreMeter
               score={currentJob.acceptanceChance}
               label={t('simulator.acceptanceChance', 'Interview Probability')}
-              sublabel="Statistical Callback"
+              sublabel="Statistical callback"
               size={130}
             />
-            <div className="p-3 bg-dark-700 rounded-3xl border border-white/[0.04] shadow-dark-sm">
-              <BronzeDonutChart total="1.7K" />
-            </div>
+            <BronzeDonutChart
+              matchScore={currentJob.matchScore}
+              acceptanceChance={currentJob.acceptanceChance}
+            />
           </div>
 
-          <div className="p-5 rounded-3xl bg-dark-700/50 border border-white/[0.04]">
-            <div className="text-xs font-mono text-dark-200 font-bold uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-accent" />
+          <div className="p-5 rounded-xl bg-dark-800 border border-white/[0.06]">
+            <div className="text-xs font-mono text-dark-200 font-medium mb-1.5 flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4 text-accent" strokeWidth={1.75} />
               <span>{t('simulator.reasoning', 'Recruiter Assessment Reasoning')}</span>
             </div>
-            <p className="text-xs sm:text-sm text-dark-100 leading-relaxed font-normal">
-              &ldquo;{currentJob.reasoning}&rdquo;
+            <p className="text-sm text-dark-100 leading-relaxed font-normal">
+              {currentJob.reasoning}
             </p>
           </div>
 

@@ -9,15 +9,12 @@ export const CandidateStudyIllustration: React.FC<{ className?: string }> = ({
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
+      aria-hidden="true"
     >
       {/* Background geometric accents */}
       <circle cx="50" cy="80" r="14" fill="rgba(249,115,22,0.1)" />
-      <circle cx="320" cy="180" r="10" fill="rgba(0,193,206,0.1)" />
-      <rect x="290" y="50" width="24" height="24" rx="6" transform="rotate(25 290 50)" fill="rgba(249,115,22,0.15)" />
-
-      {/* Sparkles */}
-      <path d="M45 230L48 240L58 243L48 246L45 256L42 246L32 243L42 240Z" fill="#f97316" />
-      <path d="M310 120L312 127L319 129L312 131L310 138L308 131L301 129L308 127Z" fill="#00c1ce" />
+      <circle cx="320" cy="180" r="10" fill="rgba(255,255,255,0.06)" />
+      <rect x="290" y="50" width="24" height="24" rx="6" transform="rotate(25 290 50)" fill="rgba(249,115,22,0.14)" />
 
       {/* Stacked Books */}
       <rect x="100" y="245" width="85" height="14" rx="3" fill="#f97316" stroke="#3f3f46" strokeWidth="2.5" />
@@ -68,8 +65,7 @@ export const CandidateStudyIllustration: React.FC<{ className?: string }> = ({
       {/* Laptop Base */}
       <path d="M155 190 L240 190 L235 196 L160 196 Z" fill="#27272a" stroke="#52525b" strokeWidth="2" />
 
-      {/* Floating UI Elements */}
-      <circle cx="260" cy="130" r="5" fill="#f97316" />
+      {/* Document Status Card */}
       <rect x="250" y="80" width="40" height="30" rx="6" fill="#1f1f23" stroke="#52525b" strokeWidth="2" />
       <line x1="256" y1="90" x2="284" y2="90" stroke="#71717a" strokeWidth="2" strokeLinecap="round" />
       <line x1="256" y1="98" x2="274" y2="98" stroke="#f97316" strokeWidth="2" strokeLinecap="round" />
@@ -77,51 +73,83 @@ export const CandidateStudyIllustration: React.FC<{ className?: string }> = ({
   );
 };
 
-export const BronzeDonutChart: React.FC<{ total?: string }> = ({ total = '1.7K' }) => {
+interface ScoreBreakdownChartProps {
+  matchScore: number;
+  acceptanceChance: number;
+}
+
+export const BronzeDonutChart: React.FC<ScoreBreakdownChartProps> = ({
+  matchScore,
+  acceptanceChance,
+}) => {
+  const circumference = 2 * Math.PI * 52; // ~326.73
+  const atsShare = Math.round(matchScore * 0.52);
+  const expShare = Math.round(acceptanceChance * 0.36);
+  const gapShare = Math.max(0, 100 - atsShare - expShare);
+
+  const seg1Len = (atsShare / 100) * circumference;
+  const seg2Len = (expShare / 100) * circumference;
+  const seg3Len = (gapShare / 100) * circumference;
+
   return (
-    <div className="relative flex items-center justify-center w-48 h-48 mx-auto">
-      <svg className="w-full h-full transform -rotate-90" viewBox="0 0 160 160">
-        {/* 55% - Accent Orange */}
-        <circle
-          cx="80"
-          cy="80"
-          r="56"
-          fill="transparent"
-          stroke="#f97316"
-          strokeWidth="22"
-          strokeDasharray="351.8"
-          strokeDashoffset="158.3"
-          style={{ filter: 'drop-shadow(0 0 6px rgba(249,115,22,0.3))' }}
-        />
-        {/* 30% - Cyan */}
-        <circle
-          cx="80"
-          cy="80"
-          r="56"
-          fill="transparent"
-          stroke="#00c1ce"
-          strokeWidth="22"
-          strokeDasharray="351.8"
-          strokeDashoffset="246.2"
-          transform="rotate(198 80 80)"
-          style={{ filter: 'drop-shadow(0 0 6px rgba(0,193,206,0.3))' }}
-        />
-        {/* 15% - Muted */}
-        <circle
-          cx="80"
-          cy="80"
-          r="56"
-          fill="transparent"
-          stroke="#3f3f46"
-          strokeWidth="22"
-          strokeDasharray="351.8"
-          strokeDashoffset="299"
-          transform="rotate(306 80 80)"
-        />
-      </svg>
-      <div className="absolute flex flex-col items-center justify-center text-center">
-        <span className="text-[10px] font-mono text-dark-300 uppercase tracking-wider">Total Evaluated</span>
-        <span className="text-2xl font-black text-dark-50 tracking-tight">{total}</span>
+    <div className="flex flex-col items-center justify-center p-4 rounded-xl bg-dark-800 border border-white/[0.06]">
+      <div className="relative flex items-center justify-center w-[130px] h-[130px]">
+        <svg className="w-full h-full -rotate-90" viewBox="0 0 140 140" aria-hidden="true">
+          <circle
+            cx="70"
+            cy="70"
+            r="52"
+            fill="transparent"
+            stroke="rgba(255,255,255,0.06)"
+            strokeWidth="12"
+          />
+          <circle
+            cx="70"
+            cy="70"
+            r="52"
+            fill="transparent"
+            stroke="#f97316"
+            strokeWidth="12"
+            strokeDasharray={`${seg1Len} ${circumference}`}
+            strokeDashoffset="0"
+            className="transition-[stroke-dasharray] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]"
+          />
+          <circle
+            cx="70"
+            cy="70"
+            r="52"
+            fill="transparent"
+            stroke="#00c1ce"
+            strokeWidth="12"
+            strokeDasharray={`${seg2Len} ${circumference}`}
+            strokeDashoffset={-seg1Len}
+            className="transition-[stroke-dasharray,stroke-dashoffset] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]"
+          />
+          <circle
+            cx="70"
+            cy="70"
+            r="52"
+            fill="transparent"
+            stroke="#3f3f46"
+            strokeWidth="12"
+            strokeDasharray={`${seg3Len} ${circumference}`}
+            strokeDashoffset={-(seg1Len + seg2Len)}
+            className="transition-[stroke-dasharray,stroke-dashoffset] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]"
+          />
+        </svg>
+        <div className="absolute flex flex-col items-center justify-center text-center">
+          <span className="text-xl font-semibold text-dark-50 tabular-nums">
+            {atsShare + expShare}%
+          </span>
+          <span className="text-[11px] font-mono text-dark-300">Combined fit</span>
+        </div>
+      </div>
+
+      <div className="mt-3 text-center">
+        <div className="text-xs font-semibold text-dark-50">Signal weight</div>
+        <div className="text-[11px] text-dark-300 font-mono tabular-nums mt-0.5">
+          {atsShare}% skills · {expShare}% exp
+        </div>
       </div>
     </div>
   );

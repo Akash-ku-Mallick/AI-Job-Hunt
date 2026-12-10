@@ -1,20 +1,34 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Sparkles, Github, Menu, X, ArrowRight } from 'lucide-react';
+import { Github, Menu, X, ArrowRight } from 'lucide-react';
 import LanguageSelector from '../common/LanguageSelector';
 
 export const Navbar: React.FC = () => {
   const { t } = useTranslation();
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const handleScroll = () => {
       setIsScrolled(window.scrollY > 20);
     };
-    window.addEventListener('scroll', handleScroll);
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileMenuOpen(false);
+        menuButtonRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileMenuOpen]);
 
   const navLinks = [
     { href: '#features', label: t('nav.features', 'Features') },
@@ -35,103 +49,117 @@ export const Navbar: React.FC = () => {
 
   return (
     <header
-      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
+      className={`fixed top-0 left-0 right-0 z-50 h-16 border-b transition-[background-color,border-color] duration-150 ease-out ${
         isScrolled
-          ? 'bg-dark-900/80 backdrop-blur-xl border-b border-white/[0.06] shadow-dark-sm py-3'
-          : 'bg-transparent py-5'
+          ? 'bg-dark-900/95 backdrop-blur-md border-white/[0.08]'
+          : 'bg-dark-900/75 backdrop-blur-sm border-transparent'
       }`}
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between">
-        <a href="#" className="flex items-center gap-3 group">
-          <div className="p-2.5 rounded-2xl bg-accent text-white shadow-glow-sm group-hover:shadow-glow-md transition-all">
-            <Sparkles className="w-5 h-5" />
-          </div>
+      <div className="max-w-7xl h-full mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+        <a href="#" className="flex items-center gap-3 min-h-[44px] py-1 rounded-lg">
+          <img
+            src="/logo.svg"
+            alt="AI Job Hunt Agent logo"
+            className="w-8 h-8 rounded-lg border border-white/[0.08] shrink-0"
+          />
           <div>
-            <div className="font-black text-base sm:text-lg tracking-tight text-dark-50">
+            <div className="font-semibold text-sm sm:text-base tracking-tight text-dark-50 leading-tight">
               AI-Job-Hunt<span className="text-accent">-Agent</span>
             </div>
-            <div className="text-[10px] font-mono text-dark-200 leading-none">
-              Autonomous Operations
+            <div className="text-xs font-mono text-dark-300 leading-none mt-0.5">
+              Autonomous pipeline
             </div>
           </div>
         </a>
 
-        <nav className="hidden md:flex items-center gap-7">
+        <nav aria-label="Primary" className="hidden md:flex items-center gap-6">
           {navLinks.map((link) => (
             <a
               key={link.href}
               href={link.href}
               onClick={(e) => handleScrollTo(e, link.href)}
-              className="text-xs font-semibold text-dark-200 hover:text-accent transition-colors"
+              className="text-xs font-medium text-dark-200 hover:text-dark-50 transition-colors duration-150 py-2"
             >
               {link.label}
             </a>
           ))}
         </nav>
 
-        <div className="hidden sm:flex items-center gap-3">
+        <div className="hidden sm:flex items-center gap-2.5">
           <LanguageSelector />
 
           <a
             href="https://github.com/Akash-ku-Mallick/AI-Job-Hunt"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border border-white/[0.08] bg-dark-800 hover:bg-dark-700 text-xs font-semibold text-dark-100 transition-all"
+            className="ui-btn inline-flex items-center gap-2 px-3 py-2 min-h-[36px] rounded-lg border border-white/[0.08] bg-dark-800 hover:bg-dark-700 hover:border-white/[0.14] text-xs font-medium text-dark-100"
           >
-            <Github className="w-3.5 h-3.5 text-dark-300" />
+            <Github className="w-3.5 h-3.5 text-dark-200" strokeWidth={1.75} />
             <span>GitHub</span>
           </a>
 
           <a
             href="#simulator"
             onClick={(e) => handleScrollTo(e, '#simulator')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-accent hover:bg-accent-hover active:bg-orange-700 text-white font-bold text-xs transition-all shadow-glow-sm hover:shadow-glow-md"
+            className="ui-btn ui-btn-lift inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[36px] rounded-lg bg-accent hover:bg-accent-hover text-white font-semibold text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
           >
-            <span>{t('nav.getStarted', 'Try Demo')}</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <span>{t('nav.getStarted', 'Try Match Simulator')}</span>
+            <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
           </a>
         </div>
 
         <div className="flex sm:hidden items-center gap-2">
           <LanguageSelector compact />
           <button
+            ref={menuButtonRef}
             type="button"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="p-2 rounded-xl bg-dark-800 border border-white/[0.06] text-dark-100"
-            aria-label="Toggle Navigation Menu"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            className="ui-btn inline-flex items-center justify-center w-11 h-11 rounded-lg bg-dark-800 hover:bg-dark-700 border border-white/[0.08] text-dark-100"
+            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={mobileMenuOpen}
+            aria-controls="mobile-nav-menu"
           >
-            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            {mobileMenuOpen ? (
+              <X className="w-5 h-5" strokeWidth={1.75} />
+            ) : (
+              <Menu className="w-5 h-5" strokeWidth={1.75} />
+            )}
           </button>
         </div>
       </div>
 
       {mobileMenuOpen && (
-        <div className="sm:hidden bg-dark-900/98 border-b border-white/[0.06] px-5 py-4 space-y-3 backdrop-blur-xl">
-          {navLinks.map((link) => (
-            <a
-              key={link.href}
-              href={link.href}
-              onClick={(e) => handleScrollTo(e, link.href)}
-              className="block text-sm font-semibold text-dark-200 hover:text-accent py-1.5"
-            >
-              {link.label}
-            </a>
-          ))}
-          <div className="pt-3 border-t border-white/[0.06] flex items-center gap-3">
+        <div
+          id="mobile-nav-menu"
+          className="mobile-menu-enter sm:hidden bg-dark-900 border-b border-white/[0.08] px-4 py-4 space-y-1 shadow-dark-lg"
+        >
+          <nav aria-label="Mobile" className="space-y-1">
+            {navLinks.map((link) => (
+              <a
+                key={link.href}
+                href={link.href}
+                onClick={(e) => handleScrollTo(e, link.href)}
+                className="flex items-center min-h-[44px] px-3 rounded-lg text-sm font-medium text-dark-200 hover:text-dark-50 hover:bg-dark-800 transition-colors duration-150"
+              >
+                {link.label}
+              </a>
+            ))}
+          </nav>
+          <div className="pt-3 mt-2 border-t border-white/[0.08] flex items-center gap-3">
             <a
               href="https://github.com/Akash-ku-Mallick/AI-Job-Hunt"
               target="_blank"
               rel="noopener noreferrer"
-              className="flex-1 text-center py-2.5 rounded-xl bg-dark-800 border border-white/[0.06] text-xs font-bold text-dark-100"
+              className="ui-btn flex-1 inline-flex items-center justify-center min-h-[44px] rounded-lg bg-dark-800 border border-white/[0.08] text-xs font-medium text-dark-100"
             >
               GitHub Repo
             </a>
             <a
               href="#simulator"
               onClick={(e) => handleScrollTo(e, '#simulator')}
-              className="flex-1 text-center py-2.5 rounded-xl bg-accent text-white font-bold text-xs"
+              className="ui-btn flex-1 inline-flex items-center justify-center min-h-[44px] rounded-lg bg-accent hover:bg-accent-hover text-white font-semibold text-xs"
             >
-              Try Demo
+              {t('nav.getStarted', 'Try Match Simulator')}
             </a>
           </div>
         </div>

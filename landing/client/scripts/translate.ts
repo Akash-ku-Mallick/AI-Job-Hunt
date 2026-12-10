@@ -10,10 +10,8 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const LOCALES_DIR = path.resolve(__dirname, '../src/i18n/locales');
+const LOCALES_DIR = path.resolve(__dirname, '../public/locales');
 const EN_PATH = path.join(LOCALES_DIR, 'en.json');
-const HI_PATH = path.join(LOCALES_DIR, 'hi.json');
-const OR_PATH = path.join(LOCALES_DIR, 'or.json');
 
 function flattenKeys(obj: Record<string, any>, prefix = ''): string[] {
   let keys: string[] = [];
@@ -29,7 +27,7 @@ function flattenKeys(obj: Record<string, any>, prefix = ''): string[] {
 }
 
 export function syncLocales() {
-  console.log('🌐 Validating i18n translation parity across locales (en, hi, or)...');
+  console.log('🌐 Validating i18n translation parity across all public/locales JSON files...');
 
   if (!fs.existsSync(EN_PATH)) {
     console.error('❌ Base en.json does not exist at:', EN_PATH);
@@ -37,34 +35,33 @@ export function syncLocales() {
   }
 
   const en = JSON.parse(fs.readFileSync(EN_PATH, 'utf-8'));
-  const hi = fs.existsSync(HI_PATH) ? JSON.parse(fs.readFileSync(HI_PATH, 'utf-8')) : {};
-  const or = fs.existsSync(OR_PATH) ? JSON.parse(fs.readFileSync(OR_PATH, 'utf-8')) : {};
-
   const enKeys = new Set(flattenKeys(en));
-  const hiKeys = new Set(flattenKeys(hi));
-  const orKeys = new Set(flattenKeys(or));
+  const files = fs
+    .readdirSync(LOCALES_DIR)
+    .filter((f) => f.endsWith('.json') && f !== 'en.json')
+    .sort();
 
-  const missingInHi = [...enKeys].filter((k) => !hiKeys.has(k));
-  const missingInOr = [...enKeys].filter((k) => !orKeys.has(k));
+  console.log(`\n📊 Translation Status (${files.length + 1} locales):`);
+  console.log(`- en: ${enKeys.size} keys (base)`);
 
-  console.log(`\n📊 Translation Status:`);
-  console.log(`- English (Base): ${enKeys.size} keys`);
-  console.log(`- Hindi:          ${hiKeys.size} keys (${missingInHi.length} missing)`);
-  console.log(`- Odia:           ${orKeys.size} keys (${missingInOr.length} missing)`);
-
-  if (missingInHi.length > 0) {
-    console.warn('\n⚠️ Keys missing in Hindi:');
-    missingInHi.forEach((k) => console.warn(`  - ${k}`));
+  let hasMissing = false;
+  for (const file of files) {
+    const code = file.replace(/\.json$/, '');
+    const data = JSON.parse(fs.readFileSync(path.join(LOCALES_DIR, file), 'utf-8'));
+    const keys = new Set(flattenKeys(data));
+    const missing = [...enKeys].filter((k) => !keys.has(k));
+    console.log(`- ${code}: ${keys.size} keys (${missing.length} missing)`);
+    if (missing.length > 0) {
+      hasMissing = true;
+      missing.forEach((k) => console.warn(`  ⚠️ [${code}] missing: ${k}`));
+    }
   }
 
-  if (missingInOr.length > 0) {
-    console.warn('\n⚠️ Keys missing in Odia:');
-    missingInOr.forEach((k) => console.warn(`  - ${k}`));
+  if (hasMissing) {
+    process.exit(1);
   }
 
-  if (missingInHi.length === 0 && missingInOr.length === 0) {
-    console.log('\n✅ 100% translation key parity achieved across English, Hindi, and Odia!');
-  }
+  console.log(`\n✅ 100% translation key parity achieved across all ${files.length + 1} locales!`);
 }
 
 // Auto-run if executed directly
