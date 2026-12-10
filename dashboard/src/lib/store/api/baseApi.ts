@@ -112,6 +112,8 @@ export const baseApi = createApi({
     'Analytics',
     'Admin',
     'SystemHealth',
+    'AiModels',
+    'AiPreferences',
     'EmailOAuth',
     'Notifications'
   ],

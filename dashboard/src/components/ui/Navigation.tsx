@@ -29,6 +29,7 @@ import { useAppSelector } from "@/lib/store/hooks";
 import { useLogoutMutation } from "@/lib/store/api/authApi";
 import toast from "react-hot-toast";
 import { useGetHrContactsQuery } from "@/lib/store/api/hrContactsApi";
+import { SidebarAiEngineCard, SidebarAiEngineModal } from "./SidebarAiEngine";
 
 interface NavItem {
   href: string;
@@ -454,6 +455,7 @@ export default function Navigation() {
         />
 
         <div className="pt-3 mt-4 border-t border-white/[0.08] space-y-3">
+          {user && isMobileOpen && <SidebarAiEngineCard onNavigate={closeMobileSidebar} />}
           {user && (
             <div className="flex items-center justify-between p-2 rounded-lg bg-[#11141c] border border-white/[0.08]">
               <div className="flex items-center gap-2 min-w-0">
@@ -542,9 +544,16 @@ export default function Navigation() {
           onToggleGroup={toggleGroup}
         />
 
+        {/* Global AI Engine Queue & Credits */}
+        {user && (
+          <div className="border-t border-white/[0.08] pt-3 mt-3">
+            <SidebarAiEngineCard collapsed={isCollapsed} />
+          </div>
+        )}
+
         {/* User footer */}
         {user && (
-          <div className="border-t border-white/[0.08] pt-3 mt-4">
+          <div className="border-t border-white/[0.08] pt-3 mt-3">
             {isCollapsed ? (
               <div className="flex justify-center">
                 <button
@@ -608,6 +617,8 @@ export default function Navigation() {
           )}
         </div>
       </aside>
+
+      {user && <SidebarAiEngineModal />}
     </>
   );
 }

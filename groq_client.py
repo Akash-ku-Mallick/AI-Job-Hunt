@@ -4,15 +4,27 @@ import json
 import re
 import time
 import threading
+from datetime import datetime, timezone
 import requests
 from dotenv import load_dotenv
 
 _rate_limit_tls = threading.local()
+_active_user_tls = threading.local()
 
 
 def set_rate_limit_callback(callback):
     """Registers an optional per-thread callback(wait_seconds) invoked during 429 backoff."""
     _rate_limit_tls.callback = callback
+
+
+def set_active_user(user_id):
+    """Bind the active user id for AI queue preference lookup & usage accounting on this thread."""
+    _active_user_tls.user_id = str(user_id) if user_id else None
+
+
+def get_active_user():
+    uid = getattr(_active_user_tls, "user_id", None) or os.getenv("JOB_HUNT_USER_ID", "").strip()
+    return uid or None
 
 if hasattr(sys.stdout, "reconfigure") and sys.stdout.encoding != "utf-8":
     try:
@@ -29,9 +41,147 @@ load_dotenv()
 
 DEFAULT_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip().strip("'\"")
+GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip().strip("'\"")
+OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
+OPENROUTER_SITE_URL = os.getenv("OPENROUTER_SITE_URL", "http://localhost:3000").strip()
+OPENROUTER_SITE_NAME = os.getenv("OPENROUTER_SITE_NAME", "AI Job Hunt Agent").strip()
+AI_PROVIDER = os.getenv("AI_PROVIDER", "auto").strip().lower()
+
+AI_MODELS_COLLECTION = "ai_models"
+AI_USAGE_COLLECTION = "ai_usage_logs"
+_CACHE_LOCK = threading.Lock()
+_CATALOG_CACHE = {"ts": 0.0, "data": None}
+_CATALOG_SEED_DONE = False
+_USAGE_INDEX_DONE = False
+_USER_QUEUE_CACHE = {}  # uid -> (ts, queue_or_none)
+
+DEFAULT_AI_MODELS = [
+    {"id": "openai/gpt-oss-120b", "name": "OpenAI GPT-OSS 120B", "provider": "groq", "badge": "500 t/s", "contextWindow": 131072, "latencyMs": None, "throughputTps": 500, "pricing": "$0.33 / $0.71", "inputCostPer1M": 0.33, "outputCostPer1M": 0.71, "recommended": True, "available": True, "sortOrder": 1, "description": "131k context, ~500 t/s, $0.33/$0.71 per 1M (250K TPM / 1K RPM). Flagship open-weight Groq model."},
+    {"id": "openai/gpt-oss-20b", "name": "OpenAI GPT-OSS 20B", "provider": "groq", "badge": "1000 t/s", "contextWindow": 131072, "latencyMs": None, "throughputTps": 1000, "pricing": "$0.17 / $0.36", "inputCostPer1M": 0.17, "outputCostPer1M": 0.36, "recommended": True, "available": True, "sortOrder": 2, "description": "131k context, ~1000 t/s, $0.17/$0.36 per 1M (250K TPM). Ultra-fast Groq reasoning model."},
+    {"id": "openai/gpt-oss-safeguard-20b", "name": "Safety GPT OSS 20B", "provider": "groq", "badge": "1000 t/s · Preview", "contextWindow": 131072, "latencyMs": None, "throughputTps": 1000, "pricing": "$0.17 / $0.36", "inputCostPer1M": 0.17, "outputCostPer1M": 0.36, "recommended": False, "available": True, "sortOrder": 3, "description": "131k context, ~1000 t/s, $0.17/$0.36 per 1M (150K TPM). Safety-tuned GPT OSS 20B preview."},
+    {"id": "qwen/qwen3.8-27b", "name": "Qwen 3.8 27B", "provider": "groq", "badge": "450 t/s · Preview", "contextWindow": 131072, "latencyMs": None, "throughputTps": 450, "pricing": "$0.80 / $4.00", "inputCostPer1M": 0.8, "outputCostPer1M": 4.0, "recommended": False, "available": True, "sortOrder": 4, "description": "131k context, ~450 t/s, $0.80/$4.00 per 1M (250K TPM). Concise structured outputs via Groq."},
+    {"id": "llama-3.3-70b-versatile", "name": "Llama 3.3 70B Versatile", "provider": "groq", "badge": "280 t/s · Enterprise", "contextWindow": 131072, "latencyMs": None, "throughputTps": 280, "pricing": "Enterprise", "inputCostPer1M": None, "outputCostPer1M": None, "recommended": False, "available": True, "sortOrder": 5, "description": "131k context (32k max output), ~280 t/s. Groq Enterprise production model."},
+    {"id": "llama-3.1-8b-instant", "name": "Llama 3.1 8B Instant", "provider": "groq", "badge": "560 t/s · Enterprise", "contextWindow": 131072, "latencyMs": None, "throughputTps": 560, "pricing": "Enterprise", "inputCostPer1M": None, "outputCostPer1M": None, "recommended": False, "available": True, "sortOrder": 6, "description": "131k context, ~560 t/s. Groq Enterprise high-speed 8B model."},
+    {"id": "meta-models/muse-spark-open", "name": "Muse Spark Open", "provider": "groq", "badge": "350 t/s · Enterprise", "contextWindow": 131072, "latencyMs": None, "throughputTps": 350, "pricing": "Enterprise", "inputCostPer1M": None, "outputCostPer1M": None, "recommended": False, "available": True, "sortOrder": 7, "description": "131k context, ~350 t/s. Meta Muse Spark preview model on Groq Enterprise."},
+    {"id": "minimaxai/minimax-m2.7", "name": "MiniMax M2.7", "provider": "groq", "badge": "260 t/s · Enterprise", "contextWindow": 196608, "latencyMs": None, "throughputTps": 260, "pricing": "Enterprise", "inputCostPer1M": None, "outputCostPer1M": None, "recommended": False, "available": True, "sortOrder": 8, "description": "196k context (131k max output), ~260 t/s. MiniMax M2.7 preview on Groq Enterprise."},
+    {"id": "openai/gpt-4o-mini", "name": "OpenAI GPT-4o-mini", "provider": "openrouter", "badge": "Balanced JSON", "contextWindow": 128000, "latencyMs": 509, "throughputTps": 62, "pricing": "$0.15 / $0.60", "inputCostPer1M": 0.15, "outputCostPer1M": 0.6, "recommended": True, "available": True, "sortOrder": 9, "description": "128k context, ~509ms / 62 t/s, $0.15/$0.60 per 1M. Reliable strict JSON output."},
+    {"id": "meta-llama/llama-3.3-70b-instruct", "name": "Meta Llama 3.3 70B Instruct", "provider": "openrouter", "badge": "Smart Value", "contextWindow": 131072, "latencyMs": 554, "throughputTps": 16, "pricing": "$0.10 / $0.32", "inputCostPer1M": 0.1, "outputCostPer1M": 0.32, "recommended": True, "available": True, "sortOrder": 10, "description": "131k context, ~554ms, $0.10/$0.32 per 1M. High-quality matching and outreach drafting."},
+    {"id": "amazon/nova-micro-v1", "name": "Amazon Nova Micro 1.0", "provider": "openrouter", "badge": "Ultra Fast", "contextWindow": 128000, "latencyMs": 374, "throughputTps": 172, "pricing": "$0.035 / $0.14", "inputCostPer1M": 0.035, "outputCostPer1M": 0.14, "recommended": True, "available": True, "sortOrder": 11, "description": "128k context, ~374ms / 172 t/s, $0.035/$0.14 per 1M. Ideal for fast high-volume scoring."},
+    {"id": "amazon/nova-lite-v1", "name": "Amazon Nova Lite 1.0", "provider": "openrouter", "badge": "300k Context", "contextWindow": 300000, "latencyMs": 759, "throughputTps": 37, "pricing": "$0.06 / $0.24", "inputCostPer1M": 0.06, "outputCostPer1M": 0.24, "recommended": False, "available": True, "sortOrder": 12, "description": "300k context, ~759ms / 37 t/s, $0.06/$0.24 per 1M. Handles extra-long JDs cleanly."},
+    {"id": "amazon/nova-pro-v1", "name": "Amazon Nova Pro 1.0", "provider": "openrouter", "badge": "300k Pro", "contextWindow": 300000, "latencyMs": 597, "throughputTps": 77, "pricing": "$0.80 / $3.20", "inputCostPer1M": 0.8, "outputCostPer1M": 3.2, "recommended": False, "available": True, "sortOrder": 13, "description": "300k context, ~597ms / 77 t/s, $0.80/$3.20 per 1M. Deep reasoning across large documents."},
+    {"id": "qwen/qwen-2.5-72b-instruct", "name": "Qwen 2.5 72B Instruct", "provider": "openrouter", "badge": "72B Fast", "contextWindow": 32768, "latencyMs": 331, "throughputTps": 36, "pricing": "$0.36 / $0.40", "inputCostPer1M": 0.36, "outputCostPer1M": 0.4, "recommended": False, "available": True, "sortOrder": 14, "description": "32k context, ~331ms / 36 t/s, $0.36/$0.40 per 1M. Strong structured reasoning."},
+    {"id": "qwen/qwen-2.5-coder-32b-instruct", "name": "Qwen 2.5 Coder 32B Instruct", "provider": "openrouter", "badge": "Tech Roles", "contextWindow": 32768, "latencyMs": 307, "throughputTps": 42, "pricing": "$0.66 / $1.00", "inputCostPer1M": 0.66, "outputCostPer1M": 1.0, "recommended": False, "available": True, "sortOrder": 15, "description": "32k context, ~307ms / 42 t/s, $0.66/$1.00 per 1M. Strong on technical stack matching."},
+    {"id": "mistralai/mistral-nemo", "name": "Mistral Nemo", "provider": "openrouter", "badge": "Lowest Cost", "contextWindow": 131072, "latencyMs": 673, "throughputTps": 64, "pricing": "$0.017 / $0.023", "inputCostPer1M": 0.01748, "outputCostPer1M": 0.0228, "recommended": False, "available": True, "sortOrder": 16, "description": "131k context, ~673ms / 64 t/s, $0.017/$0.023 per 1M. Lowest-cost cloud option."},
+    {"id": "meta-llama/llama-3.1-8b-instruct", "name": "Meta Llama 3.1 8B Instruct", "provider": "openrouter", "badge": "Budget Fast", "contextWindow": 131072, "latencyMs": 518, "throughputTps": 85, "pricing": "$0.02 / $0.04", "inputCostPer1M": 0.02, "outputCostPer1M": 0.04, "recommended": False, "available": True, "sortOrder": 17, "description": "131k context, ~518ms / 85 t/s, $0.02/$0.04 per 1M. Ultra-cheap fast filtering."},
+    {"id": "meta-llama/llama-3.1-70b-instruct", "name": "Meta Llama 3.1 70B Instruct", "provider": "openrouter", "badge": "High Speed 70B", "contextWindow": 131072, "latencyMs": 468, "throughputTps": 104, "pricing": "$0.72 / $0.72", "inputCostPer1M": 0.72, "outputCostPer1M": 0.72, "recommended": False, "available": True, "sortOrder": 18, "description": "131k context, ~468ms / 104 t/s, $0.72/$0.72 per 1M."},
+    {"id": "meta-llama/llama-3.2-3b-instruct", "name": "Meta Llama 3.2 3B Instruct", "provider": "openrouter", "badge": "183 t/s", "contextWindow": 131072, "latencyMs": 198, "throughputTps": 183, "pricing": "$0.05 / $0.33", "inputCostPer1M": 0.05, "outputCostPer1M": 0.33, "recommended": False, "available": True, "sortOrder": 19, "description": "131k context, ~198ms / 183 t/s, $0.05/$0.33 per 1M. Lowest latency small model."},
+    {"id": "openai/gpt-4o", "name": "OpenAI GPT-4o", "provider": "openrouter", "badge": "Flagship", "contextWindow": 128000, "latencyMs": 807, "throughputTps": 58, "pricing": "$2.50 / $10.00", "inputCostPer1M": 2.5, "outputCostPer1M": 10.0, "recommended": False, "available": True, "sortOrder": 20, "description": "128k context, ~807ms / 58 t/s, $2.50/$10.00 per 1M. Frontier quality for high-stakes outreach."},
+    {"id": "openai/gpt-4o-2024-11-20", "name": "OpenAI GPT-4o (2024-11-20)", "provider": "openrouter", "badge": "Snapshot", "contextWindow": 128000, "latencyMs": None, "throughputTps": None, "pricing": "$2.50 / $10.00", "inputCostPer1M": 2.5, "outputCostPer1M": 10.0, "recommended": False, "available": True, "sortOrder": 21, "description": "128k context, $2.50/$10.00 per 1M. Pinned November 2024 GPT-4o snapshot."},
+    {"id": "openai/gpt-4o-2024-08-06", "name": "OpenAI GPT-4o (2024-08-06)", "provider": "openrouter", "badge": "Snapshot", "contextWindow": 128000, "latencyMs": None, "throughputTps": None, "pricing": "$2.50 / $10.00", "inputCostPer1M": 2.5, "outputCostPer1M": 10.0, "recommended": False, "available": True, "sortOrder": 22, "description": "128k context, $2.50/$10.00 per 1M. Pinned August 2024 GPT-4o snapshot."},
+    {"id": "openai/gpt-4o-2024-05-13", "name": "OpenAI GPT-4o (2024-05-13)", "provider": "openrouter", "badge": "Legacy 4o", "contextWindow": 128000, "latencyMs": 1700, "throughputTps": 71, "pricing": "$5.00 / $15.00", "inputCostPer1M": 5.0, "outputCostPer1M": 15.0, "recommended": False, "available": True, "sortOrder": 23, "description": "128k context, ~1.7s / 71 t/s, $5.00/$15.00 per 1M."},
+    {"id": "openai/gpt-4o-mini-2024-07-18", "name": "OpenAI GPT-4o-mini (2024-07-18)", "provider": "openrouter", "badge": "Pinned Mini", "contextWindow": 128000, "latencyMs": 522, "throughputTps": 61, "pricing": "$0.15 / $0.60", "inputCostPer1M": 0.15, "outputCostPer1M": 0.6, "recommended": False, "available": True, "sortOrder": 24, "description": "128k context, ~522ms / 61 t/s, $0.15/$0.60 per 1M."},
+    {"id": "cohere/command-r-08-2024", "name": "Cohere Command R (08-2024)", "provider": "openrouter", "badge": "Cohere", "contextWindow": 128000, "latencyMs": 370, "throughputTps": 17, "pricing": "$0.15 / $0.60", "inputCostPer1M": 0.15, "outputCostPer1M": 0.6, "recommended": False, "available": True, "sortOrder": 25, "description": "128k context, ~370ms / 17 t/s, $0.15/$0.60 per 1M."},
+    {"id": "cohere/command-r-plus-08-2024", "name": "Cohere Command R+ (08-2024)", "provider": "openrouter", "badge": "Cohere Pro", "contextWindow": 128000, "latencyMs": 278, "throughputTps": 44, "pricing": "$2.50 / $10.00", "inputCostPer1M": 2.5, "outputCostPer1M": 10.0, "recommended": False, "available": True, "sortOrder": 26, "description": "128k context, ~278ms / 44 t/s, $2.50/$10.00 per 1M."},
+    {"id": "google/gemma-2-27b-it", "name": "Google Gemma 2 27B", "provider": "openrouter", "badge": "Gemma 2", "contextWindow": 8192, "latencyMs": 1500, "throughputTps": 26, "pricing": "$0.65 / $0.65", "inputCostPer1M": 0.65, "outputCostPer1M": 0.65, "recommended": False, "available": True, "sortOrder": 27, "description": "8k context, ~1.5s / 26 t/s, $0.65/$0.65 per 1M."},
+    {"id": "thedrummer/unslopnemo-12b", "name": "TheDrummer UnslopNemo 12B", "provider": "openrouter", "badge": "1M Context", "contextWindow": 1024000, "latencyMs": 548, "throughputTps": 40, "pricing": "$0.40 / $0.40", "inputCostPer1M": 0.4, "outputCostPer1M": 0.4, "recommended": False, "available": True, "sortOrder": 28, "description": "1M context, ~548ms / 40 t/s, $0.40/$0.40 per 1M."},
+    {"id": "sao10k/l3-lunaris-8b", "name": "Sao10K Llama 3 8B Lunaris", "provider": "openrouter", "badge": "8B Creative", "contextWindow": 8192, "latencyMs": None, "throughputTps": None, "pricing": "$0.04 / $0.05", "inputCostPer1M": 0.04, "outputCostPer1M": 0.05, "recommended": False, "available": True, "sortOrder": 29, "description": "8k context, $0.04/$0.05 per 1M."},
+    {"id": "gryphe/mythomax-l2-13b", "name": "MythoMax 13B", "provider": "openrouter", "badge": "Creative 13B", "contextWindow": 4096, "latencyMs": None, "throughputTps": None, "pricing": "$0.08 / $0.11", "inputCostPer1M": 0.08, "outputCostPer1M": 0.11, "recommended": False, "available": True, "sortOrder": 30, "description": "4k context, $0.08/$0.11 per 1M."},
+    {"id": "llama3.2", "name": "Llama 3.2 (Local)", "provider": "ollama", "badge": "Offline", "contextWindow": 131072, "latencyMs": None, "throughputTps": None, "pricing": "Free (Local)", "inputCostPer1M": 0, "outputCostPer1M": 0, "recommended": False, "available": True, "sortOrder": 31, "description": "Runs locally via Ollama at $0 cost when no cloud key is active or as last-resort fallback."},
+]
+
+
+def _build_catalog_from_models(models):
+    groq_pool = [m["id"] for m in models if m.get("provider") == "groq" and m.get("available", True)] or [
+        "openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"
+    ]
+    or_rec = [m["id"] for m in models if m.get("provider") == "openrouter" and m.get("available", True) and m.get("recommended")]
+    or_all = [m["id"] for m in models if m.get("provider") == "openrouter" and m.get("available", True)]
+    or_pool = or_rec or or_all or ["openai/gpt-4o-mini", "meta-llama/llama-3.3-70b-instruct", "amazon/nova-micro-v1", "qwen/qwen-2.5-72b-instruct"]
+    return {
+        "defaultModel": groq_pool[0],
+        "defaultOpenRouterModel": or_pool[0],
+        "rotationPools": {"groq": groq_pool, "openrouter": or_pool},
+        "models": models,
+    }
+
+
+def load_ai_models_catalog(db=None):
+    """Load AI models catalog from MongoDB `ai_models` (cached 60s), syncing any newly added defaults once."""
+    global _CATALOG_SEED_DONE
+    use_cache = db is None
+    if use_cache:
+        with _CACHE_LOCK:
+            if _CATALOG_CACHE["data"] is not None and (time.monotonic() - _CATALOG_CACHE["ts"]) < 60.0:
+                return _CATALOG_CACHE["data"]
+
+    try:
+        if db is None:
+            import mongo_client
+            db = mongo_client.get_db()
+        if db is not None:
+            coll = db[AI_MODELS_COLLECTION]
+            if not _CATALOG_SEED_DONE or not use_cache:
+                coll.create_index("id", unique=True)
+                if coll.count_documents({}) < len(DEFAULT_AI_MODELS):
+                    for m in DEFAULT_AI_MODELS:
+                        if hasattr(coll, "update_one"):
+                            coll.update_one({"id": m["id"]}, {"$setOnInsert": dict(m)}, upsert=True)
+                    if coll.count_documents({}) == 0:
+                        coll.insert_many([dict(m) for m in DEFAULT_AI_MODELS])
+                if use_cache:
+                    _CATALOG_SEED_DONE = True
+            rows = list(coll.find({}, {"_id": 0}).sort([("sortOrder", 1), ("name", 1)]))
+            if rows:
+                built = _build_catalog_from_models(rows)
+                if use_cache:
+                    with _CACHE_LOCK:
+                        _CATALOG_CACHE["ts"] = time.monotonic()
+                        _CATALOG_CACHE["data"] = built
+                return built
+    except Exception:
+        pass
+    return _build_catalog_from_models([dict(m) for m in DEFAULT_AI_MODELS])
+
+
+def fetch_groq_live_models():
+    """Fetch currently active models directly from GroqCloud `/openai/v1/models` when GROQ_API_KEY is set."""
+    if not _key_configured(GROQ_API_KEY):
+        return []
+    try:
+        resp = requests.get(
+            "https://api.groq.com/openai/v1/models",
+            headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
+            timeout=10,
+        )
+        if resp.status_code == 200:
+            return (resp.json() or {}).get("data") or []
+    except Exception:
+        pass
+    return []
+
+
+def list_available_models(provider=None, include_all=False, db=None):
+    """Return AI models from MongoDB catalog (falling back to defaults if DB unavailable)."""
+    catalog = load_ai_models_catalog(db=db)
+    models = list(catalog.get("models") or [])
+    if provider:
+        models = [m for m in models if m.get("provider") == provider]
+    if not include_all:
+        models = [m for m in models if m.get("available", True)]
+    return models
+
+
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
 GROQ_MODEL = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL)
-GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
+DEFAULT_OPENROUTER_MODEL = "openai/gpt-4o-mini"
+OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", DEFAULT_OPENROUTER_MODEL).strip() or DEFAULT_OPENROUTER_MODEL
+
+OPENROUTER_MODELS = {m["id"] for m in DEFAULT_AI_MODELS if m.get("provider") == "openrouter"}
+OPENROUTER_ROTATION_POOL = [
+    m["id"] for m in DEFAULT_AI_MODELS if m.get("provider") == "openrouter" and m.get("recommended")
+] or ["openai/gpt-4o-mini", "meta-llama/llama-3.3-70b-instruct", "amazon/nova-micro-v1", "qwen/qwen-2.5-72b-instruct"]
 
 GROQ_MODEL_MAP = {
     # Deprecated / decommissioned Groq models
@@ -109,94 +259,432 @@ OLLAMA_URL = get_ollama_url()
 GROQ_ROTATION_POOL = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
 GROQ_MAX_ATTEMPTS = 9
 GROQ_MAX_BACKOFF_SECONDS = 30.0
+OPENROUTER_MAX_ATTEMPTS = 6
 
-def call_ai_chat(messages, format_json=True, temperature=0.0, timeout=15, fallback_model=DEFAULT_MODEL, model=None,
-                 max_tokens=2048, reasoning_effort=None):
-    """
-    Executes an AI chat completion.
-    Prefers Groq Cloud (sub-second high-speed inference) if GROQ_API_KEY is available.
-    On rate limits (429) it honours Groq's retry-after and rotates across GROQ_ROTATION_POOL.
-    Falls back to local Ollama only when Groq is unusable.
-    """
-    # 1. Try Groq Cloud if key is present
-    if GROQ_API_KEY and len(GROQ_API_KEY) > 20 and not GROQ_API_KEY.startswith("your_"):
-        chosen = model or fallback_model or GROQ_MODEL
+
+def _key_configured(key, prefix="your_"):
+    return bool(key and len(key) > 20 and not str(key).startswith(prefix))
+
+
+def is_openrouter_model(model_name):
+    """True when `model_name` identifies an OpenRouter model rather than Groq or Ollama."""
+    if not model_name:
+        return False
+    m = str(model_name).strip()
+    if m.startswith("openrouter/"):
+        return True
+    if m in OPENROUTER_MODELS:
+        return True
+    if any(m.startswith(p) for p in ("amazon/", "mistralai/", "cohere/", "google/", "thedrummer/", "sao10k/", "gryphe/", "anthropic/")):
+        return True
+    if m.startswith("openai/gpt-4"):
+        return True
+    if m.startswith("meta-llama/") and "-instruct" in m:
+        return True
+    if m.startswith("qwen/qwen-2.5"):
+        return True
+    return False
+
+
+def _call_groq_cloud(messages, chosen, format_json, temperature, timeout, max_tokens, reasoning_effort):
+    if not _key_configured(GROQ_API_KEY):
+        return None
+    if is_openrouter_model(chosen):
+        active_model = GROQ_MODEL
+    else:
         active_model = GROQ_MODEL_MAP.get(chosen, chosen)
-        rotation = [active_model] + [m for m in GROQ_ROTATION_POOL if m != active_model]
+    if active_model not in GROQ_ROTATION_POOL and "/" not in str(active_model):
+        active_model = DEFAULT_GROQ_MODEL
+    rotation = [active_model] + [m for m in GROQ_ROTATION_POOL if m != active_model]
 
-        headers = {
-            "Authorization": f"Bearer {GROQ_API_KEY}",
-            "Content-Type": "application/json"
+    headers = {
+        "Authorization": f"Bearer {GROQ_API_KEY}",
+        "Content-Type": "application/json",
+    }
+    last_error = ""
+    for attempt in range(GROQ_MAX_ATTEMPTS):
+        current_model = rotation[attempt % len(rotation)]
+        body = {
+            "model": current_model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
         }
-        last_error = ""
-        for attempt in range(GROQ_MAX_ATTEMPTS):
-            current_model = rotation[attempt % len(rotation)]
-            body = {
-                "model": current_model,
-                "messages": messages,
-                "temperature": temperature,
-                "max_tokens": max_tokens
-            }
-            if format_json:
-                body["response_format"] = {"type": "json_object"}
-            if reasoning_effort and current_model.startswith("openai/gpt-oss"):
-                body["reasoning_effort"] = reasoning_effort
-            try:
-                resp = requests.post(GROQ_API_URL, headers=headers, json=body, timeout=timeout)
-            except Exception as e:
-                last_error = f"request failed: {e}"
-                print(f"[Groq Cloud] {current_model} {last_error}", file=sys.stderr)
-                continue
+        if format_json:
+            body["response_format"] = {"type": "json_object"}
+        if reasoning_effort and current_model.startswith("openai/gpt-oss"):
+            body["reasoning_effort"] = reasoning_effort
+        try:
+            resp = requests.post(GROQ_API_URL, headers=headers, json=body, timeout=timeout)
+        except Exception as e:
+            last_error = f"request failed: {e}"
+            print(f"[Groq Cloud] {current_model} {last_error}", file=sys.stderr)
+            continue
 
+        if resp.status_code == 200:
+            data = resp.json()
+            content = data.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
+            if content:
+                _record_ai_usage("groq", current_model, data.get("usage"))
+                return content
+            last_error = "empty response"
+            continue
+
+        if resp.status_code == 429:
+            try:
+                retry_after = float(resp.headers.get("retry-after", "5"))
+            except Exception:
+                retry_after = 5.0
+            last_error = "rate limited (429)"
+            if (attempt + 1) % len(rotation) == 0:
+                wait = min(max(retry_after, 2.0), GROQ_MAX_BACKOFF_SECONDS)
+                print(f"[Groq Cloud] All models rate limited. Waiting {wait:.0f}s...", file=sys.stderr)
+                cb = getattr(_rate_limit_tls, "callback", None)
+                if callable(cb):
+                    try:
+                        cb(wait)
+                    except Exception:
+                        pass
+                time.sleep(wait)
+            continue
+
+        last_error = f"status {resp.status_code}: {resp.text[:200]}"
+        print(f"[Groq Cloud] {current_model} {last_error}", file=sys.stderr)
+        if resp.status_code in (400, 401, 403, 404):
+            break
+
+    print(f"[Groq Cloud] Giving up after {GROQ_MAX_ATTEMPTS} attempts ({last_error}). Trying fallback engine.", file=sys.stderr)
+    return None
+
+
+def _call_openrouter(messages, chosen, format_json, temperature, timeout, max_tokens):
+    if not _key_configured(OPENROUTER_API_KEY):
+        return None
+    primary = chosen if is_openrouter_model(chosen) else OPENROUTER_MODEL
+    if primary.startswith("openrouter/"):
+        primary = primary[len("openrouter/"):]
+    rotation = [primary] + [m for m in OPENROUTER_ROTATION_POOL if m != primary]
+
+    headers = {
+        "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+        "HTTP-Referer": OPENROUTER_SITE_URL or "http://localhost:3000",
+        "X-Title": OPENROUTER_SITE_NAME or "AI Job Hunt Agent",
+        "Content-Type": "application/json",
+    }
+    last_error = ""
+    use_json_format = bool(format_json)
+    attempts = min(OPENROUTER_MAX_ATTEMPTS, len(rotation) * 2)
+
+    for attempt in range(attempts):
+        current_model = rotation[attempt % len(rotation)]
+        body = {
+            "model": current_model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+        if use_json_format:
+            body["response_format"] = {"type": "json_object"}
+        try:
+            resp = requests.post(OPENROUTER_API_URL, headers=headers, json=body, timeout=timeout)
+        except Exception as e:
+            last_error = f"request failed: {e}"
+            print(f"[OpenRouter] {current_model} {last_error}", file=sys.stderr)
+            continue
+
+        if resp.status_code == 200:
+            data = resp.json()
+            content = data.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
+            if content:
+                _record_ai_usage("openrouter", current_model, data.get("usage"))
+                return content
+            last_error = "empty response"
+            continue
+
+        if resp.status_code == 429:
+            try:
+                retry_after = float(resp.headers.get("retry-after", "3"))
+            except Exception:
+                retry_after = 3.0
+            last_error = "rate limited (429)"
+            if (attempt + 1) % len(rotation) == 0:
+                wait = min(max(retry_after, 1.5), GROQ_MAX_BACKOFF_SECONDS)
+                cb = getattr(_rate_limit_tls, "callback", None)
+                if callable(cb):
+                    try:
+                        cb(wait)
+                    except Exception:
+                        pass
+                time.sleep(wait)
+            continue
+
+        last_error = f"status {resp.status_code}: {resp.text[:200]}"
+        print(f"[OpenRouter] {current_model} {last_error}", file=sys.stderr)
+        if resp.status_code in (401, 402, 403):
+            break
+        if resp.status_code == 400 and use_json_format:
+            # Some OpenRouter upstreams reject `response_format`; retry without strict mode
+            use_json_format = False
+            continue
+
+    print(f"[OpenRouter] Giving up ({last_error}). Trying local Ollama.", file=sys.stderr)
+    return None
+
+
+def provider_for_model(model_id, catalog_by_id=None):
+    """Resolve provider ('groq' | 'openrouter' | 'ollama') for a model ID."""
+    if not model_id:
+        return "groq"
+    m = str(model_id).strip()
+    if catalog_by_id and m in catalog_by_id:
+        p = catalog_by_id[m].get("provider")
+        if p in ("groq", "openrouter", "ollama"):
+            return p
+    if is_openrouter_model(m):
+        return "openrouter"
+    if m == DEFAULT_MODEL or m.startswith("ollama:") or m in ("llama3.2", "llama3.1", "llama3", "mistral", "phi3", "gemma2"):
+        return "ollama"
+    return "groq"
+
+
+def resolve_user_ai_queue(user_id=None, db=None):
+    """Return the user's ordered aiModelQueue from MongoDB `users` (cached 15s), else None."""
+    uid_str = str(user_id or get_active_user() or "").strip()
+    if not uid_str:
+        return None
+    use_cache = db is None
+    if use_cache:
+        with _CACHE_LOCK:
+            cached = _USER_QUEUE_CACHE.get(uid_str)
+            if cached and (time.monotonic() - cached[0]) < 15.0:
+                return list(cached[1]) if cached[1] else None
+
+    try:
+        if db is None:
+            import mongo_client
+            db = mongo_client.get_db()
+        if db is None:
+            return None
+        from bson import ObjectId
+        oid = ObjectId(uid_str) if ObjectId.is_valid(uid_str) else uid_str
+        user = db["users"].find_one({"_id": oid}, {"aiModelQueue": 1})
+        q = (user or {}).get("aiModelQueue")
+        cleaned = [str(x).strip() for x in q if isinstance(x, str) and str(x).strip()] if isinstance(q, list) else []
+        res = cleaned or None
+        if use_cache:
+            with _CACHE_LOCK:
+                if len(_USER_QUEUE_CACHE) > 256:
+                    _USER_QUEUE_CACHE.clear()
+                _USER_QUEUE_CACHE[uid_str] = (time.monotonic(), res)
+        return list(res) if res else None
+    except Exception:
+        pass
+    return None
+
+
+def _record_ai_usage(provider, model_id, usage_data, db=None, catalog_by_id=None, user_id=None):
+    """Persist token + USD cost entry in MongoDB `ai_usage_logs` for credit/spend tracking."""
+    global _USAGE_INDEX_DONE
+    try:
+        if db is None:
+            import mongo_client
+            db = mongo_client.get_db()
+        if db is None:
+            return
+        usage = usage_data if isinstance(usage_data, dict) else {}
+        pt = max(0, int(usage.get("prompt_tokens") or usage.get("prompt_eval_count") or 0))
+        ct = max(0, int(usage.get("completion_tokens") or usage.get("eval_count") or 0))
+        tt = max(0, int(usage.get("total_tokens") or (pt + ct)))
+        meta = (catalog_by_id or {}).get(model_id) or {}
+        in_rate = float(meta.get("inputCostPer1M") or 0)
+        out_rate = float(meta.get("outputCostPer1M") or 0)
+        cost_usd = round(((pt / 1_000_000.0) * in_rate) + ((ct / 1_000_000.0) * out_rate), 8)
+        doc = {
+            "provider": str(provider or "other")[:32],
+            "model": str(model_id or "")[:128],
+            "promptTokens": pt,
+            "completionTokens": ct,
+            "totalTokens": tt,
+            "costUsd": cost_usd,
+            "createdAt": datetime.now(timezone.utc).replace(tzinfo=None),
+        }
+        uid_str = str(user_id or get_active_user() or "").strip()
+        if uid_str:
+            try:
+                from bson import ObjectId
+                doc["userId"] = ObjectId(uid_str) if ObjectId.is_valid(uid_str) else uid_str
+            except Exception:
+                doc["userId"] = uid_str
+        coll = db[AI_USAGE_COLLECTION]
+        if not _USAGE_INDEX_DONE and hasattr(coll, "create_index"):
+            _USAGE_INDEX_DONE = True
+            coll.create_index([("userId", 1), ("createdAt", -1)])
+        coll.insert_one(doc)
+    except Exception:
+        pass
+
+
+def _call_single_model_entry(provider, model_id, messages, format_json, temperature, timeout, max_tokens, reasoning_effort, retry_429=False):
+    """Execute one explicit `(provider, model_id)` queue step. Returns `(content, usage_dict)` or `(None, None)`."""
+    if provider == "ollama":
+        payload = {
+            "model": model_id or DEFAULT_MODEL,
+            "messages": messages,
+            "stream": False,
+            "options": {"temperature": temperature},
+        }
+        if format_json:
+            payload["format"] = "json"
+        resp = requests.post(OLLAMA_URL, json=payload, timeout=35)
+        resp.raise_for_status()
+        data = resp.json()
+        content = data.get("message", {}).get("content", "").strip()
+        return (content or None), data
+
+    if provider == "groq":
+        if not _key_configured(GROQ_API_KEY):
+            return None, None
+        m = model_id
+        body = {"model": m, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
+        if format_json:
+            body["response_format"] = {"type": "json_object"}
+        if reasoning_effort and str(m).startswith("openai/gpt-oss"):
+            body["reasoning_effort"] = reasoning_effort
+        headers = {"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"}
+        for retry in range(2 if retry_429 else 1):
+            resp = requests.post(GROQ_API_URL, headers=headers, json=body, timeout=timeout)
             if resp.status_code == 200:
                 data = resp.json()
                 content = data.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
-                if content:
-                    return content
-                last_error = "empty response"
-                continue
-
-            if resp.status_code == 429:
+                return (content or None), data.get("usage")
+            print(f"[Groq Queue] {m} status {resp.status_code}: {resp.text[:160]}", file=sys.stderr)
+            if resp.status_code == 429 and retry_429 and retry == 0:
                 try:
-                    retry_after = float(resp.headers.get("retry-after", "5"))
+                    wait = min(max(float(resp.headers.get("retry-after", "2")), 1.0), 8.0)
                 except Exception:
-                    retry_after = 5.0
-                last_error = "rate limited (429)"
-                # Only wait once every model in the rotation has been tried this round
-                if (attempt + 1) % len(rotation) == 0:
-                    wait = min(max(retry_after, 2.0), GROQ_MAX_BACKOFF_SECONDS)
-                    print(f"[Groq Cloud] All models rate limited. Waiting {wait:.0f}s...", file=sys.stderr)
-                    cb = getattr(_rate_limit_tls, "callback", None)
-                    if callable(cb):
-                        try:
-                            cb(wait)
-                        except Exception:
-                            pass
-                    time.sleep(wait)
+                    wait = 2.0
+                time.sleep(wait)
                 continue
+            break
+        return None, None
 
-            last_error = f"status {resp.status_code}: {resp.text[:200]}"
-            print(f"[Groq Cloud] {current_model} {last_error}", file=sys.stderr)
-            if resp.status_code in (400, 401, 403, 404):
-                break
-
-        print(f"[Groq Cloud] Giving up after {GROQ_MAX_ATTEMPTS} attempts ({last_error}). Trying local Ollama.", file=sys.stderr)
-
-    # 2. Local Ollama fallback
-    payload = {
-        "model": fallback_model,
-        "messages": messages,
-        "stream": False,
-        "options": {
-            "temperature": temperature
+    if provider == "openrouter":
+        if not _key_configured(OPENROUTER_API_KEY):
+            return None, None
+        m = model_id[len("openrouter/"):] if str(model_id).startswith("openrouter/") else model_id
+        headers = {
+            "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+            "HTTP-Referer": OPENROUTER_SITE_URL or "http://localhost:3000",
+            "X-Title": OPENROUTER_SITE_NAME or "AI Job Hunt Agent",
+            "Content-Type": "application/json",
         }
-    }
-    if format_json:
-        payload["format"] = "json"
-    
-    resp = requests.post(OLLAMA_URL, json=payload, timeout=35)
-    resp.raise_for_status()
-    return resp.json().get("message", {}).get("content", "").strip()
+        for strict_json in ([True, False] if format_json else [False]):
+            body = {"model": m, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
+            if strict_json:
+                body["response_format"] = {"type": "json_object"}
+            resp = requests.post(OPENROUTER_API_URL, headers=headers, json=body, timeout=timeout)
+            if resp.status_code == 200:
+                data = resp.json()
+                content = data.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
+                return (content or None), data.get("usage")
+            print(f"[OpenRouter Queue] {m} status {resp.status_code}: {resp.text[:160]}", file=sys.stderr)
+            if resp.status_code != 400:
+                break
+        return None, None
+
+    return None, None
+
+
+def call_ai_chat(messages, format_json=True, temperature=0.0, timeout=15, fallback_model=DEFAULT_MODEL, model=None,
+                 max_tokens=2048, reasoning_effort=None, user_id=None, model_queue=None):
+    """
+    Executes an AI chat completion cleanly respecting the user's Sidebar Fallback Queue (`users.aiModelQueue`)
+    when configured, or automatic Groq -> OpenRouter -> Ollama rotation, recording token/cost usage into MongoDB.
+    """
+    catalog = load_ai_models_catalog() if model_queue or get_active_user() or user_id else {"models": DEFAULT_AI_MODELS}
+    catalog_by_id = {m["id"]: m for m in (catalog.get("models") or []) if m.get("id")}
+
+    queue = list(model_queue) if isinstance(model_queue, list) and model_queue else resolve_user_ai_queue(user_id=user_id)
+    if queue:
+        last_err = None
+        for idx_q, q_model in enumerate(queue):
+            prov = provider_for_model(q_model, catalog_by_id)
+            try:
+                content, usage = _call_model_for_provider_safe(
+                    prov,
+                    q_model,
+                    messages,
+                    format_json,
+                    temperature,
+                    timeout,
+                    max_tokens,
+                    reasoning_effort,
+                    retry_429=(idx_q == len(queue) - 1),
+                )
+                if content:
+                    _record_ai_usage(prov, q_model, usage, catalog_by_id=catalog_by_id, user_id=user_id)
+                    return content
+            except Exception as exc:  # noqa: BLE001
+                last_err = exc
+                print(f"[AI Queue] {prov}/{q_model} failed: {exc}", file=sys.stderr)
+                continue
+        if last_err:
+            raise last_err
+
+    chosen = model or fallback_model or GROQ_MODEL
+    explicit_or = is_openrouter_model(model) or is_openrouter_model(fallback_model)
+
+    if AI_PROVIDER == "openrouter" or explicit_or:
+        order = ("openrouter", "groq", "ollama")
+    elif AI_PROVIDER == "ollama":
+        order = ("ollama", "groq", "openrouter")
+    else:
+        order = ("groq", "openrouter", "ollama")
+
+    for provider in order:
+        if provider == "groq":
+            out = _call_groq_cloud(messages, chosen, format_json, temperature, timeout, max_tokens, reasoning_effort)
+            if out:
+                return out
+        elif provider == "openrouter":
+            out = _call_openrouter(messages, chosen, format_json, temperature, timeout, max_tokens)
+            if out:
+                return out
+        elif provider == "ollama":
+            payload = {
+                "model": DEFAULT_MODEL if is_openrouter_model(fallback_model) else fallback_model,
+                "messages": messages,
+                "stream": False,
+                "options": {"temperature": temperature},
+            }
+            if format_json:
+                payload["format"] = "json"
+            try:
+                resp = requests.post(OLLAMA_URL, json=payload, timeout=35)
+                resp.raise_for_status()
+                data = resp.json()
+                content = data.get("message", {}).get("content", "").strip()
+                if content:
+                    _record_ai_usage("ollama", payload["model"], data, catalog_by_id=catalog_by_id, user_id=user_id)
+                return content
+            except Exception:
+                if provider != order[-1]:
+                    continue
+                raise
+
+
+def _call_model_for_provider_safe(provider, model_id, messages, format_json, temperature, timeout, max_tokens, reasoning_effort, retry_429=False):
+    return _call_single_model_entry(
+        provider,
+        model_id,
+        messages,
+        format_json,
+        temperature,
+        timeout,
+        max_tokens,
+        reasoning_effort,
+        retry_429=retry_429,
+    )
 
 def get_match_score(cv_text, job_title, job_company="", job_description="", model=DEFAULT_MODEL, custom_instructions="", **kwargs):
     """

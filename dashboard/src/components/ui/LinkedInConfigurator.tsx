@@ -4,7 +4,8 @@ import ConfigCardHeader from "./ConfigCardHeader";
 import React, { useMemo, useState } from "react";
 import { Settings2, Save, X, Plus, Trash2, MapPin, Bot, Sliders, Layers, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
-import DarkSelect, { LLM_MODEL_OPTIONS } from "./DarkSelect";
+import DarkSelect from "./DarkSelect";
+import { GlobalAiEngineBadge } from "./SidebarAiEngine";
 import {
   useGetLinkedinConfigQuery,
   useUpdateLinkedinConfigMutation,
@@ -309,15 +310,9 @@ export default function LinkedInConfigurator() {
 
             <div>
               <label className="block text-xs font-medium text-[#a3a9b8] mb-1.5">
-                Common AI model
+                AI evaluation engine
               </label>
-              <DarkSelect
-                options={LLM_MODEL_OPTIONS}
-                value={editCommon.llmModel}
-                onChange={(val) => setEditCommon((prev) => ({ ...prev, llmModel: val }))}
-                accentColor="indigo"
-                isSearchable
-              />
+              <GlobalAiEngineBadge />
             </div>
           </div>
         )}
@@ -537,19 +532,6 @@ export default function LinkedInConfigurator() {
                           value={target.salaryPeriod || "Monthly"}
                           onChange={(val) => updateTargetField(idx, "salaryPeriod", val)}
                           accentColor="indigo"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-medium text-[#a3a9b8] mb-1.5">
-                          AI LLM model
-                        </label>
-                        <DarkSelect
-                          options={LLM_MODEL_OPTIONS}
-                          value={target.llmModel || editCommon.llmModel}
-                          onChange={(val) => updateTargetField(idx, "llmModel", val)}
-                          accentColor="indigo"
-                          isSearchable
                         />
                       </div>
                     </div>

@@ -30,6 +30,7 @@ import {
 } from "@/types/jdOutreachConfig";
 import { useConfirm } from "@/components/ui/ConfirmModalProvider";
 import DarkSelect from "@/components/ui/DarkSelect";
+import { GlobalAiEngineBadge } from "@/components/ui/SidebarAiEngine";
 
 const ARCHETYPE_DESCRIPTIONS: Record<
   OutreachArchetype,
@@ -68,13 +69,6 @@ const OPENER_OPTIONS: { id: OpenerPreference; label: string; desc: string }[] = 
   { id: "requirement", label: "JD Requirement", desc: "States the job's core technical requirement and matches your exact experience" },
   { id: "intent", label: "Role Interest", desc: "States plainly which role you applied for or are interested in" },
   { id: "company_work", label: "Company Product Hook", desc: "References something specific from the job description or company research" },
-];
-
-const AVAILABLE_MODELS = [
-  { id: "openai/gpt-oss-120b", name: "GPT-OSS 120B (Recommended)", badge: "Highest Precision" },
-  { id: "llama-3.3-70b-versatile", name: "Llama 3.3 70B Versatile", badge: "Fast & Sharp" },
-  { id: "mixtral-8x7b-32768", name: "Mixtral 8x7B (32k context)", badge: "Long Context" },
-  { id: "llama-3.1-8b-instant", name: "Llama 3.1 8B Instant", badge: "Sub-second" },
 ];
 
 export default function JdAutomationConfigPage() {
@@ -407,26 +401,13 @@ export default function JdAutomationConfigPage() {
                 <Sliders className="w-3.5 h-3.5 text-slate-400" />
                 LLM inference & generation engine
               </h3>
-              <p className="text-xs text-slate-400 mt-0.5">Model parameters driving outreach generation via Groq.</p>
+              <p className="text-xs text-slate-400 mt-0.5">Model parameters driving outreach generation via Groq, OpenRouter, or Ollama.</p>
             </div>
 
             <div className="space-y-3">
               <div>
-                <label className="text-xs font-medium text-slate-300 block mb-1">Writer model</label>
-                <DarkSelect
-                  instanceId="jd-config-writer-model"
-                  options={AVAILABLE_MODELS.map((m) => ({
-                    value: m.id,
-                    label: `${m.name} — [${m.badge}]`,
-                  }))}
-                  value={form.aiModel?.model || "openai/gpt-oss-120b"}
-                  onChange={(val) =>
-                    handleChange((prev) => ({
-                      ...prev,
-                      aiModel: { ...prev.aiModel, model: val },
-                    }))
-                  }
-                />
+                <label className="text-xs font-medium text-slate-300 block mb-1.5">Writer engine</label>
+                <GlobalAiEngineBadge />
               </div>
 
               <div>

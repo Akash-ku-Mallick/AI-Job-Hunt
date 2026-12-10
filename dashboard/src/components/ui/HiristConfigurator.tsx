@@ -5,7 +5,8 @@ import { useMemo, useState } from "react";
 import { Settings2, Save, X, Globe, Sparkles, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
 import { useGetHiristConfigQuery, useUpdateHiristConfigMutation, HiristConfigData } from "@/lib/store/api/configsApi";
-import DarkSelect, { LLM_MODEL_OPTIONS } from "./DarkSelect";
+import DarkSelect from "./DarkSelect";
+import { GlobalAiEngineBadge } from "./SidebarAiEngine";
 import { getApiErrorMessage } from "@/lib/apiError";
 
 const DEFAULT_HIRIST_CONFIG: HiristConfigData = {
@@ -310,20 +311,8 @@ export default function HiristConfigurator() {
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-[#a3a9b8] block">LLM evaluation model</label>
-            {isEditing ? (
-              <DarkSelect
-                options={LLM_MODEL_OPTIONS}
-                value={editConfig.llmModel || "openai/gpt-oss-120b"}
-                onChange={(val) => updateConfig("llmModel", val)}
-                accentColor="cyan"
-                isSearchable
-              />
-            ) : (
-              <div className="text-xs font-medium text-[#a3a9b8] font-mono bg-[#0d1018] px-3 py-2 rounded-lg border border-white/[0.07] truncate">
-                {config.llmModel || "openai/gpt-oss-120b"}
-              </div>
-            )}
+            <label className="text-xs font-medium text-[#a3a9b8] block">AI evaluation engine</label>
+            <GlobalAiEngineBadge />
           </div>
         </div>
 

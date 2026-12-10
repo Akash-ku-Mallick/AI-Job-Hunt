@@ -6,7 +6,8 @@ import { Settings2, Save, X, Plus, Trash2, MapPin, DollarSign, Layers, Globe, Lo
 import toast from "react-hot-toast";
 import { useGetIndeedConfigQuery, useUpdateIndeedConfigMutation, type IndeedConfigData, IndeedSearchTarget } from "@/lib/store/api/configsApi";
 import { DEFAULT_INDEED_COUNTRIES, IndeedMultiCountryConfig } from "@/types/configs";
-import DarkSelect, { LLM_MODEL_OPTIONS } from "./DarkSelect";
+import DarkSelect from "./DarkSelect";
+import { GlobalAiEngineBadge } from "./SidebarAiEngine";
 import { getApiErrorMessage } from "@/lib/apiError";
 
 const WORK_MODE_OPTIONS = [
@@ -608,14 +609,8 @@ export default function IndeedConfigurator() {
           <div className="pt-3 border-t border-white/[0.06] space-y-4">
             <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-4">
               <div>
-                <label className={LABEL_CLS}>AI model</label>
-                <DarkSelect
-                  options={LLM_MODEL_OPTIONS}
-                  value={editConfig.llmModel || "openai/gpt-oss-120b"}
-                  onChange={(val) => updateConfig("llmModel", val)}
-                  accentColor="blue"
-                  isSearchable
-                />
+                <label className={LABEL_CLS}>AI evaluation engine</label>
+                <GlobalAiEngineBadge />
               </div>
               <div>
                 <label className={LABEL_CLS}>Min score threshold (0–100)</label>

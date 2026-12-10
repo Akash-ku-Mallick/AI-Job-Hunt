@@ -105,14 +105,14 @@ export function ConfirmModalProvider({ children }: { children: React.ReactNode }
       {/* Standardized Modal Dialog Overlay */}
       {dialogState?.isOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
           onClick={handleCancel}
           role="dialog"
           aria-modal="true"
           aria-labelledby="confirm-dialog-title"
         >
           <div
-            className="w-full max-w-md bg-[#141720] border border-white/[0.08] rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4 animate-in zoom-in-95 duration-150"
+            className="w-full max-w-md bg-[#141720] border border-white/[0.08] rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}

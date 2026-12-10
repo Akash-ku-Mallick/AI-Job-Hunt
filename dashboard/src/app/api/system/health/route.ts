@@ -235,6 +235,9 @@ async function checkCloudinary(): Promise<HealthCheckItem> {
 async function checkAi(): Promise<HealthCheckItem> {
   try {
     const groqKey = (process.env.GROQ_API_KEY || '').trim();
+    const openRouterKey = (process.env.OPENROUTER_API_KEY || '').trim();
+    const hasGroq = Boolean(groqKey && groqKey !== 'your_groq_api_key_here');
+    const hasOpenRouter = Boolean(openRouterKey && openRouterKey !== 'your_openrouter_api_key_here');
     const configuredOllama = (process.env.OLLAMA_HOST || '').trim();
     const candidateOllamaHost = configuredOllama || 'http://localhost:11434';
 
@@ -266,25 +269,31 @@ async function checkAi(): Promise<HealthCheckItem> {
     if (isOllamaRunning) {
       const targetModel = process.env.OLLAMA_MODEL || 'llama3.2';
       const hasTarget = ollamaModels.some(m => m.includes(targetModel) || m.includes('llama3.2') || m.includes('llama'));
+      const cloudBackends = [hasGroq && 'Groq', hasOpenRouter && 'OpenRouter'].filter(Boolean).join(' + ');
 
       return {
         id: 'ai_engine',
-        name: 'Local Ollama AI Engine',
+        name: cloudBackends ? `Local Ollama + ${cloudBackends}` : 'Local Ollama AI Engine',
         category: 'AI',
         status: 'PASS',
         required: false,
-        message: `Ollama is LIVE and verified locally with ${ollamaModels.length} models: ${ollamaModels.join(', ')}`,
+        message: `Ollama is LIVE with ${ollamaModels.length} models: ${ollamaModels.join(', ')}${cloudBackends ? ` (Cloud ready: ${cloudBackends})` : ''}`,
         details: `Host: ${candidateOllamaHost} | Selected Model: ${targetModel}${hasTarget ? ' (Installed)' : ' (Download suggested)'}`
       };
-    } else if (groqKey && groqKey !== 'your_groq_api_key_here') {
+    } else if (hasGroq || hasOpenRouter) {
+      const activeEngines = [
+        hasGroq && `Groq (***${groqKey.slice(-4)})`,
+        hasOpenRouter && `OpenRouter (${process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini'}, ***${openRouterKey.slice(-4)})`,
+      ].filter(Boolean);
+
       return {
         id: 'ai_engine',
-        name: 'Groq Cloud AI Engine',
+        name: hasGroq && hasOpenRouter ? 'Groq + OpenRouter AI Engine' : hasOpenRouter ? 'OpenRouter Cloud AI Engine' : 'Groq Cloud AI Engine',
         category: 'AI',
         status: 'PASS',
         required: false,
-        message: 'GROQ_API_KEY configured for high-speed Llama 3.3 70B & 3.1 8B evaluation.',
-        details: `Key: ***${groqKey.slice(-4)}`
+        message: `Cloud LLM inference configured: ${activeEngines.join(' · ')}`,
+        details: activeEngines.join(' | ')
       };
     } else {
       return {
@@ -295,8 +304,8 @@ async function checkAi(): Promise<HealthCheckItem> {
         required: false,
         message: configuredOllama
           ? `OLLAMA_HOST is set to ${configuredOllama}, but Ollama is not responding (${ollamaError || 'Connection refused'}).`
-          : 'Neither local Ollama (http://localhost:11434) nor GROQ_API_KEY was detected.',
-        fixGuide: 'Launch Ollama on your PC (https://ollama.com) or configure GROQ_API_KEY=gsk_... in .env for instant cloud inference.'
+          : 'No local Ollama, GROQ_API_KEY, or OPENROUTER_API_KEY was detected.',
+        fixGuide: 'Launch Ollama (https://ollama.com) or configure GROQ_API_KEY / OPENROUTER_API_KEY in .env for cloud inference.'
       };
     }
   } catch (err: any) {

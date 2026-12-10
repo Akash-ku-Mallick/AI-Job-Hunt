@@ -5,7 +5,8 @@ import { useMemo, useState } from "react";
 import { Settings2, Save, X, Rocket, Sparkles, Briefcase, MapPin, Calendar, DollarSign, Bot, Layers, Tag, Hash, Loader2 } from "lucide-react";
 import toast from "react-hot-toast";
 import { useGetWellfoundConfigQuery, useUpdateWellfoundConfigMutation, WellfoundConfigData } from "@/lib/store/api/configsApi";
-import DarkSelect, { LLM_MODEL_OPTIONS } from "./DarkSelect";
+import DarkSelect from "./DarkSelect";
+import { GlobalAiEngineBadge } from "./SidebarAiEngine";
 import { getApiErrorMessage } from "@/lib/apiError";
 
 const WORK_MODE_OPTIONS = [
@@ -80,10 +81,6 @@ export default function WellfoundConfigurator() {
     setEditConfig({ ...config });
     setIsEditing(false);
   };
-
-  const selectedModel = LLM_MODEL_OPTIONS.find(
-    (o) => o.value === ((isEditing ? editConfig.llmModel : config.llmModel) || "openai/gpt-oss-120b")
-  );
 
   const updateConfig = <K extends keyof WellfoundConfigData>(field: K, value: WellfoundConfigData[K]) => {
     setEditConfig(prev => ({ ...prev, [field]: value }));
@@ -387,24 +384,9 @@ export default function WellfoundConfigurator() {
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-[#a3a9b8] flex items-center gap-1.5">
               <Bot size={12} strokeWidth={1.5} className="text-[#7a8296]" />
-              Fast LLM qualification model
+              AI qualification engine
             </label>
-            {isEditing ? (
-              <DarkSelect
-                options={LLM_MODEL_OPTIONS}
-                value={editConfig.llmModel || "openai/gpt-oss-120b"}
-                onChange={(val) => updateConfig("llmModel", val)}
-                accentColor="rose"
-                isSearchable
-              />
-            ) : (
-              <div className="text-xs font-medium text-[#eef0f5] font-mono bg-[#0d1018] px-3 py-2 rounded-lg border border-white/[0.07] truncate">
-                {selectedModel?.label || config.llmModel || "openai/gpt-oss-120b"}
-              </div>
-            )}
-            <span className={`text-[11px] leading-snug block ${selectedModel?.isDisabled ? "text-rose-400" : "text-[#7a8296]"}`}>
-              {selectedModel?.description || "Falls back to sibling Groq models if rate limited."}
-            </span>
+            <GlobalAiEngineBadge />
           </div>
         </div>
 

@@ -1,7 +1,12 @@
 "use client";
 
-import React, { useEffect, useId, useMemo, useState } from "react";
+import React, { useCallback, useId, useMemo, useSyncExternalStore } from "react";
 import Select, { Props as SelectProps, StylesConfig, GroupBase, mergeStyles } from "react-select";
+import { FALLBACK_AI_MODELS, formatAiModelOption } from "@/lib/aiModels";
+
+const noopSubscribe = () => () => {};
+const getBody = () => document.body;
+const getNull = () => null;
 
 export interface DarkSelectOption<T = string | number> {
   value: T;
@@ -22,49 +27,39 @@ export interface DarkSelectProps<
   compact?: boolean;
 }
 
-// Descriptions reflect the current Groq key: gpt-oss-120b, gpt-oss-20b and qwen3.8-27b each allow
-// ~8K tokens/min. When the chosen model is rate limited, the backend rotates to the other two.
-export const LLM_MODEL_OPTIONS: DarkSelectOption<string>[] = [
-  {
-    value: "openai/gpt-oss-120b",
-    label: "OpenAI GPT-OSS 120B (Groq) - Best judgement",
-    description: "Most careful scoring. Uses the most tokens per job, so it hits the 8K tokens/min limit soonest on big scrapes.",
-  },
-  {
-    value: "openai/gpt-oss-20b",
-    label: "OpenAI GPT-OSS 20B (Groq) - Fast",
-    description: "Lighter and quicker; scored within ~5 points of 120B in testing. Good choice for large scrapes.",
-  },
-  {
-    value: "qwen/qwen3.8-27b",
-    label: "Qwen 3.8 27B (Groq) - Fast, concise",
-    description: "Short answers and low token use. Scoring style differs slightly from GPT-OSS.",
-  },
-  {
-    value: "llama-3.1-8b-instant",
-    label: "Llama 3.1 8B (Groq) - Unavailable",
-    description: "Not available on this Groq key; requests silently run on GPT-OSS 120B instead.",
-    isDisabled: true,
-  },
-  {
-    value: "llama-3.3-70b-versatile",
-    label: "Llama 3.3 70B (Groq) - Unavailable",
-    description: "Not available on this Groq key; requests silently run on GPT-OSS 120B instead.",
-    isDisabled: true,
-  },
-  {
-    value: "llama3.2",
-    label: "Llama 3.2 (Local Ollama)",
-    description: "Runs on your machine via Ollama, and only when no Groq key is set. With a Groq key it runs on GPT-OSS 120B.",
-  },
-];
+export const LLM_MODEL_OPTIONS: DarkSelectOption<string>[] =
+  FALLBACK_AI_MODELS.map(formatAiModelOption);
 
 function formatOptionWithDescription(option: DarkSelectOption, meta: { context: "menu" | "value" }) {
-  if (meta.context !== "menu" || !option.description) return option.label;
+  if (meta.context !== "menu") {
+    if (!option.isFree) return option.label;
+    return (
+      <span className="inline-flex items-center gap-1.5 min-w-0">
+        <span className="truncate">{option.label}</span>
+        <span className="shrink-0 px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+          FREE
+        </span>
+      </span>
+    );
+  }
+
   return (
-    <div className="flex flex-col gap-0.5 py-0.5">
-      <span>{option.label}</span>
-      <span className="text-[10px] font-normal leading-snug opacity-70">{option.description}</span>
+    <div className="flex flex-col gap-0.5 py-0.5 w-full min-w-0">
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <span className="truncate">{option.label}</span>
+        {option.isFree ? (
+          <span className="shrink-0 px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+            FREE · $0
+          </span>
+        ) : option.pricing ? (
+          <span className="shrink-0 text-[10px] font-mono opacity-60">
+            {option.pricing}
+          </span>
+        ) : null}
+      </div>
+      {option.description && (
+        <span className="text-[10px] font-normal leading-snug opacity-70">{option.description}</span>
+      )}
     </div>
   );
 }
@@ -86,9 +81,8 @@ export function DarkSelect<
 }: DarkSelectProps<Option, IsMulti>) {
   const generatedId = useId();
   // The menu is portaled to <body> so cards with overflow-hidden and the sticky PageHeader never clip or
-  // cover it; document only exists after mount, so the portal target is set then (no hydration mismatch).
-  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
-  useEffect(() => setPortalTarget(document.body), []);
+  // cover it; useSyncExternalStore reads document.body after hydration without an extra mount setState render.
+  const portalTarget = useSyncExternalStore(noopSubscribe, getBody, getNull);
 
   // Resolve accent colors
   const accentBorder = {
@@ -132,7 +126,8 @@ export function DarkSelect<
     return options.find((opt) => opt.value === value) || { value, label: String(value) };
   }, [value, options, props.isMulti]);
 
-  const customStyles: StylesConfig<Option, IsMulti> = {
+  // Memoize Emotion style config so re-renders (typing, queue reordering) don't regenerate CSS rulesets.
+  const customStyles = useMemo<StylesConfig<Option, IsMulti>>(() => ({
     control: (base, state) => ({
       ...base,
       backgroundColor: "rgba(0, 0, 0, 0.3)",
@@ -146,7 +141,7 @@ export function DarkSelect<
       },
       fontSize: "0.75rem", // text-xs
       cursor: "pointer",
-      transition: "all 0.15s ease",
+      transition: "border-color 0.15s ease, box-shadow 0.15s ease",
     }),
     menu: (base) => ({
       ...base,
@@ -172,25 +167,44 @@ export function DarkSelect<
         borderRadius: "3px",
       },
     }),
-    option: (base, state) => ({
-      ...base,
-      backgroundColor: state.isSelected
-        ? state.isDisabled ? "rgba(255, 255, 255, 0.04)" : "rgba(255, 255, 255, 0.1)"
-        : state.isFocused
-        ? "rgba(255, 255, 255, 0.05)"
-        : "transparent",
-      color: state.isDisabled ? "#64748b" : state.isSelected ? "#ffffff" : state.isFocused ? "#f8fafc" : "#cbd5e1",
-      fontSize: "0.75rem",
-      fontWeight: state.isSelected ? 600 : 400,
-      cursor: state.isDisabled ? "not-allowed" : "pointer",
-      padding: "6px 10px",
-      borderRadius: "0.375rem",
-      margin: "1px 0",
-      transition: "background-color 0.1s ease",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-    }),
+    option: (base, state) => {
+      const isFree = Boolean((state.data as DarkSelectOption | undefined)?.isFree);
+      return {
+        ...base,
+        backgroundColor: state.isSelected
+          ? state.isDisabled
+            ? "rgba(255, 255, 255, 0.04)"
+            : isFree
+              ? "rgba(16, 185, 129, 0.16)"
+              : "rgba(255, 255, 255, 0.1)"
+          : state.isFocused
+            ? isFree
+              ? "rgba(16, 185, 129, 0.12)"
+              : "rgba(255, 255, 255, 0.05)"
+            : isFree
+              ? "rgba(16, 185, 129, 0.05)"
+              : "transparent",
+        color: state.isDisabled
+          ? "#64748b"
+          : state.isSelected
+            ? "#ffffff"
+            : isFree
+              ? "#a7f3d0"
+              : state.isFocused
+                ? "#f8fafc"
+                : "#cbd5e1",
+        fontSize: "0.75rem",
+        fontWeight: state.isSelected ? 600 : 400,
+        cursor: state.isDisabled ? "not-allowed" : "pointer",
+        padding: "6px 10px",
+        borderRadius: "0.375rem",
+        margin: "1px 0",
+        transition: "background-color 0.1s ease",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+      };
+    },
     singleValue: (base) => ({
       ...base,
       color: "#f1f5f9", // slate-100
@@ -249,7 +263,17 @@ export function DarkSelect<
         color: "#f87171",
       },
     }),
-  };
+  }), [compact]);
+
+  const mergedStyles = useMemo(
+    () => (styles ? mergeStyles(customStyles, styles) : customStyles),
+    [customStyles, styles]
+  );
+
+  const closeMenuOnScroll = useCallback(
+    (e: Event) => !(e.target instanceof Element && e.target.closest(".dark-select__menu-list")),
+    []
+  );
 
   const handleChange = (selected: any, actionMeta: any) => {
     if (!onChange) return;
@@ -269,7 +293,7 @@ export function DarkSelect<
       value={selectedValue as any}
       onChange={handleChange as any}
       // Caller styles are layered on top of the dark theme instead of replacing it
-      styles={styles ? mergeStyles(customStyles, styles) : customStyles}
+      styles={mergedStyles}
       isSearchable={isSearchable}
       className={`dark-select-container ${className}`}
       classNamePrefix="dark-select"
@@ -279,7 +303,7 @@ export function DarkSelect<
       menuPosition="fixed"
       // A fixed menu would float away from its field when the page scrolls; close it instead (but not
       // when the user scrolls the option list itself)
-      closeMenuOnScroll={(e) => !(e.target instanceof Element && e.target.closest(".dark-select__menu-list"))}
+      closeMenuOnScroll={closeMenuOnScroll}
       formatOptionLabel={formatOptionWithDescription as any}
       {...props}
     />
