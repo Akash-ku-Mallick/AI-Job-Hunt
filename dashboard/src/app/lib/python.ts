@@ -13,15 +13,32 @@ export function resolvePythonCmd(): string {
   return 'python';
 }
 
+const SAFE_USER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+export function extractUserIdFromArgs(args: string[]): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    let candidate = '';
+    if (args[i] === '--user-id' && args[i + 1]) candidate = args[i + 1];
+    else if (args[i].startsWith('--user-id=')) candidate = args[i].slice('--user-id='.length);
+    if (candidate && SAFE_USER_ID_RE.test(candidate)) return candidate;
+  }
+  return undefined;
+}
+
 /**
  * Runs a project Python script and returns the last JSON object it printed on stdout.
  * Rejects on timeout, non-zero exit, or when no JSON was printed.
  */
-export function runPythonJson<T = any>(args: string[], timeoutMs = 90_000): Promise<T> {
+export function runPythonJson<T = unknown>(
+  args: string[],
+  timeoutMs = 90_000,
+  extraEnv?: Record<string, string>
+): Promise<T> {
   return new Promise((resolve, reject) => {
+    const uid = extraEnv?.JOB_HUNT_USER_ID || extractUserIdFromArgs(args);
     const child = spawn(resolvePythonCmd(), ['-u', ...args], {
       cwd: projectRoot,
-      env: { ...process.env, PYTHONIOENCODING: 'utf8' },
+      env: { ...process.env, PYTHONIOENCODING: 'utf8', ...extraEnv, ...(uid ? { JOB_HUNT_USER_ID: uid } : {}) },
     });
     let stdout = '';
     let stderr = '';

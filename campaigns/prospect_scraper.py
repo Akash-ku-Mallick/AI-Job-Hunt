@@ -979,6 +979,11 @@ def run_due_scheduled_sources(db, now_dt=None):
 
 
 def run_source(db, user_id, source_id, use_ai=True, run_id=None):
+    try:
+        import groq_client
+        groq_client.set_active_user(user_id)
+    except Exception:
+        pass
     uid, sid = to_oid(user_id), to_oid(source_id)
     source = db[PROSPECT_SOURCES].find_one({"_id": sid, "userId": uid})
     if not source:

@@ -33,7 +33,7 @@ export async function POST(request: Request) {
 
   const child = spawn(pythonCmd, [scriptPath], {
     cwd: rootDir,
-    env: { ...process.env, PYTHONIOENCODING: 'utf8' }
+    env: { ...process.env, PYTHONIOENCODING: 'utf8', ...(authCheck.user?.userId ? { JOB_HUNT_USER_ID: authCheck.user.userId } : {}) }
   });
 
   if (child.pid) {

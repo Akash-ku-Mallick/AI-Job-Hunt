@@ -26,7 +26,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
 
     if (body.action === 're_enrich') {
-      const res = await runPythonJson(
+      const res = await runPythonJson<{
+        success?: boolean;
+        error?: string;
+        emailLabel?: string;
+        intentTemperature?: string;
+        icpScore?: number;
+        aiHook?: string;
+      }>(
         ['-m', 'campaigns.prospect_scraper', 'enrich-one', '--user-id', auth.user.userId, '--contact-id', contactId.toHexString()],
         60_000
       );

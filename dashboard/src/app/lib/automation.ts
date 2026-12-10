@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { execFile, spawn } from 'child_process';
 import { ObjectId, type Db, type Document } from 'mongodb';
-import { resolvePythonCmd } from '@/app/lib/python';
+import { extractUserIdFromArgs, resolvePythonCmd } from '@/app/lib/python';
 
 // Shared helpers for the automation worker dashboard routes.
 // Field names follow docs/automation.md exactly - the Python worker reads the same documents.
@@ -400,12 +400,13 @@ function spawnPlain(args: string[], logFile?: string): Promise<number> {
       fs.mkdirSync(path.dirname(logFile), { recursive: true });
       fd = fs.openSync(logFile, 'a');
     }
+    const uid = extractUserIdFromArgs(args);
     const child = spawn(resolvePythonCmd(), ['-u', ...args], {
       cwd: projectRoot,
       detached: true,
       windowsHide: true,
       stdio: ['ignore', fd, fd],
-      env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8', ...(uid ? { JOB_HUNT_USER_ID: uid } : {}) },
     });
     if (typeof fd === 'number') fs.closeSync(fd);
     child.once('error', reject);
@@ -427,8 +428,10 @@ function spawnViaWmi(args: string[], logFile?: string): Promise<number> {
   return new Promise((resolve, reject) => {
     if (logFile) fs.mkdirSync(path.dirname(logFile), { recursive: true });
     const q = (v: string) => `"${v}"`;
+    const uid = extractUserIdFromArgs(args);
+    const uidSet = uid ? `set JOB_HUNT_USER_ID=${uid}&& ` : '';
     const inner =
-      `set PYTHONIOENCODING=utf-8&& ${q(resolvePythonCmd())} -u ${args.map(q).join(' ')} ` +
+      `set PYTHONIOENCODING=utf-8&& ${uidSet}${q(resolvePythonCmd())} -u ${args.map(q).join(' ')} ` +
       (logFile ? `>> ${q(logFile)} 2>&1` : '>NUL 2>&1');
     const script =
       "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine=$env:JH_CMDLINE; CurrentDirectory=$env:JH_CWD}; " +

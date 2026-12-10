@@ -164,7 +164,8 @@ export async function POST(request: Request) {
     try {
       const match = await runPythonJson<{ success: boolean; context?: string; keys?: string[]; vector?: number[]; error?: string }>(
         ['jd_matcher.py', '--job-file', jobPath],
-        MATCH_TIMEOUT_MS
+        MATCH_TIMEOUT_MS,
+        user?.userId ? { JOB_HUNT_USER_ID: user.userId } : undefined
       );
       if (match.success) jd = { context: match.context || '', keys: match.keys || [], vector: match.vector || [] };
       else console.warn('JD matcher failed:', match.error);

@@ -199,7 +199,7 @@ def run_scraper(user_id, sources, max_jobs, cancel=None):
     cancel: callable polled every CANCEL_POLL_SECONDS; when it returns True the scraper and its children are killed."""
     cmd = [python_cmd(), "-u", os.path.join(ROOT_DIR, "scraper_pipeline.py"), "--workers", "3",
            "--sources", *sources, "--user-id", str(user_id), "--max-jobs-per-source", str(max_jobs)]
-    env = dict(os.environ, PYTHONIOENCODING="utf-8", JOBHUNT_UNATTENDED="1", SKIP_PIPELINE_REPORT="1")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", JOBHUNT_UNATTENDED="1", SKIP_PIPELINE_REPORT="1", JOB_HUNT_USER_ID=str(user_id))
     log.info("Starting scrape for %s: %s", user_id, " ".join(sources))
     try:
         os.makedirs(os.path.dirname(SCRAPE_LIVE_LOG), exist_ok=True)
@@ -498,6 +498,12 @@ def run_for_user(user_id, trigger="schedule", db=None, dry_run=None, notifier=No
             summary["errors"].append("Skipped: another automation run holds the run lock")
             return finish("skipped", "Skipped: another automation run holds the run lock")
         open_run("running")
+        try:
+            import groq_client
+            groq_client.set_active_user(user_id)
+            os.environ["JOB_HUNT_USER_ID"] = str(user_id)
+        except Exception:
+            pass
         status = "ok"
         auth = []
         was_cancelled = False

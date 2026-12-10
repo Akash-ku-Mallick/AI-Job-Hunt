@@ -15,7 +15,7 @@ export async function GET(request: Request) {
     const days = Math.min(365, Math.max(1, parseInt(sp.get('days') || '30', 10) || 30));
 
     const [liveRes, db] = await Promise.all([
-      runPythonJson(['market_sentiment.py', '--days', String(days), '--json'], 60_000),
+      runPythonJson<{ snapshot?: unknown }>(['market_sentiment.py', '--days', String(days), '--json'], 60_000),
       getDb(),
     ]);
 
@@ -49,7 +49,10 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => ({}));
     const days = Math.min(365, Math.max(1, parseInt(String(body?.days || '30'), 10) || 30));
 
-    const res = await runPythonJson(['market_sentiment.py', '--generate', '--days', String(days), '--json'], 60_000);
+    const res = await runPythonJson<{ snapshotId?: string; snapshot?: unknown }>(
+      ['market_sentiment.py', '--generate', '--days', String(days), '--json'],
+      60_000
+    );
 
     await logAdminAction({
       actorUserId: actor._id,
