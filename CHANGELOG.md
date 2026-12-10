@@ -6,6 +6,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [0.3.0] - 2026-12-10
+
+### Added
+- **Multi-Provider AI Engine Queue & OpenRouter Integration (`groq_client.py`, `/api/system/ai-models`, `/api/profile/ai-preferences`, `SidebarAiEngine.tsx`)**
+  - Added OpenRouter provider routing alongside Groq and Local Ollama (`OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `AI_PROVIDER`) with automatic rate-limit failover across an ordered queue and TTL catalog caching.
+  - Added MongoDB-backed `ai_models` catalog with auth-guarded `GET /api/system/ai-models` for all users and admin-only `POST`/`PUT`/`DELETE` management endpoints.
+  - Added the global **AI engine** card and queue configurator modal in the sidebar (`SidebarAiEngineCard`, `SidebarAiEngineModal`) with live OpenRouter remaining credit lookup, 30-day/today token & spend telemetry (`ai_usage_logs`), queue ordering (up to 10 models), and confirmation dialogs via `useConfirm()`.
+- **LinkedIn Intent Prospect Scraper & SmartLists (`campaigns/prospect_scraper.py`, `/hr-pipeline/outreach/prospects`)**
+  - Added signal-based LinkedIn prospect scraping, SmartList filtering, confirmation modal styling (`ImportLinkedInDrawer`), and live 2D run visualization.
+- **Account Removal Controls (`/profile`)**
+  - Added confirmation-guarded account access revocation and full platform removal actions.
+
+### Changed
+- **Centralized AI Model Selection & UI Polish**
+  - Replaced separate AI model selectors across all six portal configurators and `/jd-automation/config` with `GlobalAiEngineBadge` linked to the shared sidebar engine queue, and highlighted zero-cost free models in `DarkSelect` and the queue editor.
+  - Redesigned `SidebarAiEngineCard` to Ink surfaces, tabular monospace telemetry, and aligned icon sizing, and reorganized `/profile` into a lazy-loaded tabbed workspace (`ProfileWorkspace`).
+  - Upgraded subject line writing and variant selection across `OutreachSuite` and outreach generation.
+
+### Fixed
+- **UI Rendering Performance & Scroll Containment**
+  - Deferred `SidebarAiEngineModalContent` data subscriptions until opened, memoized `DarkSelect` Emotion styles and switched portal mounting to `useSyncExternalStore`, gated hidden mobile `SidebarAiEngineCard` mounts on `isMobileOpen`, replaced stacked `backdrop-blur-sm` overlays in `SidebarAiEngineModal` and `ConfirmModalProvider` with flat dark scrims, and isolated vertical scrolling strictly to the queue list.
+- **Security & Scoping Hardening**
+  - Added strict user-ID validation in `python.ts`, strict user scoping on `ai_usage_logs` and route handlers (`/api/profile/ai-preferences`, `/api/outreach/prospects/[id]`, `/api/jd-automation/tailored-resume`, `/api/admin/market-sentiment`, `/api/scraper/start`), and model ID validation in `aiModels.ts`.
+
+---
+
 ## [0.2.0] - 2026-12-03
 
 ### Added

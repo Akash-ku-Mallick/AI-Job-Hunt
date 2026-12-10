@@ -11,24 +11,27 @@ An end-to-end, multi-user AI job hunting, recruiter intelligence, outreach autom
    - Host-based subdomain routing in [`dashboard/src/proxy.ts`](dashboard/src/proxy.ts): `admin.<domain>` (configurable via `ADMIN_SUBDOMAIN_PREFIX`) serves the dedicated Admin Console (`overview`, `users`, `behavior`, `market-sentiment`, `system`) with immutable `admin_audit_logs`.
    - Seed `admin` or `superadmin` accounts cleanly via `npm run seed:admin`.
 2. **JD Analysis, CV Tailoring & Outreach (`dashboard/` + `jd_parser.py`, `jd_matcher.py`, `tailor_resume.py`, `doc_generator.py`)**
-   - Analyze job postings from URLs or raw JD text, compute match score & acceptance probability, extract HR contacts, generate tailored PDF/DOCX resumes and cover letters, and draft personalized email/WhatsApp outreach.
-3. **Privacy-Scoped Email Watcher & Thread Intelligence (`email_tracker.py`, `email_watcher.py`)**
+   - Analyze job postings from URLs or raw JD text, compute match score & acceptance probability, extract HR contacts, generate tailored PDF/DOCX resumes and cover letters, and draft personalized email/WhatsApp outreach with multi-variant subject line selection.
+3. **Global AI Engine Queue & Multi-Provider Routing (`groq_client.py`, `/api/system/ai-models`, `/api/profile/ai-preferences`)**
+   - Unified fallback priority queue (up to 10 models) across **Groq**, **OpenRouter**, and **Local Ollama** managed once from the dashboard sidebar with confirmation-guarded saves.
+   - MongoDB-backed model catalog (`ai_models`) with free-model indicators, automatic 429 rate-limit failover, live OpenRouter remaining credits lookup, and 30-day per-user token/spend telemetry (`ai_usage_logs`).
+4. **Privacy-Scoped Email Watcher & Thread Intelligence (`email_tracker.py`, `email_watcher.py`)**
    - Tracks every outbound outreach thread (`email_threads` collection) strictly by verified `Message-ID`, `In-Reply-To`, and `References` headers—never ingesting unrelated personal emails.
    - AI-scored recruiter engagement (`0-100`), SMTP/bounce diagnosis, and configurable silent-failure escalation (`EMAIL_SILENT_FAILURE_DAYS=3`, `EMAIL_WATCHER_LOOKBACK_DAYS=30`).
    - Surfaces per-thread status badges and **Reply / Follow-up / Retry** actions in `/jd-automation/history` and `/activity`, plus response/bounce analytics in `/analytics/recruiters`.
-4. **Cold Outreach Campaigns & Autonomous Worker (`campaigns/`, `automation_worker.py`, `automation/`)**
-   - Multi-step cold email sequences (`outreach_*` collections), IMAP sync/reconciliation, standalone campaign scheduler worker, live 2D Smallville campus pipeline visualizer, and queue-driven autonomous daemon.
-5. **Multi-Portal Job Scrapers & Agencies Pipeline (`scraper_engine/`, `/agencies`, `/configs`)**
+5. **Cold Outreach Campaigns, LinkedIn Intent Prospects & Autonomous Worker (`campaigns/`, `automation_worker.py`, `automation/`)**
+   - Multi-step cold email sequences (`outreach_*` collections), intent-based LinkedIn prospect scraper & SmartLists (`/hr-pipeline/outreach/prospects`), IMAP sync/reconciliation, standalone campaign scheduler worker, live 2D Smallville campus pipeline visualizer, and queue-driven autonomous daemon.
+6. **Multi-Portal Job Scrapers, Tabbed Profile & Agencies Pipeline (`scraper_engine/`, `/agencies`, `/configs`, `/profile`)**
    - Pluggable scrapers for LinkedIn, Indeed (multi-country), Hirist, Naukri, Wellfound (GraphQL), and MyGreenhouse, plus a dedicated Recruitment Agencies discovery and outreach workspace (`/agencies`).
-   - Lazy-loaded tabbed `/configs` workspace (`Sources`, `AI & Pipeline`, `Reports & Alerts`, `Outreach`) with `/` quick-jump navigation.
-6. **HTML Run Reports, Cloudflare Quick Tunnel & Push Notifications (`reporting/`, `templates/run_report.html`)**
+   - Lazy-loaded tabbed `/configs` (`Sources`, `AI & Pipeline`, `Reports & Alerts`, `Outreach`) and `/profile` workspaces (with confirmation-guarded account access revocation or full deletion).
+7. **HTML Run Reports, Cloudflare Quick Tunnel & Push Notifications (`reporting/`, `templates/run_report.html`)**
    - Generates self-contained static HTML dashboards in gitignored `reports/` after Automation, Scraper, or Campaign runs complete.
    - Serves reports via a hardened `127.0.0.1` static host (`REPORT_SERVER_PORT=8787`) and on-demand `cloudflared` Quick Tunnel with token-gated index links, Telegram inline links, and Firebase Cloud Messaging (FCM HTTP v1) desktop/mobile Web Push notifications.
-7. **Recruiter Discovery & Verification (`hr_finder/`, `hr_pipeline.py`, `email_verifier.py`)**
+8. **Recruiter Discovery & Verification (`hr_finder/`, `hr_pipeline.py`, `email_verifier.py`)**
    - Discovers target HR/recruiter contacts and validates deliverability via DNS MX, SMTP handshake, and catch-all checks.
-8. **Product Telemetry & Macro Market Sentiment (`market_sentiment.py`, `/api/telemetry/event`)**
+9. **Product Telemetry & Macro Market Sentiment (`market_sentiment.py`, `/api/telemetry/event`)**
    - Captures first-party funnel/behavior events (`user_behavior_events`) and computes anonymized hiring-pulse snapshots (`market_sentiment_snapshots`) with $k$-anonymity suppression (`MARKET_SENTIMENT_MIN_COHORT_USERS=5`).
-9. **MCP Server (`mcp_server/server.py`)**
+10. **MCP Server (`mcp_server/server.py`)**
    - Exposes `job-hunt-agent` tools (`analyze_job`, `list_jobs`, `find_recruiter`, `verify_email`, `generate_application_docs`, `log_outreach`, `check_inbox_replies`, `scrape_jobs`, `automation_*`, etc.) to AI coding agents.
 
 ---
@@ -44,9 +47,9 @@ AI-Job-Hunt/
 │       ├── proxy.ts            # Subdomain routing (admin.* -> /admin/*)
 │       ├── app/(dashboard)/    # User-facing dashboard routes (jobs, agencies, configs, analytics)
 │       ├── app/admin/          # Admin Console pages (overview, users, behavior, market-sentiment, system)
-│       ├── app/api/            # API routes (/auth, /jd-automation, /notifications, /agencies, /admin, etc.)
-│       ├── app/lib/            # MongoDB, JWT auth, emailThreads, adminAudit, python runner
-│       ├── components/         # Ink UI modules, RTK Query views, ConfigsWorkspace, AdminShell
+│       ├── app/api/            # API routes (/auth, /jd-automation, /notifications, /agencies, /system/ai-models, /profile/ai-preferences, /admin)
+│       ├── app/lib/            # MongoDB, JWT auth, emailThreads, aiModels catalog, adminAudit, python runner
+│       ├── components/         # Ink UI modules, SidebarAiEngine, ProfileWorkspace, ConfigsWorkspace, AdminShell
 │       └── lib/                # RTK Query slices, FCM config helpers, analytics pipelines
 ├── landing/                    # Standalone public landing page
 ├── automation/                 # Autonomous worker modules, Telegram bot & outreach helpers
@@ -64,6 +67,7 @@ AI-Job-Hunt/
 ├── market_sentiment.py         # Anonymized market sentiment & cohort aggregation engine
 ├── automation_worker.py        # Background autonomous pipeline daemon
 ├── jd_parser.py / jd_matcher.py / tailor_resume.py / doc_generator.py
+├── groq_client.py              # Unified multi-provider AI client (Groq, OpenRouter, Ollama + failover)
 ├── mongo_client.py             # Shared PyMongo database helpers
 ├── .env.example                # Environment template
 ├── init.ps1 / dev.ps1          # Windows initialization & local dev startup scripts
@@ -77,7 +81,7 @@ AI-Job-Hunt/
 ### 1. Environment Configuration
 Copy `.env.example` to `.env` in the repository root and configure:
 - **Database & Auth**: `MONGODB_URI`, `JWT_SECRET`, `JWT_REFRESH_SECRET`
-- **LLMs & Research**: `GROQ_API_KEY` / `OPENAI_API_KEY` / `OLLAMA_HOST`, `TAVILY_API_KEY`
+- **LLMs & Research**: `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `AI_PROVIDER` (`auto` / `groq` / `openrouter` / `ollama`), `OLLAMA_HOST` / `OLLAMA_MODEL`, `TAVILY_API_KEY`
 - **Storage**: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
 - **Email Tracking**: `EMAIL_SILENT_FAILURE_DAYS=3`, `EMAIL_WATCHER_LOOKBACK_DAYS=30`
 - **Admin Subdomain & Sentiment**: `ADMIN_SUBDOMAIN_PREFIX=admin`, `ADMIN_ALLOW_PATH_FALLBACK=false`, `MARKET_SENTIMENT_MIN_COHORT_USERS=5`
