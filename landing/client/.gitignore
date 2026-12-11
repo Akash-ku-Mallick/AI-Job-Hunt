@@ -68,7 +68,13 @@ node_modules/
 # dataconnect generated files
 .dataconnect
 
+# Build output
+dist/
+dist-ssr/
+*.local
+
 .firebaserc
-firebase.json
 .claude
 skills-lock.json
+
+

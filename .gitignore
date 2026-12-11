@@ -78,3 +78,5 @@ reports/
 .report_server.lock
 .tunnel.lock
 firebase_service_account*.json
+ai-job-hunt-agent-*.json
+*-firebase-adminsdk-*.json
